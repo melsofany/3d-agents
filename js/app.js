@@ -247,8 +247,12 @@ async function openAgent(id) {
     pollForLiveShot();
     stage.setExpression('soft');
     const name = store.userName ? ' يا ' + store.userName : '';
-    showSubtitle(phraseText(av.id, 'greet.1')
-      || `أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
+    // The clock picks the greeting, and the line is a local file, so the first
+    // sound after the room opens costs nothing and arrives instantly.
+    const greetId = timeGreetingId();
+    const greetLine = phraseText(av.id, greetId) || phraseText(av.id, 'greet.1');
+    showSubtitle(greetLine || `أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
+    speakPhrase(greetId, greetLine || null).catch(() => {});
   } catch (e) {
     console.error(e);
     el.bootText.textContent = 'الشخصية مش راضية تتحمل. الشات شغال عادي.';
@@ -256,6 +260,18 @@ async function openAgent(id) {
   } finally {
     state.loadingAvatar = false;
   }
+}
+
+/**
+ * Which greeting belongs to this hour: morning, afternoon, evening or night.
+ * A local file per voice, so it plays before any request leaves the phone.
+ */
+function timeGreetingId() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'greet.morning';
+  if (h >= 12 && h < 17) return 'greet.afternoon';
+  if (h >= 17 && h < 22) return 'greet.evening';
+  return 'greet.night';
 }
 
 function goHome() {
