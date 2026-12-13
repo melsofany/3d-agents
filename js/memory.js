@@ -29,6 +29,9 @@ export const AVATARS = [
   { id: 'security', file: 'assets/models/agent-security.glb', thumb: 'assets/thumbs/agent-security.png', label: 'ذكر — ملابس عملية', gender: 'male' }
 ];
 
+// The roster this store started with, before the four new characters existed.
+const ORIGINAL_SEEDS = ['a-nour', 'a-siraj', 'a-hala'];
+
 export const DEFAULT_OPENHANDS = 'https://app.all-hands.dev/api';
 
 // The roster is the real agents, not lookalikes: the name, the role and the
@@ -241,15 +244,19 @@ export class Store {
     const seen = Array.isArray(this.data.seededIds) ? this.data.seededIds : null;
     const present = new Set(this.data.agents.map((a) => a.id));
     if (!seen) {
-      // first run on this build: everyone already there counts as seeded
-      this.data.seededIds = this.data.agents.map((a) => a.id);
-      return;
+      // First run on this build. The three original characters count as already
+      // seeded, so anyone who deleted one does not get it back; the newer ones do
+      // arrive, which is the whole point.
+      this.data.seededIds = this.data.agents
+        .map((a) => a.id)
+        .filter((id) => ORIGINAL_SEEDS.includes(id));
     }
-    const known = new Set(seen);
+    const known = new Set(this.data.seededIds || []);
     for (const seed of seedAgents()) {
       if (present.has(seed.id) || known.has(seed.id)) continue;
       this.data.agents.push(seed);
       this.data.seededIds.push(seed.id);
+      present.add(seed.id);
     }
   }
 
