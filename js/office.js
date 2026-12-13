@@ -565,6 +565,18 @@ function applyLighting(stage, hdri) {
   stage.scene.traverse((o) => {
     if (o.isHemisphereLight) o.intensity = 0.12;
     else if (o.isDirectionalLight) o.intensity = o.castShadow ? 1.05 : 0.45;
+    // The key light's shadow box was sized for the bare figure. The furnished room
+    // is wider than that, so the desk and the chair sat outside the frustum and cast
+    // nothing. Widen it to the room, keep the map the app already picked.
+    if (o.isDirectionalLight && o.castShadow && o.shadow) {
+      const cam = o.shadow.camera;
+      cam.left = -2.8; cam.right = 2.8; cam.top = 3.4; cam.bottom = -1.2;
+      cam.near = 0.4; cam.far = 14;
+      cam.updateProjectionMatrix();
+      o.shadow.bias = -0.0006;
+      o.shadow.normalBias = 0.02;
+      if (o.shadow.radius !== undefined) o.shadow.radius = 3;
+    }
   });
   if (stage.renderer) stage.renderer.toneMappingExposure = 1.0;
 }
