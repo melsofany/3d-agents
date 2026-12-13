@@ -1,0 +1,593 @@
+// Wires the roster, the 3D stage, the voice, the brain and the UI together.
+
+import { Store, AVATARS, avatarOf } from './memory.js';
+import { Voice } from './voice.js';
+import { ChatEngine } from './chat.js';
+import { AvatarStage } from './avatar.js';
+import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
+
+const $ = (sel) => document.querySelector(sel);
+
+const store = new Store();
+const voice = new Voice();
+let stage = null;            // created on first agent open
+let chat = null;             // ChatEngine bound to the open agent
+let currentAgentId = null;
+
+const el = {
+  home: $('#home'),
+  cards: $('#cards'),
+  homeSub: $('#homeSub'),
+  agentView: $('#agentView'),
+  boot: $('#boot'),
+  bootText: $('#bootText'),
+  statusDot: $('#statusDot'),
+  statusText: $('#statusText'),
+  agentName: $('#agentName'),
+  subtitle: $('#subtitle'),
+  quick: $('#quick'),
+  dock: $('.dock'),
+  mic: $('#btnMic'),
+  mute: $('#btnMute'),
+  kb: $('#btnKeyboard'),
+  composer: $('#composer'),
+  input: $('#input'),
+  send: $('#btnSend'),
+  chatSheet: $('#sheetChat'),
+  chatlog: $('#chatlog'),
+  chatTitle: $('#chatTitle'),
+  factsList: $('#factsList')
+};
+
+const state = {
+  busy: false,
+  lastRegionAt: {},
+  lastAnyTapAt: 0,
+  subtitleTimer: null,
+  loadingAvatar: false
+};
+
+const QUICK = [
+  'الوقت كام؟',
+  'التاريخ النهاردة',
+  'افتكري إن…',
+  'إنت فاكر إيه عني؟',
+  'بتعرف تعمل إيه؟',
+  'قوليلي نكتة'
+];
+
+/* ------------------------------------------------------------------ helpers */
+
+function setStatus(text, kind = 'idle') {
+  el.statusText.textContent = text;
+  el.statusDot.className = 'dot' + (kind === 'busy' ? ' busy' : kind === 'off' ? ' off' : '');
+}
+
+function showSubtitle(text, hold = 5200) {
+  el.subtitle.textContent = text;
+  el.subtitle.classList.add('show');
+  clearTimeout(state.subtitleTimer);
+  state.subtitleTimer = setTimeout(() => el.subtitle.classList.remove('show'), hold);
+}
+
+function addToLog(role, text, meta) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + (role === 'user' ? 'user' : 'agent');
+  div.textContent = text;
+  if (meta) {
+    const m = document.createElement('span');
+    m.className = 'meta';
+    m.textContent = meta;
+    div.appendChild(m);
+  }
+  el.chatlog.appendChild(div);
+  el.chatlog.scrollTop = el.chatlog.scrollHeight;
+}
+
+function renderLog() {
+  el.chatlog.innerHTML = '';
+  const agent = store.getAgent(currentAgentId);
+  const history = store.history(currentAgentId).slice(-60);
+  if (!history.length) {
+    addToLog('agent', agent ? agent.greeting : 'أهلاً.');
+    return;
+  }
+  for (const m of history) {
+    const t = new Date(m.ts);
+    const hh = String(t.getHours()).padStart(2, '0');
+    const mm = String(t.getMinutes()).padStart(2, '0');
+    addToLog(m.role, m.text, `${hh}:${mm}`);
+  }
+}
+
+function renderFacts() {
+  const facts = store.facts(currentAgentId);
+  el.factsList.innerHTML = '';
+  if (!facts.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'مفيش حاجة محفوظة لسه.';
+    el.factsList.appendChild(li);
+    return;
+  }
+  for (const f of facts) {
+    const li = document.createElement('li');
+    const span = document.createElement('span');
+    span.textContent = f.text;
+    const btn = document.createElement('button');
+    btn.textContent = '×';
+    btn.setAttribute('aria-label', 'امسح');
+    btn.addEventListener('click', () => {
+      store.removeFact(currentAgentId, f.id);
+      renderFacts();
+    });
+    li.append(span, btn);
+    el.factsList.appendChild(li);
+  }
+}
+
+function openSheet(sheet) { sheet.hidden = false; }
+function closeSheet(sheet) { sheet.hidden = true; }
+
+/* -------------------------------------------------------------------- home */
+
+function renderCards() {
+  el.cards.innerHTML = '';
+  const agents = store.agents;
+  el.homeSub.textContent = agents.length === 1
+    ? 'وكيل واحد • اضغط عليه تبدأ معاه'
+    : `${agents.length} وكلاء • اضغط على أي وكيل تبدأ معاه`;
+
+  for (const agent of agents) {
+    const av = avatarOf(agent);
+    const card = document.createElement('button');
+    card.className = 'card';
+    card.type = 'button';
+    card.innerHTML = `
+      <div class="card-thumb">
+        <img alt="" src="${av.thumb}" loading="lazy">
+        <div class="fallback" hidden>${agent.name.slice(0, 1)}</div>
+      </div>
+      <div class="card-meta">
+        <strong>${agent.name}</strong>
+        <span>${agent.role}</span>
+      </div>`;
+    const img = card.querySelector('img');
+    img.addEventListener('error', () => {
+      img.hidden = true;
+      card.querySelector('.fallback').hidden = false;
+    });
+
+    const menu = document.createElement('button');
+    menu.className = 'card-menu';
+    menu.type = 'button';
+    menu.textContent = '⋯';
+    menu.setAttribute('aria-label', 'خيارات');
+    menu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openAgent(agent.id);
+      openSheet($('#sheetAgent'));
+      syncAgentSettings();
+    });
+    card.querySelector('.card-thumb').appendChild(menu);
+
+    card.addEventListener('click', () => openAgent(agent.id));
+    el.cards.appendChild(card);
+  }
+
+  const add = document.createElement('button');
+  add.className = 'card add-card';
+  add.type = 'button';
+  add.innerHTML = '<span class="plus">+</span><span>وكيل جديد</span>';
+  add.addEventListener('click', () => openSheet($('#sheetAdd')));
+  el.cards.appendChild(add);
+}
+
+/* --------------------------------------------------------------- agent view */
+
+async function openAgent(id) {
+  const agent = store.getAgent(id);
+  if (!agent) return;
+  currentAgentId = id;
+  store.setActive(id);
+  chat = new ChatEngine({ store, agentId: id });
+
+  el.home.hidden = true;
+  el.agentView.hidden = false;
+  el.agentName.textContent = agent.name;
+  el.chatTitle.textContent = agent.name;
+  document.documentElement.style.setProperty('--accent', agent.accent || '#7aa2ff');
+  renderQuick();
+  el.mute.classList.toggle('off', !store.settings.voice);
+  el.subtitle.textContent = '';
+
+  if (!stage) {
+    stage = new AvatarStage($('#stage'));
+    wireStageInput();
+  }
+
+  const av = avatarOf(agent);
+  state.loadingAvatar = true;
+  el.boot.hidden = false;
+  el.boot.classList.remove('hide');
+  el.boot.style.display = '';
+  el.bootText.textContent = `بجهز ${agent.name}…`;
+  setStatus('بجهز', 'busy');
+
+  try {
+    await stage.load(av.file, (p) => {
+      el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
+    });
+    el.boot.classList.add('hide');
+    setTimeout(() => { el.boot.style.display = 'none'; }, 500);
+    setStatus('جاهزة');
+    stage.setExpression('soft');
+    const name = store.userName ? ' يا ' + store.userName : '';
+    showSubtitle(`أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
+  } catch (e) {
+    console.error(e);
+    el.bootText.textContent = 'الشخصية مش راضية تتحمل. الشات شغال عادي.';
+    setStatus('الشخصية مش متاحة', 'off');
+  } finally {
+    state.loadingAvatar = false;
+  }
+}
+
+function goHome() {
+  voice.cancel();
+  voice.stopListening();
+  el.mic.classList.remove('listening');
+  el.agentView.hidden = true;
+  el.home.hidden = false;
+  currentAgentId = null;
+  renderCards();
+}
+
+/* -------------------------------------------------------------------- voice */
+
+async function speak(text) {
+  if (!store.settings.voice || !text) return;
+  setStatus('بتتكلم', 'busy');
+  await voice.speak(text, {
+    lang: store.settings.lang,
+    rate: store.settings.rate,
+    onLevel: (l) => stage && stage.setLip(l)
+  });
+  setStatus('جاهزة');
+}
+
+/* --------------------------------------------------------------- reactions */
+
+function cooldownOk(region) {
+  const now = performance.now();
+  if (now - state.lastAnyTapAt < 260) return false;
+  const last = state.lastRegionAt[region] || 0;
+  const cool = COOLDOWN_MS[region] ?? COOLDOWN_MS.default;
+  if (now - last < cool) return false;
+  state.lastAnyTapAt = now;
+  state.lastRegionAt[region] = now;
+  return true;
+}
+
+async function reactTo(region) {
+  if (!stage) return;
+  const reaction = REACTIONS[region] || REACTIONS.body;
+  if (reaction.expression) stage.setExpression(reaction.expression);
+  if (reaction.clip) stage.playOnce(reaction.clip);
+  if (reaction.gesture) stage.gestureTo(reaction.gesture);
+  if (reaction.step) stage.stepTo(reaction.step);
+
+  const line = pickLine(reaction);
+  if (line) {
+    showSubtitle(line, 4200);
+    store.addMessage(currentAgentId, 'agent', line);
+    if (!el.chatSheet.hidden) addToLog('agent', line);
+    await speak(line);
+  }
+  setTimeout(() => stage && stage.setExpression('neutral'), 2600);
+}
+
+/* --------------------------------------------------------------------- chat */
+
+async function send(text) {
+  const clean = String(text || '').trim();
+  if (!clean || state.busy || !currentAgentId) return;
+  state.busy = true;
+  closeComposer();
+  addToLog('user', clean);
+  showSubtitle('…', 60000);
+  setStatus('بيفكر', 'busy');
+  if (stage) stage.setExpression('curious');
+
+  try {
+    const res = await chat.reply(clean);
+    showSubtitle(res.text, Math.max(4200, Math.min(11000, res.text.length * 90)));
+    addToLog('agent', res.text, res.link ? 'OpenHands' : undefined);
+    if (res.expression && stage) stage.setExpression(res.expression);
+    await speak(res.text);
+    setTimeout(() => stage && stage.setExpression('neutral'), 2200);
+  } catch (e) {
+    console.error(e);
+    showSubtitle('حصلت مشكلة عندي. جرب تاني.', 4000);
+  } finally {
+    state.busy = false;
+    setStatus('جاهزة');
+  }
+}
+
+/* ---------------------------------------------------------------- composer */
+
+function openComposer() {
+  el.composer.hidden = false;
+  el.dock.style.opacity = '0';
+  el.dock.style.pointerEvents = 'none';
+  setTimeout(() => el.input.focus(), 60);
+}
+
+function closeComposer() {
+  el.composer.hidden = true;
+  el.input.value = '';
+  el.dock.style.opacity = '1';
+  el.dock.style.pointerEvents = 'auto';
+}
+
+/* ------------------------------------------------------------------- wiring */
+
+function renderQuick() {
+  el.quick.innerHTML = '';
+  for (const q of QUICK) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.type = 'button';
+    b.textContent = q;
+    b.addEventListener('click', () => {
+      voice.unlock();
+      if (q === 'افتكري إن…') {
+        openComposer();
+        el.input.value = 'افتكري إن ';
+        el.input.setSelectionRange(el.input.value.length, el.input.value.length);
+        return;
+      }
+      send(q);
+    });
+    el.quick.appendChild(b);
+  }
+}
+
+function wireStageInput() {
+  const canvas = $('#stage');
+  let downAt = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    voice.unlock();
+    downAt = performance.now();
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (performance.now() - downAt > 700) return;
+    if (!stage || state.loadingAvatar) return;
+    const hit = stage.pickRegion(e.clientX, e.clientY);
+    if (!hit) return;
+    if (!cooldownOk(hit.region)) return;
+    reactTo(hit.region);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!stage) return;
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+    stage.setPointer(nx, ny);
+  });
+}
+
+function wireVoiceInput() {
+  el.mic.addEventListener('click', () => {
+    voice.unlock();
+    if (voice.listening) {
+      voice.stopListening();
+      el.mic.classList.remove('listening');
+      setStatus('جاهزة');
+      return;
+    }
+    if (!voice.recognitionSupported) {
+      showSubtitle('الميكروفون مش متاح في المتصفح ده. اكتب وأنا أرد.', 5000);
+      openComposer();
+      return;
+    }
+    const started = voice.listen({
+      lang: store.settings.lang,
+      onStart: () => {
+        el.mic.classList.add('listening');
+        setStatus('بيسمع', 'busy');
+        showSubtitle('بسمعك…', 20000);
+      },
+      onPartial: (t) => showSubtitle(t || 'بسمعك…', 20000),
+      onFinal: (t) => {
+        el.mic.classList.remove('listening');
+        setStatus('جاهزة');
+        send(t);
+      },
+      onError: (code) => {
+        el.mic.classList.remove('listening');
+        setStatus('جاهزة');
+        const msg = (code === 'not-allowed' || code === 'service-not-allowed')
+          ? 'محتاج تسمح للميكروفون من إعدادات Safari. تقدر تكتب بدالها.'
+          : 'الميكروفون مش راضي يشتغل. اكتب وأنا أرد.';
+        showSubtitle(msg, 5200);
+      },
+      onEnd: () => el.mic.classList.remove('listening')
+    });
+    if (!started) {
+      showSubtitle('الميكروفون مش متاح. اكتب وأنا أرد.', 5200);
+      openComposer();
+    }
+  });
+
+  el.mute.addEventListener('click', () => {
+    const on = !store.settings.voice;
+    store.setSettings({ voice: on });
+    el.mute.classList.toggle('off', !on);
+    if (!on) voice.cancel();
+  });
+
+  el.kb.addEventListener('click', () => {
+    if (el.composer.hidden) openComposer();
+    else closeComposer();
+  });
+
+  el.send.addEventListener('click', () => {
+    const v = el.input.value;
+    closeComposer();
+    send(v);
+  });
+  el.input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = el.input.value;
+      closeComposer();
+      send(v);
+    }
+  });
+}
+
+function syncAgentSettings() {
+  const agent = store.getAgent(currentAgentId);
+  if (!agent) return;
+  $('#setName').value = agent.name;
+  $('#setRole').value = agent.role;
+  $('#setTone').value = agent.tone;
+  renderFacts();
+}
+
+function syncGlobalSettings() {
+  $('#setUserName').value = store.userName;
+  $('#setVoice').checked = !!store.settings.voice;
+  $('#setRate').value = String(store.settings.rate);
+  $('#setOhKey').value = store.openhands.key || '';
+  $('#setOhEndpoint').value = store.openhands.endpoint || 'https://app.all-hands.dev/api';
+}
+
+function wireSettings() {
+  $('#btnGlobalSettings').addEventListener('click', () => {
+    syncGlobalSettings();
+    openSheet($('#sheetGlobal'));
+  });
+  $('#btnAgentSettings').addEventListener('click', () => {
+    syncAgentSettings();
+    openSheet($('#sheetAgent'));
+  });
+
+  document.querySelectorAll('[data-close]').forEach((n) => {
+    n.addEventListener('click', () => {
+      const sheet = n.closest('.sheet');
+      if (sheet) closeSheet(sheet);
+    });
+  });
+
+  // agent fields
+  $('#setName').addEventListener('change', (e) => {
+    const v = e.target.value.trim() || 'وكيل';
+    store.updateAgent(currentAgentId, { name: v, greeting: `أهلاً. أنا ${v}. تحت أمرك.` });
+    el.agentName.textContent = v;
+    el.chatTitle.textContent = v;
+    renderCards();
+  });
+  $('#setRole').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { role: e.target.value.trim() || 'مساعد' });
+    renderCards();
+  });
+  $('#setTone').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { tone: e.target.value });
+  });
+  $('#btnClearMemory').addEventListener('click', () => {
+    store.clearAgentMemory(currentAgentId);
+    renderFacts();
+    showSubtitle('مسحت ذاكرة الوكيل.', 3000);
+  });
+  $('#btnDeleteAgent').addEventListener('click', () => {
+    const agent = store.getAgent(currentAgentId);
+    if (!agent) return;
+    if (!window.confirm(`تحذف ${agent.name}؟ هتتمسح ذاكرته ومحادثته.`)) return;
+    store.removeAgent(currentAgentId);
+    closeSheet($('#sheetAgent'));
+    goHome();
+  });
+
+  // global fields
+  $('#setUserName').addEventListener('change', (e) => { store.userName = e.target.value; });
+  $('#setVoice').addEventListener('change', (e) => {
+    store.setSettings({ voice: e.target.checked });
+    el.mute.classList.toggle('off', !e.target.checked);
+    if (!e.target.checked) voice.cancel();
+  });
+  $('#setRate').addEventListener('change', (e) => {
+    store.setSettings({ rate: parseFloat(e.target.value) || 0.95 });
+  });
+  $('#setOhKey').addEventListener('change', (e) => store.setOpenHands({ key: e.target.value.trim() }));
+  $('#setOhEndpoint').addEventListener('change', (e) => store.setOpenHands({ endpoint: e.target.value.trim() }));
+
+  // add agent
+  let pickedAvatar = AVATARS[0].id;
+  const pickWrap = $('#avatarPick');
+  AVATARS.forEach((av) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'avatar-opt' + (av.id === pickedAvatar ? ' selected' : '');
+    b.dataset.avatar = av.id;
+    b.innerHTML = `<img src="${av.thumb}" alt=""><span>${av.label}</span>`;
+    b.addEventListener('click', () => {
+      pickedAvatar = av.id;
+      pickWrap.querySelectorAll('.avatar-opt').forEach(n => n.classList.toggle('selected', n.dataset.avatar === av.id));
+    });
+    pickWrap.appendChild(b);
+  });
+
+  $('#btnCreateAgent').addEventListener('click', () => {
+    const name = $('#newName').value.trim();
+    if (!name) { $('#newName').focus(); return; }
+    const role = $('#newRole').value.trim() || 'مساعد';
+    const tone = $('#newTone').value;
+    const av = AVATARS.find(a => a.id === pickedAvatar) || AVATARS[0];
+    const agent = store.addAgent({ name, role, tone, avatar: av.id, accent: '#7aa2ff' });
+    $('#newName').value = '';
+    $('#newRole').value = '';
+    closeSheet($('#sheetAdd'));
+    renderCards();
+    openAgent(agent.id);
+  });
+}
+
+/* --------------------------------------------------------------------- boot */
+
+function boot() {
+  renderCards();
+
+  $('#btnAddAgent').addEventListener('click', () => openSheet($('#sheetAdd')));
+  $('#btnBack').addEventListener('click', goHome);
+  $('#btnChat').addEventListener('click', () => {
+    renderLog();
+    openSheet(el.chatSheet);
+  });
+
+  wireSettings();
+  wireVoiceInput();
+
+  document.addEventListener('pointerdown', () => voice.unlock(), { once: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      voice.cancel();
+      voice.stopListening();
+      el.mic.classList.remove('listening');
+    }
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw failed', e));
+    });
+  }
+
+  el.boot.classList.add('hide');
+  setTimeout(() => { el.boot.style.display = 'none'; }, 500);
+}
+
+boot();

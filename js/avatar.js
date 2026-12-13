@@ -1,0 +1,517 @@
+// The 3D stage: loads the avatar, drives idle life (breathing, blinking, gaze),
+// plays one-shot reactions, and answers "which body part did he touch?".
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const MODEL_URL = 'assets/models/layla.glb';
+const CLIPS_URL = 'assets/animations/female-clips.glb';
+
+const BLINK_L = 'AK_09_EyeBlinkLeft';
+const BLINK_R = 'AK_10_EyeBlinkRight';
+const SMILE = ['AK_44_MouthSmileLeft', 'AK_45_MouthSmileRight'];
+const BROW_UP = ['AK_04_BrowOuterUpLeft', 'AK_05_BrowOuterUpRight'];
+const BROW_DOWN = ['AK_01_BrowDownLeft', 'AK_02_BrowDownRight'];
+const BROW_INNER = 'AK_03_BrowInnerUp';
+const MOUTH_FROWN = ['AK_30_MouthFrownLeft', 'AK_31_MouthFrownRight'];
+const MOUTH_PRESS = ['AK_36_MouthPressLeft', 'AK_37_MouthPressRight'];
+const JAW = 'AK_25_JawOpen';
+const VISEMES = ['AA_VI_10_aa', 'AA_VI_11_E', 'AA_VI_12_I', 'AA_VI_13_O', 'AA_VI_14_U'];
+const LOOK_MORPHS = [
+  ['AK_13_EyeLookInLeft', 'AK_15_EyeLookOutLeft', 'AK_17_EyeLookUpLeft', 'AK_11_EyeLookDownLeft'],
+  ['AK_14_EyeLookInRight', 'AK_16_EyeLookOutRight', 'AK_18_EyeLookUpRight', 'AK_12_EyeLookDownRight']
+];
+
+// bone -> touch region
+// GLTFLoader sanitises node names, so "Bip01 L Hand" arrives as "Bip01_L_Hand".
+const BONE_REGIONS = [
+  ['Bip01_L_Hand', 'hand'], ['Bip01_R_Hand', 'hand'],
+  ['Bip01_L_UpperArm', 'arm'], ['Bip01_R_UpperArm', 'arm'],
+  ['Bip01_L_Clavicle', 'shoulder'], ['Bip01_R_Clavicle', 'shoulder'],
+  ['Bip01_Head', 'head'],
+  ['Bip01_Spine2', 'chest'],
+  ['Bip01_Spine1', 'waist'],
+  ['Bip01_Spine', 'waist'],
+  ['Bip01_Pelvis', 'hips'],
+  ['Bip01_L_Thigh', 'leg'], ['Bip01_R_Thigh', 'leg']
+];
+
+const normBone = (name) => String(name || '').replace(/\s+/g, '_');
+
+const EXPRESSIONS = {
+  neutral: {},
+  smile: { [SMILE[0]]: 0.55, [SMILE[1]]: 0.55, [BROW_UP[0]]: 0.1, [BROW_UP[1]]: 0.1 },
+  happy: { [SMILE[0]]: 0.8, [SMILE[1]]: 0.8, [BROW_UP[0]]: 0.2, [BROW_UP[1]]: 0.2, [BROW_INNER]: 0.15 },
+  soft: { [SMILE[0]]: 0.3, [SMILE[1]]: 0.3, [BROW_INNER]: 0.1 },
+  curious: { [BROW_UP[0]]: 0.35, [BROW_UP[1]]: 0.35, [BROW_INNER]: 0.2 },
+  serious: { [BROW_DOWN[0]]: 0.3, [BROW_DOWN[1]]: 0.3, [MOUTH_PRESS[0]]: 0.25, [MOUTH_PRESS[1]]: 0.25 },
+  apologetic: { [BROW_INNER]: 0.45, [MOUTH_FROWN[0]]: 0.2, [MOUTH_FROWN[1]]: 0.2 }
+};
+
+function damp(current, target, lambda, dt) {
+  return THREE.MathUtils.damp(current, target, lambda, dt);
+}
+
+export class AvatarStage {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ready = false;
+    this.pointer = new THREE.Vector2(0, 0);
+    this.pointerTarget = new THREE.Vector2(0, 0);
+    this.clock = new THREE.Clock();
+    this.morphMap = new Map();
+    this.morphState = new Map();
+    this.morphTargets = new Map();
+    this.blink = { next: 1.5, phase: 0, t: 0 };
+    this.lipLevel = 0;
+    this.lipTarget = 0;
+    this.gesture = { tilt: 0, yaw: 0, lean: 0, shake: 0, target: { tilt: 0, yaw: 0, lean: 0, shake: 0 }, until: 0 };
+    this.baseName = 'idle_breathe';
+    this.oneShot = null;
+    this.rootOffset = new THREE.Vector3();
+    this.rootTarget = new THREE.Vector3();
+    this.rootYaw = 0;
+    this.rootYawTarget = 0;
+    this.regions = new Map();
+    this.pickMeshes = [];
+    this.#initRenderer();
+  }
+
+  #initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance'
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.05, 30);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x161c28, 0.75);
+    this.scene.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xfff1e0, 2.1);
+    key.position.set(1.4, 3.1, 2.6);
+    this.scene.add(key);
+
+    const fill = new THREE.DirectionalLight(0x9fc0ff, 0.85);
+    fill.position.set(-2.2, 1.9, 1.4);
+    this.scene.add(fill);
+
+    const rim = new THREE.DirectionalLight(0xc9d8ff, 2.0);
+    rim.position.set(-0.6, 2.6, -2.6);
+    this.scene.add(rim);
+
+    this.#addContactShadow();
+    this.#resize();
+    window.addEventListener('resize', () => this.#resize());
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this.#resize());
+  }
+
+  #addContactShadow() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0.55)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.28)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 });
+    this.shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    this.shadowMesh.rotation.x = -Math.PI / 2;
+    this.scene.add(this.shadowMesh);
+  }
+
+  #resize() {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.#frame();
+  }
+
+  #frame() {
+    if (!this.height) return;
+    const h = this.height;
+    const vFov = (this.camera.fov * Math.PI) / 180;
+    const dV = (h * 0.70) / Math.tan(vFov / 2);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
+    const dH = (h * 0.24) / Math.tan(hFov / 2);
+    const dist = Math.max(dV, dH);
+    this.camera.position.set(0, h * 0.50, dist);
+    this.camera.lookAt(0, h * 0.48, 0);
+    this.baseDist = dist;
+  }
+
+  #loader() {
+    const l = new GLTFLoader();
+    l.setMeshoptDecoder(MeshoptDecoder);
+    return l;
+  }
+
+  #resetAvatar() {
+    if (this.avatar) {
+      this.scene.remove(this.avatar);
+      this.avatar.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          }
+        }
+      });
+      this.avatar = null;
+    }
+    if (this.mixer) { this.mixer.stopAllAction(); this.mixer = null; }
+    this.baseAction = null;
+    this.oneShot = null;
+    this.morphMap.clear();
+    this.morphState.clear();
+    this.morphTargets.clear();
+    this.regions.clear();
+    this.pickMeshes = [];
+    this.ready = false;
+  }
+
+  async load(url = MODEL_URL, onProgress) {
+    const loader = this.#loader();
+    this.#resetAvatar();
+
+    const gltf = await loader.loadAsync(url, (e) => {
+      if (onProgress && e.total) onProgress(Math.min(0.99, e.loaded / e.total));
+    });
+
+    this.avatar = gltf.scene;
+    this.avatar.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.frustumCulled = false;
+        o.castShadow = false;
+        if (o.material) {
+          o.material.envMapIntensity = 0.55;
+          if (o.material.map) o.material.map.anisotropy = 4;
+        }
+        if (o.morphTargetDictionary) {
+          for (const [name, index] of Object.entries(o.morphTargetDictionary)) {
+            if (!this.morphMap.has(name)) this.morphMap.set(name, []);
+            this.morphMap.get(name).push({ mesh: o, index });
+            this.morphState.set(name, 0);
+          }
+        }
+        if (o.isSkinnedMesh && o.material && /body|head/i.test(o.material.name || '')) {
+          this.pickMeshes.push(o);
+        }
+      }
+      if (o.isBone) this.regions.set(normBone(o.name), o);
+    });
+    if (!this.pickMeshes.length) {
+      this.avatar.traverse(o => { if (o.isSkinnedMesh) this.pickMeshes.push(o); });
+    }
+
+    this.scene.add(this.avatar);
+
+    // measure, put feet on the floor
+    const box = new THREE.Box3().setFromObject(this.avatar);
+    const size = box.getSize(new THREE.Vector3());
+    this.height = size.y;
+    this.avatar.position.y -= box.min.y;
+    this.shadowMesh.scale.setScalar(this.height * 0.42);
+    this.shadowMesh.position.y = 0.004;
+    this.#frame();
+
+    // bones
+    this.bones = {};
+    for (const key of ['Bip01_Head', 'Bip01_Neck', 'Bip01_Spine2', 'Bip01_Spine1']) {
+      this.bones[key] = this.avatar.getObjectByName(key) || null;
+    }
+    for (const b of Object.values(this.bones)) {
+      if (b) b.userData.rest = b.quaternion.clone();
+    }
+
+    // animation set (loaded once, reused across avatars)
+    this.mixer = new THREE.AnimationMixer(this.avatar);
+    if (!this.clips) {
+      try {
+        const clipGltf = await loader.loadAsync(CLIPS_URL);
+        this.clips = {};
+        const available = new Set();
+        this.avatar.traverse(o => available.add(o.name));
+        for (const clip of clipGltf.animations) {
+          // keep only clips whose tracks actually bind to this skeleton
+          const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
+          if (usable.length < clip.tracks.length * 0.5) continue;
+          this.clips[clip.name] = clip;
+        }
+      } catch (e) {
+        console.warn('clips failed to load', e);
+        this.clips = {};
+      }
+    }
+
+    if (this.clips[this.baseName]) {
+      this.baseAction = this.mixer.clipAction(this.clips[this.baseName]);
+      this.baseAction.play();
+    } else if (this.clips.idle) {
+      this.baseAction = this.mixer.clipAction(this.clips.idle);
+      this.baseAction.play();
+    }
+
+    this.mixer.addEventListener('finished', () => this.#endOneShot());
+
+    this.ready = true;
+    if (onProgress) onProgress(1);
+    if (!this.started) {
+      this.started = true;
+      this.#loop();
+    }
+    return this;
+  }
+
+  get clipNames() { return Object.keys(this.clips || {}); }
+
+  /** One-shot animation with a soft return to the idle loop. */
+  playOnce(name, { fade = 0.22 } = {}) {
+    if (!this.mixer || !this.clips || !this.clips[name]) return false;
+    if (this.oneShot) {
+      this.oneShot.fadeOut(0.12);
+    }
+    const action = this.mixer.clipAction(this.clips[name]);
+    action.reset();
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.fadeIn(fade).play();
+    if (this.baseAction) this.baseAction.fadeOut(fade);
+    this.oneShot = action;
+    this.oneShotUntil = performance.now() + this.clips[name].duration * 1000 + 120;
+    return true;
+  }
+
+  #endOneShot() {
+    if (!this.oneShot) return;
+    this.oneShot.fadeOut(0.28);
+    this.oneShot = null;
+    if (this.baseAction) {
+      this.baseAction.reset().fadeIn(0.32).play();
+    }
+  }
+
+  setExpression(name) {
+    const target = EXPRESSIONS[name] || EXPRESSIONS.neutral;
+    for (const key of this.morphState.keys()) {
+      if (key.startsWith('AK_') || key.startsWith('AA_')) this.morphTargets.set(key, 0);
+    }
+    for (const [k, v] of Object.entries(target)) this.morphTargets.set(k, v);
+  }
+
+  setMorph(name, value) { this.morphTargets.set(name, value); }
+
+  gestureTo({ tilt = 0, yaw = 0, lean = 0, shake = 0, hold = 900 } = {}) {
+    this.gesture.target = { tilt, yaw, lean, shake };
+    this.gesture.until = performance.now() + hold;
+  }
+
+  stepTo({ x = 0, z = 0, yaw = 0, hold = 1400 } = {}) {
+    this.rootTarget.set(x, 0, z);
+    this.rootYawTarget = yaw;
+    this.rootUntil = performance.now() + hold;
+  }
+
+  setPointer(nx, ny) {
+    this.pointerTarget.set(nx, ny);
+  }
+
+  setLip(level) { this.lipTarget = Math.max(0, Math.min(1, level)); }
+
+  /** Raycast a screen point and name the body region under it. */
+  pickRegion(clientX, clientY) {
+    if (!this.ready) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster = this.raycaster || new THREE.Raycaster();
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickMeshes, false);
+    if (!hits.length) return null;
+    const point = hits[0].point;
+    return { region: this.#classify(point), point };
+  }
+
+  #classify(point) {
+    const h = this.height || 1.7;
+    const tmp = new THREE.Vector3();
+    let best = null;
+    for (const [boneName, region] of BONE_REGIONS) {
+      const bone = this.regions.get(boneName);
+      if (!bone) continue;
+      bone.getWorldPosition(tmp);
+      const d = tmp.distanceTo(point);
+      if (!best || d < best.d) best = { d, region, bonePos: tmp.clone(), bone };
+    }
+    if (!best) return 'body';
+
+    const rel = best.d / h;
+    let region = best.region;
+
+    if (region === 'head') {
+      const dy = point.y - best.bonePos.y;
+      const dz = point.z - best.bonePos.z;
+      if (dy > 0.055 * h) region = 'hair';
+      else if (dz > 0.018 * h && Math.abs(point.x - best.bonePos.x) < 0.055 * h) region = 'face';
+      else region = 'head';
+    }
+    if (rel > 0.16) return 'body';
+    return region;
+  }
+
+  #loop = () => {
+    requestAnimationFrame(this.#loop);
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.#update(dt);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  #update(dt) {
+    if (!this.ready) return;
+    const now = performance.now();
+
+    // pointer easing + camera parallax
+    this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
+    this.camera.position.x = this.pointer.x * this.height * 0.035;
+    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
+    this.camera.lookAt(0, this.height * 0.48, 0);
+
+    // idle life
+    if (this.mixer) this.mixer.update(dt);
+
+    // gesture easing
+    const g = this.gesture;
+    const expired = now > g.until;
+    const t = expired ? { tilt: 0, yaw: 0, lean: 0, shake: 0 } : g.target;
+    g.tilt = damp(g.tilt, t.tilt, 6, dt);
+    g.yaw = damp(g.yaw, t.yaw, 6, dt);
+    g.lean = damp(g.lean, t.lean, 6, dt);
+    g.shake = damp(g.shake, t.shake, 8, dt);
+
+    // root offset (step back / turn away)
+    if (now > (this.rootUntil || 0)) {
+      this.rootTarget.set(0, 0, 0);
+      this.rootYawTarget = 0;
+    }
+    this.rootOffset.lerp(this.rootTarget, 1 - Math.pow(0.002, dt));
+    this.rootYaw = damp(this.rootYaw, this.rootYawTarget, 4, dt);
+    this.avatar.position.x = this.rootOffset.x;
+    this.avatar.position.z = this.rootOffset.z;
+    this.avatar.rotation.y = this.rootYaw;
+
+    // head tracking + gesture, applied on top of the animated pose
+    const head = this.bones['Bip01_Head'];
+    const neck = this.bones['Bip01_Neck'];
+    const sway = Math.sin(now * 0.00042) * 0.035;
+    const yaw = this.pointer.x * 0.42 + g.yaw + sway;
+    const pitch = -this.pointer.y * 0.22;
+    const roll = g.tilt + this.gesture.shake * Math.sin(now * 0.03) * 0.08;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.45, yaw * 0.45, roll * 0.45, 'YXZ'));
+    if (neck) neck.quaternion.multiply(q);
+    const q2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.55, yaw * 0.55, roll * 0.55, 'YXZ'));
+    if (head) head.quaternion.multiply(q2);
+
+    const spine = this.bones['Bip01_Spine1'];
+    if (spine) {
+      spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, g.lean * 0.5, 0)));
+    }
+
+    // blinking
+    this.#updateBlink(dt);
+
+    // lip sync
+    this.lipLevel = damp(this.lipLevel, this.lipTarget, 12, dt);
+    this.#updateLips(now);
+
+    // eye look toward the camera when idle
+    const lookX = this.pointer.x;
+    const lookY = -this.pointer.y;
+    const lookW = 0.35;
+    this.morphTargets.set(LOOK_MORPHS[0][0], Math.max(0, -lookX) * lookW);
+    this.morphTargets.set(LOOK_MORPHS[0][1], Math.max(0, lookX) * lookW);
+    this.morphTargets.set(LOOK_MORPHS[0][2], Math.max(0, lookY) * lookW * 0.7);
+    this.morphTargets.set(LOOK_MORPHS[0][3], Math.max(0, -lookY) * lookW * 0.7);
+    this.morphTargets.set(LOOK_MORPHS[1][0], Math.max(0, -lookX) * lookW);
+    this.morphTargets.set(LOOK_MORPHS[1][1], Math.max(0, lookX) * lookW);
+    this.morphTargets.set(LOOK_MORPHS[1][2], Math.max(0, lookY) * lookW * 0.7);
+    this.morphTargets.set(LOOK_MORPHS[1][3], Math.max(0, -lookY) * lookW * 0.7);
+
+    // apply morphs
+    for (const [name, bindings] of this.morphMap) {
+      const target = this.morphTargets.get(name) ?? 0;
+      const cur = this.morphState.get(name) ?? 0;
+      const next = damp(cur, target, 14, dt);
+      if (Math.abs(next - cur) < 0.0008 && next !== cur) {
+        this.morphState.set(name, target);
+      } else {
+        this.morphState.set(name, next);
+      }
+      const value = this.morphState.get(name);
+      for (const b of bindings) {
+        if (b.mesh.morphTargetInfluences) b.mesh.morphTargetInfluences[b.index] = value;
+      }
+    }
+  }
+
+  #updateBlink(dt) {
+    const b = this.blink;
+    if (b.phase === 0) {
+      b.t += dt;
+      if (b.t >= b.next) { b.phase = 1; b.t = 0; }
+      this.morphTargets.set(BLINK_L, 0);
+      this.morphTargets.set(BLINK_R, 0);
+    } else if (b.phase === 1) {
+      b.t += dt;
+      const k = Math.min(1, b.t / 0.075);
+      this.morphTargets.set(BLINK_L, k);
+      this.morphTargets.set(BLINK_R, k);
+      if (k >= 1) { b.phase = 2; b.t = 0; }
+    } else {
+      b.t += dt;
+      const k = Math.max(0, 1 - b.t / 0.09);
+      this.morphTargets.set(BLINK_L, k);
+      this.morphTargets.set(BLINK_R, k);
+      if (k <= 0) {
+        b.phase = 0; b.t = 0;
+        b.next = 2.2 + Math.random() * 3.6;
+      }
+    }
+  }
+
+  #updateLips(now) {
+    const lvl = this.lipLevel;
+    if (lvl < 0.02) {
+      this.morphTargets.set(JAW, 0);
+      for (const v of VISEMES) this.morphTargets.set(v, 0);
+      return;
+    }
+    this.morphTargets.set(JAW, lvl * 0.42);
+    const idx = Math.floor(now / 110) % VISEMES.length;
+    for (let i = 0; i < VISEMES.length; i++) {
+      this.morphTargets.set(VISEMES[i], i === idx ? lvl * 0.42 : 0);
+    }
+  }
+}
