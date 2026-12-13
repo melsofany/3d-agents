@@ -1517,6 +1517,20 @@ export class AvatarStage {
       }
     }
 
+    // Seated, the camera swings to a three-quarter view: from straight on, the desk
+    // hides the chair and the pose cannot be read.
+    this.camSwing = damp(this.camSwing || 0, this.seated ? 1 : 0, 3, dt);
+    if (this.camSwing > 0.01 && !this.walk && this.baseDist) {
+      const a = 0.52 * this.camSwing;
+      const d = this.baseDist;
+      const h = this.height || 1.72;
+      this.camera.position.x = Math.sin(a) * d;
+      this.camera.position.z = Math.cos(a) * d;
+      this.camera.position.y = h * 0.44;
+      const look = this.chairSpot || { x: 0, z: 0 };
+      this.camera.lookAt(look.x * this.camSwing, h * 0.33, look.z * this.camSwing);
+    }
+
     // speaking: loop the talk clip under the voice, with a short hold so the body
     // doesn't flicker between phrases; the idle returns once the voice stops
     if (this.lipTarget > 0.02) this.talkUntil = now + 600;
