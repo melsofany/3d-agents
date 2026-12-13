@@ -135,35 +135,59 @@ export async function bridgeStatus(character) {
 // Server audio, cached per device: the same line never crosses the network twice.
 const audioCache = new Map();
 
-export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000 }) {
+export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000, pendingMs = 25000 }) {
   const key = `${characterId || ''}|${voice || ''}|${gender || ''}|${style || ''}|${text}`;
   const hit = audioCache.get(key);
   if (hit) return { ok: true, buffer: hit.buffer, url: hit.url, provider: 'cache', cached: true };
 
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(base + '/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ text, voice, style, gender, characterId }),
-      signal: controller.signal
-    });
-    if (!res.ok) return { ok: false, error: `http-${res.status}` };
-    const buffer = await res.arrayBuffer();
-    if (!buffer || buffer.byteLength < 800) return { ok: false, error: 'empty-audio' };
-    const provider = res.headers.get('X-TTS-Provider') || '';
-    if (audioCache.size > 60) audioCache.clear();
-    const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
-    audioCache.set(key, { buffer, url });
-    // `url` keeps older builds of app.js working; `buffer` feeds the new player.
-    return { ok: true, buffer, url, provider, cached: false };
-  } catch (e) {
-    return { ok: false, error: e.name === 'AbortError' ? 'timeout' : 'network' };
-  } finally {
-    clearTimeout(timer);
+
+  // Instinct renders speech out of band, so /tts answers 504 tts_pending while the
+  // clip is being made. Retrying the same request is the wait: the server hands
+  // back the finished clip as soon as it exists, keyed by the same words.
+  const startedAt = Date.now();
+  for (;;) {
+    const left = pendingMs - (Date.now() - startedAt);
+    if (left <= 0) return { ok: false, error: 'pending-timeout' };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, left));
+    try {
+      const res = await fetch(base + '/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ text, voice, style, gender, characterId }),
+        signal: controller.signal
+      });
+      if (res.ok) {
+        const buffer = await res.arrayBuffer();
+        if (!buffer || buffer.byteLength < 800) return { ok: false, error: 'empty-audio' };
+        const provider = res.headers.get('X-TTS-Provider') || '';
+        if (audioCache.size > 60) audioCache.clear();
+        const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+        audioCache.set(key, { buffer, url });
+        // `url` keeps older builds of app.js working; `buffer` feeds the new player.
+        return { ok: true, buffer, url, provider, cached: false };
+      }
+      if (res.status === 504) {
+        let body = null;
+        try { body = await res.json(); } catch (e) { body = null; }
+        if (body && body.error === 'tts_pending') {
+          const wait = Math.min(1500, Math.max(400, Number(body.retryAfterMs) || 700));
+          await new Promise((r) => setTimeout(r, wait));
+          continue;                      // still rendering: ask again
+        }
+      }
+      return { ok: false, error: `http-${res.status}` };
+    } catch (e) {
+      const aborted = e && e.name === 'AbortError';
+      // a slow attempt is not a failure while there is still time left
+      if (aborted && pendingMs - (Date.now() - startedAt) > 1000) continue;
+      return { ok: false, error: aborted ? 'timeout' : 'network' };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 

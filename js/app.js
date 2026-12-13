@@ -304,7 +304,11 @@ async function speak(text) {
       onLevel: (l) => stage && stage.setLip(l),
       onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
     }), 45000);
-    if (ok) spokeAny = true;
+    if (ok) {
+      spokeAny = true;
+      // the words are on their way out: any "voice not ready" note is stale now
+      showSubtitle('', 0);
+    }
   }
 
   // No device voice, ever. If Instinct has not rendered the line yet the words
@@ -816,6 +820,10 @@ function renderQuick() {
         el.input.setSelectionRange(el.input.value.length, el.input.value.length);
         return;
       }
+      // Start the server and the speech request now, not after the reply arrives:
+      // the first sound is what the user is waiting on.
+      warmUp();
+      ttsOnServer({ text: q, voice: (store.getAgent(currentAgentId) || {}).serverVoice || '' }).catch(() => {});
       send(q);
     });
     el.quick.appendChild(b);
