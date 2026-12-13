@@ -1013,6 +1013,26 @@ function syncGlobalSettings() {
   $('#setUserName').value = store.userName;
   $('#setVoice').checked = !!store.settings.voice;
 
+  // The token field and its hint have to show what is actually stored, or the
+  // settings look empty and the saved token reads as lost.
+  const token = bridgeToken();
+  const field = $('#setBridgeToken');
+  if (field) field.value = token;
+  const hint = $('#tokenState');
+  if (hint) {
+    hint.textContent = token
+      ? 'الرمز محفوظ على الجهاز، وهو اللي بيفتح الاتصال بـInstinct.'
+      : 'مفيش رمز محفوظ. السيرفر مش بيرد على أي طلب من غير الرمز.';
+  }
+
+  // And ask the server once, so 'not connected' becomes a real answer.
+  health().then((h) => {
+    const state = $('#serverState');
+    if (!state) return;
+    const audio = (h.data && h.data.audio && h.data.audio.mode) || '—';
+    const tok = h.data && h.data.bridge && h.data.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${tok}` : `مش راضي يوصل (${h.error})`;
+  }).catch(() => {});
 }
 
 function wireSettings() {
