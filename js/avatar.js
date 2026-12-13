@@ -232,7 +232,7 @@ export class AvatarStage {
     // monitor on the desk: a real screen that shows what the agent is doing
     const monW = 0.92, monH = 0.55;
     const monGroup = new THREE.Group();
-    monGroup.position.set(-0.72, 0.77, -0.80);
+    monGroup.position.set(-0.52, 0.77, -0.80);
     monGroup.rotation.y = 0.40;
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.02, 18), new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.6, metalness: 0.4 }));
     stand.position.y = 0.01;
