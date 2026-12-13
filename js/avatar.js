@@ -682,6 +682,30 @@ export class AvatarStage {
     this.gesture.until = performance.now() + hold;
   }
 
+  /** Swap the looping base clip (idle <-> walk) without popping. */
+  #setBase(name) {
+    if (!this.mixer || !this.clips || !this.clips[name]) return false;
+    if (this.baseAction) this.baseAction.fadeOut(0.35);
+    this.baseName = name;
+    this.baseAction = this.mixer.clipAction(this.clips[name]);
+    this.baseAction.reset().fadeIn(0.35).play();
+    return true;
+  }
+
+  /**
+   * Take a real walk around the room: the walk cycle plays while she moves, the
+   * camera follows when she leaves the frame, and she walks back on her own.
+   */
+  walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
+    if (!this.ready || !this.clips) return false;
+    if (this.oneShot) return false;
+    this.walk = { phase: 'out', t0: performance.now(), x, z, pauseMs };
+    this.#setBase('walk');
+    return true;
+  }
+
+  get walking() { return !!this.walk; }
+
   stepTo({ x = 0, z = 0, yaw = 0, hold = 1400 } = {}) {
     this.rootTarget.set(x, 0, z);
     this.rootYawTarget = yaw;
@@ -1218,9 +1242,11 @@ export class AvatarStage {
 
     // pointer easing + camera parallax
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
-    this.camera.position.x = this.pointer.x * this.height * 0.035;
+    // follow the figure when it walks, so it never leaves the frame
+    this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
+    this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
     this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(-0.16, this.height * 0.47, 0);
+    this.camera.lookAt(-0.16 + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
@@ -1286,8 +1312,21 @@ export class AvatarStage {
     g.lean = damp(g.lean, t.lean, 6, dt);
     g.shake = damp(g.shake, t.shake, 8, dt);
 
-    // root offset (step back / turn away)
-    if (now > (this.rootUntil || 0)) {
+    // walking: pick the target by phase, stop when it arrives, then come back
+    if (this.walk) {
+      const w = this.walk;
+      const px = this.avatar.position.x, pz = this.avatar.position.z;
+      const target = w.phase === 'back' ? { x: 0, z: 0 } : { x: w.x, z: w.z };
+      this.rootTarget.set(target.x, 0, target.z);
+      this.rootYawTarget = Math.max(-0.4, Math.min(0.4, (target.x - px) * 1.6));
+      const dist = Math.hypot(target.x - px, target.z - pz);
+      if (w.phase === 'pause') {
+        if (now - w.t0 > w.pauseMs) { w.phase = 'back'; w.t0 = now; this.#setBase('walk'); }
+      } else if (dist < 0.05) {
+        if (w.phase === 'out') { w.phase = 'pause'; w.t0 = now; this.#setBase('idle_breathe'); }
+        else { this.#setBase('idle_breathe'); this.walk = null; }
+      }
+    } else if (now > (this.rootUntil || 0)) {
       this.rootTarget.set(0, 0, 0);
       this.rootYawTarget = 0;
     }
