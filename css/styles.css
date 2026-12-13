@@ -479,6 +479,20 @@ body { overflow: hidden; }
   gap: 12px;
   margin-bottom: 18px;
 }
+/* The company mark: the logo art is dark, so it sits on a small light chip. */
+.brand-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  border-radius: 9px;
+  background: #f5f1ea;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(0, 0, 0, .06);
+}
+.brand-chip img { display: block; height: 18px; width: auto; }
+.brand-chip-lg img { height: 30px; }
+
 .home-title h1 { margin: 0; font-size: 28px; font-weight: 720; letter-spacing: .2px; text-shadow: 0 5px 26px rgba(122, 162, 255, .18); }
 .home-title p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-dim); }
 

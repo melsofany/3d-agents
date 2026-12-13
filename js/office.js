@@ -41,7 +41,8 @@ const LAYOUT = {
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
   home: { x: -0.34, z: -1.62 },
-  art: { x: 0.42, y: 1.62, w: 0.62, h: 0.46 },
+  // The company sign on the wall behind the desk, big enough to read from the camera.
+  art: { x: 0.44, y: 1.60, w: 0.92, h: 0.74 },
   clock: { x: -1.88, y: 1.72, r: 0.21 }
 };
 
@@ -322,39 +323,47 @@ function buildRoom(stage, { models, tex }) {
 
   // Something on the bare wall above the desk: a framed print, built here so it
   // costs no download.
-  const art = buildFramedPrint(LAYOUT.art);
+  const art = buildBrandPlate(LAYOUT.art);
   room.add(art);
   room.add(buildWallClock(LAYOUT.clock));
 
   return room;
 }
 
-// A small framed print for the wall: a wood frame and a warm abstract canvas.
-function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
+// The company sign: the real logo printed on a warm card inside a wood frame.
+// The logo art itself is transparent, so the card gives it something light to sit
+// on against the dark wall without a stark white rectangle.
+function buildBrandPlate({ x = 0, y = 1.6, w = 0.9, h = 0.72 } = {}) {
   const g = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.55, metalness: 0.05 });
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, h + 0.06, 0.03), frameMat);
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x5d4029, roughness: 0.6, metalness: 0.05 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.07, h + 0.07, 0.035), frameMat);
   frame.castShadow = true;
   g.add(frame);
 
-  const cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 192;
-  const c = cv.getContext('2d');
-  const grad = c.createLinearGradient(0, 0, 256, 192);
-  grad.addColorStop(0, '#e8d7bd');
-  grad.addColorStop(0.55, '#c69a6a');
-  grad.addColorStop(1, '#6f5a44');
-  c.fillStyle = grad;
-  c.fillRect(0, 0, 256, 192);
-  c.fillStyle = 'rgba(255,255,255,0.35)';
-  c.beginPath(); c.arc(78, 62, 26, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(60,45,30,0.45)';
-  c.beginPath(); c.moveTo(0, 192); c.lineTo(96, 96); c.lineTo(180, 192); c.closePath(); c.fill();
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
-  print.position.z = 0.017;
-  g.add(print);
+  const card = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.9 })
+  );
+  card.position.z = 0.019;
+  g.add(card);
+
+  new THREE.TextureLoader().load('assets/brand/alkhedivi-logo.png', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const img = tex.image || {};
+    const aspect = (img.width && img.height) ? img.width / img.height : 1.25;
+    const maxW = w * 0.82;
+    const maxH = h * 0.82;
+    let lw = maxW;
+    let lh = lw / aspect;
+    if (lh > maxH) { lh = maxH; lw = lh * aspect; }
+    const logo = new THREE.Mesh(
+      new THREE.PlaneGeometry(lw, lh),
+      new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8 })
+    );
+    logo.position.z = 0.022;
+    g.add(logo);
+  });
 
   g.position.set(x, y, -2.06);
   return g;
