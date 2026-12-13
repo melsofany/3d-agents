@@ -38,6 +38,10 @@ const DEFAULT_CHARACTERS = {
   'a-karim': 'siraj',
   'a-hala': 'amin',
   // the slugs themselves
+  'a-amin': 'amin',
+  'a-hazem': 'hazem',
+  'a-raseed': 'raseed',
+  'a-hares': 'hares',
   nour: 'nour',
   siraj: 'siraj',
   hares: 'hares',
