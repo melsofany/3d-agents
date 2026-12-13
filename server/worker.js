@@ -584,13 +584,23 @@ function stripTags(html) {
   return unescapeHtml(String(html).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
+/** One search request, with a hard deadline so a silent engine cannot hang us. */
+async function fetchWithTimeout(url, opts = {}, ms = 6500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const SEARCH_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+
 /** DuckDuckGo's plain HTML endpoint: no key, no quota, real results. */
 async function ddgHtml(query, env) {
-  const res = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=eg-ar', {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-      'Accept-Language': 'ar,en;q=0.8'
-    }
+  const res = await fetchWithTimeout('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=eg-ar', {
+    headers: { 'User-Agent': SEARCH_UA, 'Accept-Language': 'ar,en;q=0.8' }
   });
   if (!res.ok) return { error: 'ddg_' + res.status };
   const html = await res.text();
@@ -618,11 +628,8 @@ async function ddgHtml(query, env) {
 
 /** Lite endpoint as a second shot when the HTML page comes back empty. */
 async function ddgLite(query) {
-  const res = await fetch('https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query), {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-      'Accept-Language': 'ar,en;q=0.8'
-    }
+  const res = await fetchWithTimeout('https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query), {
+    headers: { 'User-Agent': SEARCH_UA, 'Accept-Language': 'ar,en;q=0.8' }
   });
   if (!res.ok) return { error: 'ddg_lite_' + res.status };
   const html = await res.text();
@@ -648,6 +655,66 @@ async function ddgLite(query) {
   return results.length ? { results, engine: 'duckduckgo-lite' } : { error: 'ddg_lite_empty' };
 }
 
+/** Bing's HTML page: a second engine for networks DuckDuckGo drops. */
+async function bingHtml(query) {
+  const res = await fetchWithTimeout('https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=ar&cc=EG', {
+    headers: { 'User-Agent': SEARCH_UA, 'Accept-Language': 'ar,en;q=0.8' }
+  });
+  if (!res.ok) return { error: 'bing_' + res.status };
+  const html = await res.text();
+  const results = [];
+  const blockRe = /<li class="b_algo"[\s\S]*?<\/li>/g;
+  const blocks = html.match(blockRe) || [];
+  for (const b of blocks) {
+    if (results.length >= 6) break;
+    const a = /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(b);
+    if (!a) continue;
+    const href = unescapeHtml(a[1]);
+    if (!/^https?:/.test(href)) continue;
+    const snip = /<p[^>]*>([\s\S]*?)<\/p>/.exec(b);
+    let domain = '';
+    try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    results.push({ title: stripTags(a[2]), url: href, domain, snippet: snip ? stripTags(snip[1]) : '' });
+  }
+  return results.length ? { results, engine: 'bing' } : { error: 'bing_empty' };
+}
+
+/**
+ * Last engine: Gemini with Google search grounding. It answers in Egyptian Arabic
+ * and hands back the real pages it used, so the screen still shows live sources.
+ */
+async function geminiGrounded(query, env) {
+  if (!env.GEMINI_API_KEY) return { error: 'no_gemini_key' };
+  const model = env.SEARCH_MODEL || 'gemini-3.1-flash-lite';
+  const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `ابحث في الويب وأجب باختصار شديد بالعربي المصري (٣ سطور كتير) عن: ${query}` }] }],
+      tools: [{ google_search: {} }]
+    })
+  }, 12000);
+  if (!res.ok) return { error: 'gemini_search_' + res.status };
+  const data = await res.json();
+  const cand = data.candidates && data.candidates[0];
+  const parts = (cand && cand.content && cand.content.parts) || [];
+  const answer = parts.map((p) => p.text || '').join(' ').replace(/\s+/g, ' ').trim();
+  const chunks = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
+  const results = [];
+  if (answer) {
+    results.push({ title: 'خلاصة البحث', url: '', domain: 'google', snippet: answer.slice(0, 220) });
+  }
+  for (const ch of chunks) {
+    const web = ch.web || {};
+    if (!web.uri) continue;
+    let domain = '';
+    try { domain = new URL(web.uri).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    results.push({ title: String(web.title || web.uri).slice(0, 140), url: web.uri, domain, snippet: '' });
+    if (results.length >= 6) break;
+  }
+  return results.length ? { results, engine: 'gemini-google' } : { error: 'gemini_search_empty' };
+}
+
 async function handleScreen(request, url, env) {
   const t0 = Date.now();
   let query = '';
@@ -665,10 +732,20 @@ async function handleScreen(request, url, env) {
     return json({ ...cached.payload, cached: true, ms: Date.now() - t0 }, 200, env);
   }
 
-  let out = await ddgHtml(query, env);
-  if (out.error) out = await ddgLite(query);
+  // engines in order: whichever answers first wins, and a dead one costs 6s at most
+  let out = { error: 'no_engine' };
+  const tried = [];
+  for (const engine of [ddgHtml, bingHtml, ddgLite, geminiGrounded]) {
+    try {
+      out = await engine(query, env);
+    } catch (e) {
+      out = { error: 'threw:' + (e && e.message ? e.message.slice(0, 60) : 'unknown') };
+    }
+    tried.push((out.engine || '') + ':' + (out.error || 'ok'));
+    if (!out.error) break;
+  }
   if (out.error) {
-    return json({ state: 'error', query, engine: 'duckduckgo', error: out.error, results: [], ms: Date.now() - t0 }, 200, env);
+    return json({ state: 'error', query, engine: 'none', error: out.error, tried, results: [], ms: Date.now() - t0 }, 200, env);
   }
   const payload = {
     state: 'ok',
