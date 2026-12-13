@@ -23,8 +23,27 @@ const BROW_INNER = 'AK_03_BrowInnerUp';
 const MOUTH_FROWN = ['AK_30_MouthFrownLeft', 'AK_31_MouthFrownRight'];
 const MOUTH_PRESS = ['AK_36_MouthPressLeft', 'AK_37_MouthPressRight'];
 const JAW = 'AK_25_JawOpen';
-const VISEMES = ['AA_VI_10_aa', 'AA_VI_11_E', 'AA_VI_12_I', 'AA_VI_13_O', 'AA_VI_14_U'];
-const VISEME_BUCKETS = { a: 'AA_VI_10_aa', e: 'AA_VI_11_E', i: 'AA_VI_12_I', o: 'AA_VI_13_O', u: 'AA_VI_14_U' };
+// The rig carries the 15 Oculus viseme shapes, AA_VI_00_Sil .. AA_VI_14_U, in
+// that exact order. The classifier names map onto them one for one.
+const VISEME_SHAPES = {
+  viseme_sil: 'AA_VI_00_Sil',
+  viseme_PP: 'AA_VI_01_PP',
+  viseme_FF: 'AA_VI_02_FF',
+  viseme_TH: 'AA_VI_03_TH',
+  viseme_DD: 'AA_VI_04_DD',
+  viseme_kk: 'AA_VI_05_KK',
+  viseme_CH: 'AA_VI_06_CH',
+  viseme_SS: 'AA_VI_07_SS',
+  viseme_nn: 'AA_VI_08_nn',
+  viseme_RR: 'AA_VI_09_RR',
+  viseme_aa: 'AA_VI_10_aa',
+  viseme_E: 'AA_VI_11_E',
+  viseme_I: 'AA_VI_12_I',
+  viseme_O: 'AA_VI_13_O',
+  viseme_U: 'AA_VI_14_U'
+};
+// the shapes that open the jaw; the jaw follows the louder of the two sources
+const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
 const LOOK_MORPHS = [
   ['AK_13_EyeLookInLeft', 'AK_15_EyeLookOutLeft', 'AK_17_EyeLookUpLeft', 'AK_11_EyeLookDownLeft'],
   ['AK_14_EyeLookInRight', 'AK_16_EyeLookOutRight', 'AK_18_EyeLookUpRight', 'AK_12_EyeLookDownRight']
@@ -872,7 +891,16 @@ export class AvatarStage {
   setLip(level) { this.lipTarget = Math.max(0, Math.min(1, level)); }
 
   /** Mouth shape from the audio spectrum: 'a' | 'e' | 'i'. */
-  setViseme(bucket) { this.viseme = bucket; }
+  /**
+   * One classifier step from js/audio.js: the shape, how sure it is, and whether
+   * it is a vowel, a consonant or silence. Weights are blended in #updateLips.
+   */
+  setViseme(viseme, confidence = 1, state = 'vowel') {
+    this.viseme = viseme;
+    this.visemeConfidence = Math.max(0, Math.min(1, confidence));
+    this.visemeState = state;
+    this.visemeAt = performance.now();
+  }
 
   /** Tap the monitor: ease the camera into a readable close-up of the screen. */
   focusScreen(on) {
@@ -1745,18 +1773,31 @@ export class AvatarStage {
   }
 
   #updateLips(now) {
+    const dt = Math.min(0.1, Math.max(0.008, (now - (this._lipPrev || now)) / 1000));
+    this._lipPrev = now;
+
     const lvl = this.lipLevel;
-    if (lvl < 0.02) {
-      this.morphTargets.set(JAW, 0);
-      for (const v of VISEMES) this.morphTargets.set(v, 0);
-      return;
+    const talking = lvl >= 0.02;
+    const name = this.viseme || 'viseme_sil';
+    const state = this.visemeState || 'silence';
+    const conf = this.visemeConfidence == null ? 1 : this.visemeConfidence;
+
+    // one shape at a time, with a fast attack and a slower release so the mouth
+    // does not chatter between neighbouring shapes
+    const attack = 0.05;
+    const release = state === 'vowel' ? 0.14 : 0.10;
+    for (const [key, shape] of Object.entries(VISEME_SHAPES)) {
+      const want = (talking && key === name && key !== 'viseme_sil')
+        ? Math.min(1, 0.35 + conf * 0.65)
+        : 0;
+      const cur = this.morphTargets.get(shape) || 0;
+      const tau = want > cur ? attack : release;
+      this.morphTargets.set(shape, cur + (want - cur) * (1 - Math.exp(-dt / tau)));
     }
-    this.morphTargets.set(JAW, lvl * 0.5);
-    // the viseme comes from the dominant band of the actual audio, so the mouth
-    // shape follows the voice instead of cycling on a timer
-    const want = VISEME_BUCKETS[this.viseme] || VISEME_BUCKETS.a;
-    for (const v of VISEMES) {
-      this.morphTargets.set(v, v === want ? lvl * 0.45 : 0);
-    }
+
+    // the jaw follows whichever is wider, the loudness or the open-mouth shape;
+    // adding them would open the jaw past the model's limit on loud vowels
+    const visemeJaw = (talking && OPEN_JAW.has(name)) ? 0.45 * Math.max(conf, 0.5) : 0;
+    this.morphTargets.set(JAW, Math.max(lvl * 0.5, visemeJaw));
   }
 }

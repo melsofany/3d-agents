@@ -30,6 +30,8 @@ export function vowelFromSpectrum(freq, sampleRate, fftSize) {
   return f2 < 1000 ? 'u' : 'o';
 }
 
+import { VisemeClassifier } from './lipsync.js';
+
 export class Player {
   constructor() {
     this.ctx = null;
@@ -42,6 +44,9 @@ export class Player {
     this.raf = null;
     this._onLevel = null;
     this._resumeTimer = null;
+    // The mouth shapes come from the voice itself: a 2048-point analyser on the
+    // same signal scores 15 visemes, which the face blends.
+    this.visemes = null;
   }
 
   /** Must be called from a user gesture at least once. */
@@ -60,6 +65,12 @@ export class Player {
         this.analyser.connect(this.ctx.destination);
         this._freq = new Uint8Array(this.analyser.frequencyBinCount);
         this._time = new Uint8Array(this.analyser.fftSize);
+        try {
+          this.visemes = new VisemeClassifier(this.ctx);
+          this.visemes.attach(this.gain);
+        } catch (e) {
+          this.visemes = null;
+        }
       }
       if (this.ctx.state === 'suspended') this.ctx.resume();
       this.unlocked = true;
@@ -133,8 +144,13 @@ export class Player {
         this.level = level;
         if (onLevel) onLevel(level);
         if (onViseme) {
-          this.analyser.getByteFrequencyData(this._freq);
-          onViseme(vowelFromSpectrum(this._freq, this.ctx.sampleRate, this.analyser.fftSize));
+          if (this.visemes) {
+            const v = this.visemes.process();
+            onViseme(v.viseme, v.confidence, v.state);
+          } else {
+            this.analyser.getByteFrequencyData(this._freq);
+            onViseme(vowelFromSpectrum(this._freq, this.ctx.sampleRate, this.analyser.fftSize));
+          }
         }
         this.raf = requestAnimationFrame(tick);
       };
@@ -160,6 +176,7 @@ export class Player {
       this.source = null;
     }
     this.level = 0;
+    if (this.visemes) this.visemes.reset();
     if (this._onLevel) this._onLevel(0);
   }
 
