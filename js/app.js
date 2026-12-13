@@ -5,6 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
+import { mountOffice } from './office.js';
 import { apiBase, setApiBase, ttsOnServer, health, getTask, getActivity, searchWeb, warmUp } from './api.js';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
@@ -211,6 +212,9 @@ async function openAgent(id) {
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
     wireStageInput();
+    // Real furniture and real light, swapped in when the assets are in. The
+    // built-in room stays until the swap so nothing flashes empty.
+    mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
   }
   stage.setVisible(true);
 

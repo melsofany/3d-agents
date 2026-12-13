@@ -1,0 +1,348 @@
+// The office: real furniture and real light.
+//
+// Everything in this room is a licensed, photographed/scanned asset (Poly Haven,
+// CC0) rather than a stack of boxes: see assets/CREDITS.md. The room is built
+// once and swapped in for the primitive room that avatar.js builds, so the
+// character, its animation and the live monitor keep working untouched.
+//
+// Contract with avatar.js (which this module never edits):
+//   stage.scene         - the three.js scene
+//   stage.office        - the old room group; removed and disposed here
+//   stage.screenTexture - the live canvas texture the monitor shows
+//   stage.screenMesh    - the raycast target for "tap the monitor"; re-pointed here
+//   stage.renderer      - for PMREM and anisotropy
+//
+// If anything fails to load, the caller keeps the built-in room.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const BASE = 'assets/env/';
+
+// Where each piece stands, in metres, in a room whose back wall is at z = -2.1
+// and whose floor is y = 0. The character stands at the origin facing +z, and
+// a phone shows roughly x -1.05..1.05 of it, so the useful props live there.
+const LAYOUT = {
+  desk: { x: -0.88, z: -1.20, ry: 0.05, h: 0.73 },
+  monitor: { x: -0.58, z: -1.06, ry: 0.30, w: 0.34 },
+  lamp: { x: -1.16, z: -1.40, ry: -0.30, w: 0.45 },
+  chair: { x: -0.78, z: -1.80, ry: 0.16, w: 0.74 },
+  plant: { x: 0.62, z: -1.50, ry: 0.5, w: 0.58 },
+  shelf: { x: 1.08, z: -1.92, ry: 0, w: 0.98 },
+  plantSmall: { x: -0.18, z: -1.34, w: 0.15 },
+  books: { x: 1.08, z: -1.88, ry: 0, w: 0.92 },
+  window: { x: -0.92, y: 1.86, w: 1.34, h: 0.96 }
+};
+
+const MODELS = {
+  desk: 'desk.glb',
+  chair: 'chair.glb',
+  monitor: 'monitor.glb',
+  lamp: 'lamp.glb',
+  plant: 'plant.glb',
+  plantSmall: 'plant-small.glb',
+  shelf: 'shelf.glb',
+  books: 'books.glb'
+};
+
+const TEX = {
+  floor: ['tex/floor.webp', 'tex/floor_nor.webp', 'tex/floor_arm.webp'],
+  wall: ['tex/wall.webp', 'tex/wall_nor.webp', 'tex/wall_arm.webp'],
+  rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp'],
+  window: 'tex/window.webp'
+};
+
+const HDRI = 'hdri/office_1k.hdr';
+
+let assetsPromise = null;
+
+/* --------------------------------------------------------------- loading */
+
+function loader() {
+  const l = new GLTFLoader();
+  l.setMeshoptDecoder(MeshoptDecoder);
+  return l;
+}
+
+function pbrTextures(tl, [map, nor, arm], { repeat = 1 } = {}) {
+  const set = (t, colorSpace) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat, repeat);
+    t.colorSpace = colorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const diffuse = set(tl.load(BASE + map), THREE.SRGBColorSpace);
+  const normal = set(tl.load(BASE + nor), THREE.NoColorSpace);
+  // Poly Haven packs AO (R), roughness (G) and metalness (B) into one map.
+  const armMap = set(tl.load(BASE + arm), THREE.NoColorSpace);
+  return { diffuse, normal, arm: armMap };
+}
+
+async function loadAssets() {
+  if (assetsPromise) return assetsPromise;
+  assetsPromise = (async () => {
+    const gl = loader();
+    const tex = new THREE.TextureLoader();
+    const rgbe = new RGBELoader();
+
+    const models = {};
+    const jobs = Object.entries(MODELS).map(async ([key, file]) => {
+      const gltf = await gl.loadAsync(BASE + file);
+      models[key] = gltf.scene;
+    });
+    jobs.push(rgbe.loadAsync(BASE + HDRI).then((t) => { models.hdri = t; }));
+    jobs.push(tex.loadAsync(BASE + TEX.window).then((t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      models.window = t;
+    }));
+
+    await Promise.all(jobs);
+    return { models, tex };
+  })();
+  assetsPromise.catch(() => { assetsPromise = null; });
+  return assetsPromise;
+}
+
+/* --------------------------------------------------------------- helpers */
+
+// Wrap a model so its feet sit on y = 0, its footprint is centred on x/z = 0,
+// and its widest horizontal side matches `w` (or its height matches `h`).
+// The wrapper's userData keeps the placed size, in the wrapper's own space.
+function stand(model, { x = 0, z = 0, y = 0, ry = 0, w = null, h = null } = {}) {
+  const wrap = new THREE.Group();
+  const inner = model.clone(true);
+  wrap.add(inner);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = w ? w / Math.max(size.x, size.z, 1e-6) : h ? h / Math.max(size.y, 1e-6) : 1;
+  inner.scale.setScalar(scale);
+  inner.position.set(
+    -(box.min.x + box.max.x) / 2 * scale,
+    -box.min.y * scale,
+    -(box.min.z + box.max.z) / 2 * scale
+  );
+  wrap.position.set(x, y, z);
+  wrap.rotation.y = ry;
+  wrap.userData.size = size.clone().multiplyScalar(scale);
+  return wrap;
+}
+
+function dressMaterials(root, { cast = true, receive = true, env = 1.0 } = {}) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = cast;
+    o.receiveShadow = receive;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.envMapIntensity = env;
+      for (const key of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+        if (m[key]) m[key].anisotropy = 4;
+      }
+      m.needsUpdate = true;
+    }
+  });
+  return root;
+}
+
+function disposeTree(root, keep = []) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const key of Object.keys(m)) {
+        const v = m[key];
+        if (v && v.isTexture && !keep.includes(v)) v.dispose();
+      }
+      m.dispose();
+    }
+  });
+}
+
+/* ------------------------------------------------------------ the room */
+
+function buildRoom(stage, { models, tex }) {
+  const room = new THREE.Group();
+  room.name = 'office';
+
+  // Floor: real herringbone parquet, tiled so one 1.4 m patch repeats.
+  const f = pbrTextures(tex, TEX.floor, { repeat: 5 });
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: f.diffuse, normalMap: f.normal,
+    roughness: 0.82, metalness: 0, color: 0xac9c8a
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  floorMat.envMapIntensity = 0.35;
+  room.add(floor);
+
+  // Walls: painted plaster, kept dark so the character and the window carry it.
+  const w = pbrTextures(tex, TEX.wall, { repeat: 3 });
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: w.diffuse, normalMap: w.normal,
+    aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
+    roughness: 1, metalness: 0, color: 0x5d5f66
+  });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.4), wallMat);
+  back.position.set(0, 2.2, -2.1);
+  back.receiveShadow = true;
+  wallMat.envMapIntensity = 0.7;
+  room.add(back);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(8, 4.4), wallMat);
+    side.position.set(sx * 3.6, 2.2, 1.9);
+    side.rotation.y = sx * Math.PI / 2;
+    side.receiveShadow = true;
+    room.add(side);
+  }
+
+  // Window: a real sunset over the water outside, with a frame around it.
+  const win = LAYOUT.window;
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(win.w, win.h),
+    new THREE.MeshBasicMaterial({ map: models.window, toneMapped: true })
+  );
+  glass.position.set(win.x, win.y, -2.09);
+  room.add(glass);
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2b30, roughness: 0.55, metalness: 0.1 });
+  const bar = 0.05;
+  const mk = (gw, gh, gx, gy) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, 0.07), frameMat);
+    m.position.set(win.x + gx, win.y + gy, -2.06);
+    m.castShadow = true;
+    room.add(m);
+  };
+  mk(win.w + bar * 2, bar, 0, win.h / 2 + bar / 2);
+  mk(win.w + bar * 2, bar, 0, -win.h / 2 - bar / 2);
+  mk(bar, win.h, -win.w / 2 - bar / 2, 0);
+  mk(bar, win.h, win.w / 2 + bar / 2, 0);
+  mk(bar * 0.6, win.h, 0, 0);
+  mk(win.w, bar * 0.6, 0, 0);
+  // sill
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.2, 0.04, 0.16), frameMat);
+  sill.position.set(win.x, win.y - win.h / 2 - 0.06, -2.04);
+  room.add(sill);
+
+  // Rug: a wool carpet, thin enough to sit under the feet without a gap.
+  const r = pbrTextures(tex, TEX.rug, { repeat: 1 });
+  const rugMat = new THREE.MeshStandardMaterial({
+    map: r.diffuse, normalMap: r.normal,
+    roughness: 1, metalness: 0, color: 0xe6d9c4
+  });
+  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.012, 1.6), rugMat);
+  rug.position.set(-0.02, 0.006, -0.5);
+  rug.receiveShadow = true;
+  rugMat.envMapIntensity = 0.85;
+  room.add(rug);
+
+  // Furniture.
+  const desk = stand(models.desk, LAYOUT.desk);
+  dressMaterials(desk, { cast: true, receive: true, env: 0.9 });
+  room.add(desk);
+
+  const chair = stand(models.chair, LAYOUT.chair);
+  dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
+  room.add(chair);
+
+  const shelf = stand(models.shelf, LAYOUT.shelf);
+  dressMaterials(shelf, { cast: true, receive: true, env: 0.8 });
+  room.add(shelf);
+
+  const books = stand(models.books, LAYOUT.books);
+  dressMaterials(books, { cast: false, receive: true, env: 0.7 });
+  books.position.y = 0.44;
+  room.add(books);
+
+  const plant = stand(models.plant, LAYOUT.plant);
+  dressMaterials(plant, { cast: true, receive: true, env: 0.9 });
+  room.add(plant);
+
+  const plantSmall = stand(models.plantSmall, LAYOUT.plantSmall);
+  dressMaterials(plantSmall, { cast: false, receive: true, env: 0.9 });
+  plantSmall.position.y = LAYOUT.desk.h - 0.005;
+  room.add(plantSmall);
+
+  const lamp = stand(models.lamp, LAYOUT.lamp);
+  dressMaterials(lamp, { cast: true, receive: true, env: 1.0 });
+  lamp.position.y = LAYOUT.desk.h - 0.005;
+  room.add(lamp);
+
+  // The lamp is a real light: a warm bulb where the shade is.
+  const bulb = new THREE.PointLight(0xffc98d, 2.6, 3.2, 2);
+  bulb.position.set(LAYOUT.lamp.x + 0.14, LAYOUT.desk.h + 0.34, LAYOUT.lamp.z + 0.06);
+  room.add(bulb);
+
+  // The live monitor: keep avatar.js's canvas texture and its tap target, and
+  // sit that screen on the real display instead of the old flat plane.
+  const monitor = stand(models.monitor, LAYOUT.monitor);
+  dressMaterials(monitor, { cast: true, receive: true, env: 0.9 });
+  monitor.position.y = LAYOUT.desk.h - 0.005;
+  room.add(monitor);
+
+  const ms = monitor.userData.size;
+  const screenH = ms.y * 0.44;
+  const screenW = Math.min(ms.x * 0.74, screenH * (1024 / 640));
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(screenW, screenH),
+    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false })
+  );
+  screen.position.set(0, ms.y * 0.55, ms.z / 2 + 0.006);
+  screen.name = 'live-screen';
+  monitor.add(screen);
+  stage.screenMesh = screen;
+  stage.monitor = monitor;
+
+  return room;
+}
+
+/* --------------------------------------------------------------- lights */
+
+function applyLighting(stage, hdri) {
+  const pmrem = new THREE.PMREMGenerator(stage.renderer);
+  pmrem.compileEquirectangularShader();
+  const env = pmrem.fromEquirectangular(hdri).texture;
+  pmrem.dispose();
+  hdri.dispose();
+
+  if (stage.scene.environment && stage.scene.environment !== env) stage.scene.environment.dispose();
+  stage.scene.environment = env;
+
+  // The HDRI now carries the ambient and the window light. The built-in lights
+  // stay for shape and the cast shadow, dialled back so the room is not double-lit.
+  stage.scene.traverse((o) => {
+    if (o.isHemisphereLight) o.intensity = 0.12;
+    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 1.05 : 0.45;
+  });
+  if (stage.renderer) stage.renderer.toneMappingExposure = 1.0;
+}
+
+/* ---------------------------------------------------------------- mount */
+
+export async function mountOffice(stage) {
+  if (!stage || !stage.scene || !stage.renderer) throw new Error('no stage');
+  const { models, tex } = await loadAssets();
+
+  const room = buildRoom(stage, { models, tex });
+
+  // Swap atomically: the old room only leaves once the new one is complete.
+  const old = stage.office;
+  stage.scene.add(room);
+  if (old) {
+    stage.scene.remove(old);
+    disposeTree(old, [stage.screenTexture]);
+  }
+  stage.office = room;
+
+  applyLighting(stage, models.hdri);
+  stage.officeReady = true;
+  return room;
+}
+
+export function officePreload() {
+  return loadAssets().catch(() => null);
+}

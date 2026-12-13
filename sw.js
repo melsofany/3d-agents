@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v23';
+const VERSION = 'layla-v24';
 const SHELL = [
   './',
   'index.html',
@@ -17,6 +17,7 @@ const SHELL = [
   'js/api.js',
   'js/audio.js',
   'js/phrases.js',
+  'js/office.js',
   'assets/audio/manifest.json',
   'manifest.webmanifest',
   'vendor/three.module.js',
@@ -24,6 +25,7 @@ const SHELL = [
   'vendor/addons/utils/BufferGeometryUtils.js',
   'vendor/addons/libs/meshopt_decoder.module.js',
   'vendor/addons/environments/RoomEnvironment.js',
+  'vendor/addons/loaders/RGBELoader.js',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
   'icons/icon-512.png',

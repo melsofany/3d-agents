@@ -9,7 +9,7 @@ Built for iPhone Safari and installed to the home screen.
 ## What works in this first version
 
 - **Agent roster** — cards for each agent (avatar, name, role). Add an agent, delete one, or edit its name/role/tone. Everything is stored on the device.
-- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in a layered, warm-lit studio office with a skyline window, acoustic wood wall, shelves, desk props and an interactive monitor showing the agent's live task. The renderer uses a mobile-aware pixel-ratio cap, soft key/ambient/rim lighting, contact shadows, natural micro-gaze, blinking, head tracking, expressions and audio-reactive mouth motion; rendering pauses when the character screen is closed.
+- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in a real, photographed office: licensed furniture models (desk, swivel chair, monitor, desk lamp, plants, bookshelf, rug) on a parquet floor with a plaster wall, a window, and a Poly Haven HDRI doing the lighting. The renderer uses a mobile-aware pixel-ratio cap, soft key light, contact shadows, natural micro-gaze, blinking, head tracking, expressions and audio-reactive mouth motion; rendering pauses when the character screen is closed.
 - **Touch reactions** — raycasting against the real skeleton, so a tap is classified as head, hair, face, shoulder, arm, hand, chest, waist or leg, and each region plays its own animation, facial expression and spoken line. Sensitive regions get a calm, respectful refusal. Per-region cooldowns stop accidental repeats.
 - **Chat + voice** — recorded Arabic phrases when available, server-generated speech with device speech as a fallback, and speech recognition where the browser supports it (text entry remains available). Audio-driven lip-sync uses the speaking level and vowel visemes.
 - **Memory** — a configurable persona plus persistent facts and conversation history per agent, stored in `localStorage`. You can read and delete what an agent remembers.
@@ -39,6 +39,28 @@ In the app: **+** on the home screen → name, role, tone, and one of the bundle
 To add a new face, drop a GLB into `assets/models/`, add a thumbnail to `assets/thumbs/`, and register it in `AVATARS` inside `js/memory.js`.
 
 The bundled avatars are Microsoft Rocketbox conversions (MIT, see `assets/LICENSE-ROCKETBOX.md`), rigged on the 3ds Max Biped skeleton with 67 ARKit/viseme blendshapes. The shared animation set (`assets/animations/female-clips.glb`) plays on the female rigs; the same pack ships a male clip set if you want to swap it in.
+
+## The office (`assets/env/`)
+
+The room is built from real scanned/photographed assets, not primitives. Everything is CC0, so it can ship commercially with no attribution required — the credits below are a courtesy.
+
+| Asset | File | Source | License |
+| --- | --- | --- | --- |
+| Metal Office Desk | `assets/env/desk.glb` | [Poly Haven — metal_office_desk](https://polyhaven.com/a/metal_office_desk) | CC0 |
+| Mid Century Lounge Chair (swivel desk chair) | `assets/env/chair.glb` | [Poly Haven — mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) | CC0 |
+| Television 02 (the live monitor) | `assets/env/monitor.glb` | [Poly Haven — television_02](https://polyhaven.com/a/television_02) | CC0 |
+| Desk Lamp Arm 01 | `assets/env/lamp.glb` | [Poly Haven — desk_lamp_arm_01](https://polyhaven.com/a/desk_lamp_arm_01) | CC0 |
+| Potted Plant 01 (monstera) | `assets/env/plant.glb` | [Poly Haven — potted_plant_01](https://polyhaven.com/a/potted_plant_01) | CC0 |
+| Potted Plant 04 (succulent) | `assets/env/plant-small.glb` | [Poly Haven — potted_plant_04](https://polyhaven.com/a/potted_plant_04) | CC0 |
+| Wooden Bookshelf Worn | `assets/env/shelf.glb` | [Poly Haven — wooden_bookshelf_worn](https://polyhaven.com/a/wooden_bookshelf_worn) | CC0 |
+| Book Encyclopedia Set 01 | `assets/env/books.glb` | [Poly Haven — book_encyclopedia_set_01](https://polyhaven.com/a/book_encyclopedia_set_01) | CC0 |
+| Herringbone parquet (floor) | `assets/env/tex/floor*` | [Poly Haven — herringbone_parquet](https://polyhaven.com/a/herringbone_parquet) | CC0 |
+| Plaster wall | `assets/env/tex/wall*` | [Poly Haven — plastered_wall_04](https://polyhaven.com/a/plastered_wall_04) | CC0 |
+| Wool carpet (rug) | `assets/env/tex/rug*` | [Poly Haven — dirty_carpet](https://polyhaven.com/a/dirty_carpet) | CC0 |
+| HDRI environment | `assets/env/hdri/office_1k.hdr` | [Poly Haven — venice_sunset](https://polyhaven.com/a/venice_sunset) | CC0 |
+| Window view | `assets/env/tex/window.webp` | crop of the same HDRI | CC0 |
+
+The GLBs are 1k-texture Poly Haven downloads, then optimised with glTF-Transform: meshopt geometry compression, WebP textures, and mesh simplification on the plant and the book set. Together they are ~2.6 MB and ~80k triangles, down from ~22 MB / ~300k. `js/office.js` builds the room; the character, its animation and the live monitor stay in `js/avatar.js`.
 
 ## Project layout
 
