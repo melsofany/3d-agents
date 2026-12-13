@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS clips (
   character TEXT NOT NULL,
   text TEXT NOT NULL,
   voice TEXT,
+  style TEXT,
   hash TEXT NOT NULL,
   status TEXT NOT NULL,
   mime TEXT,

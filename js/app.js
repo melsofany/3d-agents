@@ -278,7 +278,10 @@ async function speak(text) {
   // Speak sentence by sentence: the first line starts while the rest of the
   // reply is still being synthesized, so the pause before speech is short.
   const chunks = splitSpeech(text);
-  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, gender, characterId: agent.character || '' }));
+  // The voice name and its instructions travel together: the name alone speaks
+  // fusha, and the instructions are what make it Egyptian.
+  const style = agent.serverVoiceStyle || '';
+  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, style, gender, characterId: agent.character || '' }));
 
   let spokeAny = false;
   for (let i = 0; i < chunks.length; i++) {

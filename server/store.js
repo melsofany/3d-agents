@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS clips (
   character TEXT NOT NULL,
   text TEXT NOT NULL,
   voice TEXT,
+  style TEXT,
   hash TEXT NOT NULL,
   status TEXT NOT NULL,
   mime TEXT,
@@ -151,10 +152,10 @@ export function memoryStore() {
       return null;
     },
 
-    async putClip({ id, character, text, voice, hash }) {
+    async putClip({ id, character, text, voice, style, hash }) {
       const existing = [...clips.values()].find((c) => c.hash === hash);
       if (existing) return existing;
-      const row = { id, character, text, voice: voice || '', hash, status: 'pending', mime: null, bytes: null, attempts: 0, created_at: Date.now(), ready_at: null };
+      const row = { id, character, text, voice: voice || '', style: style || '', hash, status: 'pending', mime: null, bytes: null, attempts: 0, created_at: Date.now(), ready_at: null };
       clips.set(id, row);
       return row;
     },
@@ -225,6 +226,11 @@ export function d1Store(db) {
         const sql = statement.trim();
         if (sql) await db.prepare(sql).run();
       }
+      // CREATE TABLE IF NOT EXISTS will not add a column to a table that is
+      // already there, so an existing database is brought up to date here.
+      try {
+        await db.prepare('ALTER TABLE clips ADD COLUMN style TEXT').run();
+      } catch (e) { /* already present */ }
     },
 
     async createSession({ id, character, ttlMs }) {
@@ -282,11 +288,11 @@ export function d1Store(db) {
     },
     replyFor: (messageId) => first('SELECT * FROM replies WHERE message_id = ? ORDER BY created_at LIMIT 1', messageId),
 
-    async putClip({ id, character, text, voice, hash }) {
+    async putClip({ id, character, text, voice, style, hash }) {
       const existing = await first('SELECT * FROM clips WHERE hash = ? ORDER BY created_at LIMIT 1', hash);
       if (existing) return existing;
-      await run('INSERT OR IGNORE INTO clips (id, character, text, voice, hash, status, created_at) VALUES (?, ?, ?, ?, ?, \'pending\', ?)',
-        id, character, text, voice || '', hash, Date.now());
+      await run('INSERT OR IGNORE INTO clips (id, character, text, voice, style, hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, \'pending\', ?)',
+        id, character, text, voice || '', style || '', hash, Date.now());
       return this.getClip(id);
     },
     clipByHash: (hash) => first('SELECT * FROM clips WHERE hash = ? ORDER BY created_at LIMIT 1', hash),
@@ -297,7 +303,7 @@ export function d1Store(db) {
       return this.getClip(id);
     },
     async pendingClips({ character, limit = 3 }) {
-      return all('SELECT id, character, text, voice, created_at FROM clips WHERE status = \'pending\' AND (? = \'\' OR character = ?) ORDER BY created_at LIMIT ?',
+      return all('SELECT id, character, text, voice, style, created_at FROM clips WHERE status = \'pending\' AND (? = \'\' OR character = ?) ORDER BY created_at LIMIT ?',
         character || '', character || '', limit);
     },
 

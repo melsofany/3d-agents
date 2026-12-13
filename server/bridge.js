@@ -220,7 +220,16 @@ export async function handleBridge(request, url, env, store) {
       const rows = await store.pendingClips({ character, limit: 3 });
       return rows.length ? rows : null;
     }, wait);
-    return json({ clips: (clips || []).map((c) => ({ id: c.id, character: c.character, text: c.text, voice: c.voice || '' })) }, 200, env);
+    return json({
+      clips: (clips || []).map((c) => ({
+        id: c.id,
+        character: c.character,
+        text: c.text,
+        voice: c.voice || '',
+        // Without this the voice reads fusha: the name alone carries no accent.
+        style: c.style || ''
+      }))
+    }, 200, env);
   }
 
   const clipMatch = /^\/bridge\/clip\/([A-Za-z0-9_-]{4,80})$/.exec(path);
@@ -298,10 +307,11 @@ export async function ttsShim(body, env, store) {
 
   const character = String(body.characterId || body.character || 'default').slice(0, 32);
   const voice = String(body.voice || '').slice(0, 60);
-  const hash = hashText(character + '|' + voice + '|' + text);
+  const style = String(body.style || '').slice(0, 200);
+  const hash = hashText(character + '|' + voice + '|' + style + '|' + text);
 
   let clip = await store.clipByHash(hash);
-  if (!clip) clip = await store.putClip({ id: uid('clip'), character, text, voice, hash });
+  if (!clip) clip = await store.putClip({ id: uid('clip'), character, text, voice, style, hash });
 
   const budget = Number(env.TTS_WAIT_MS || 18000);
   const ready = await waitFor(async () => {

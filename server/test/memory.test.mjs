@@ -15,7 +15,7 @@ globalThis.localStorage = {
   clear: () => cells.clear()
 };
 
-const { Store, migrateRoster } = await import('../../js/memory.js');
+const { Store, migrateRoster, migrateVoices, SPEAK_VOICES } = await import('../../js/memory.js');
 
 function fresh() {
   cells.clear();
@@ -56,6 +56,35 @@ test('a device that used the old characters keeps what they remember', () => {
   assert.equal(agents[0].character, 'nour');
   assert.equal(agents[1].character, 'amin');
   assert.equal(agents[0].facts.length, 1);
+});
+
+test('each character carries its voice and the instructions that make it Egyptian', () => {
+  const store = fresh();
+  const nour = store.agents[0];
+  const siraj = store.agents[1];
+  assert.equal(nour.serverVoice, 'Leda');
+  assert.equal(siraj.serverVoice, 'Charon');
+  assert.match(nour.serverVoiceStyle, /Egyptian Arabic/);
+  assert.match(siraj.serverVoiceStyle, /Egyptian Arabic/);
+  assert.ok(SPEAK_VOICES.includes(nour.serverVoice));
+  assert.ok(SPEAK_VOICES.includes(siraj.serverVoice));
+});
+
+test('an old voice name and a missing style are both repaired', () => {
+  const agents = [
+    { id: 'a', gender: 'female', serverVoice: 'ar-eg-assistant-1' },
+    { id: 'b', gender: 'male', serverVoice: 'ar-eg-advisor-7' },
+    { id: 'c', gender: 'male', serverVoice: 'Orus', serverVoiceStyle: 'keep me' },
+    { id: 'd', gender: 'female', serverVoice: 'Kore' }
+  ];
+  migrateVoices(agents);
+  assert.equal(agents[0].serverVoice, 'Leda');
+  assert.equal(agents[1].serverVoice, 'Charon');
+  // a name the voice tool really has is left alone, instructions and all
+  assert.equal(agents[2].serverVoice, 'Orus');
+  assert.equal(agents[2].serverVoiceStyle, 'keep me');
+  assert.equal(agents[3].serverVoice, 'Kore');
+  assert.match(agents[0].serverVoiceStyle, /Egyptian Arabic/);
 });
 
 test('the outbox keeps a message, and the same id never doubles it', () => {

@@ -4,6 +4,21 @@
 
 const KEY = 'layla.app.v2';
 
+// The voices Instinct's TTS accepts. There is no dedicated Arabic voice: the
+// accent comes from the instructions stored beside the name, so a character is
+// only Egyptian when both travel together.
+export const SPEAK_VOICES = [
+  'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
+  'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
+  'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima',
+  'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
+  'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'
+];
+
+export const VOICE_DEFAULT = 'Achird';
+
+const VOICE_BY_GENDER = { female: 'Leda', male: 'Charon' };
+
 export const AVATARS = [
   { id: 'layla', file: 'assets/models/agent-layla.glb', thumb: 'assets/thumbs/agent-layla.png', label: 'أنثى — كاجوال' },
   { id: 'karim', file: 'assets/models/agent-karim.glb', thumb: 'assets/thumbs/agent-karim.png', label: 'ذكر — بدلة' },
@@ -30,7 +45,8 @@ const seedAgents = () => ([
     characterLine: 'دافية وهادية، بتطمن وبتحب تساعد، وبتشتغل على إيميلات أحمد',
     pitch: 1.06,
     voiceName: '',
-    serverVoice: 'ar-eg-assistant-1',
+    serverVoice: 'Leda',
+    serverVoiceStyle: 'Egyptian Arabic, warm and calm, like a trusted secretary.',
     greeting: 'أهلاً. أنا نور، سكرتيرتك. المس أي حتة فيّ أو قولي محتاج إيه.',
     facts: [],
     history: [],
@@ -49,7 +65,8 @@ const seedAgents = () => ([
     characterLine: 'جاد وعملي، بيجيب الخلاصة الأول ومش بيطوّل، وشغله عروض الأسعار',
     pitch: 0.92,
     voiceName: '',
-    serverVoice: 'ar-eg-assistant-11',
+    serverVoice: 'Charon',
+    serverVoiceStyle: 'Egyptian Arabic, practical and serious, steady pace.',
     greeting: 'أنا سراج. خلينا في الشغل: قولي المطلوب وأنا أرتّبه.',
     facts: [],
     history: [],
@@ -80,13 +97,6 @@ function merge(base, saved) {
   return base;
 }
 
-// Agents saved before the Egyptian voices existed carry a Gemini prebuilt name.
-// Map them once so every agent speaks with a native Egyptian voice.
-const OLD_VOICES = {
-  Kore: 'ar-eg-assistant-1', Leda: 'ar-eg-commercial-9', Aoede: 'ar-eg-assistant-12', Zephyr: 'ar-eg-concierge-9',
-  Puck: 'ar-eg-assistant-11', Charon: 'ar-eg-advisor-7', Fenrir: 'ar-eg-advisor-6', Orus: 'ar-eg-advisor-8'
-};
-
 // Agents saved before the roster became the real team carry the old ids and no
 // `character` slug. A device that never used them is simply reseeded; a device
 // that did keeps its agents and its memory, and gains the slug.
@@ -109,9 +119,17 @@ export function migrateRoster(agents) {
   return agents;
 }
 
+// An agent saved by an older build can carry a voice name that does not exist
+// (the ar-eg-* names, or a prebuilt one) and no instructions at all. A name
+// without instructions speaks fusha, so both are repaired together.
 export function migrateVoices(agents) {
   for (const a of agents) {
-    if (a && OLD_VOICES[a.serverVoice]) a.serverVoice = OLD_VOICES[a.serverVoice];
+    if (!a) continue;
+    if (!SPEAK_VOICES.includes(a.serverVoice)) {
+      const male = a.gender === 'male' || a.voiceGender === 'male';
+      a.serverVoice = male ? VOICE_BY_GENDER.male : VOICE_BY_GENDER.female;
+    }
+    if (!a.serverVoiceStyle) a.serverVoiceStyle = 'Egyptian Arabic, natural and clear.';
   }
 }
 
@@ -188,7 +206,8 @@ export class Store {
       voiceGender: avatar === 'karim' ? 'male' : 'female',
       pitch: avatar === 'karim' ? 0.92 : 1.04,
       voiceName: '',
-      serverVoice: avatar === 'karim' ? 'ar-eg-assistant-11' : (avatar === 'hala' ? 'ar-eg-commercial-9' : 'ar-eg-assistant-1'),
+      serverVoice: avatar === 'karim' ? VOICE_BY_GENDER.male : VOICE_BY_GENDER.female,
+      serverVoiceStyle: 'Egyptian Arabic, natural and clear.',
       greeting: `أهلاً. أنا ${String(name || 'وكيل').trim()}. تحت أمرك.`,
       facts: [],
       history: [],

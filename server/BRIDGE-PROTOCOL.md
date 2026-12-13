@@ -42,8 +42,18 @@ curl -s -m 100 "$BRIDGE/bridge/clips?character=nour&wait=90" -H "$AUTH"
 ```
 
 ```json
-{"clips":[{"id":"clip-...","character":"nour","text":"أهلاً يا أحمد، أنا هنا.","voice":"ar-eg-assistant-1"}]}
+{"clips":[{"id":"clip-...","character":"nour","text":"أهلاً يا أحمد، أنا هنا.",
+           "voice":"Leda",
+           "style":"Egyptian Arabic, warm and calm, like a trusted secretary."}]}
 ```
+
+`voice` is one of the Gemini voice names; `style` is the instruction that turns
+it Egyptian. Render with both, every time: the name alone speaks fusha.
+
+| character | voice | style |
+|---|---|---|
+| nour | `Leda` | Egyptian Arabic, warm and calm, like a trusted secretary. |
+| siraj | `Charon` | Egyptian Arabic, practical and serious, steady pace. |
 
 Render the line with Instinct's own voice (`tools speak`) and put the WAV back:
 

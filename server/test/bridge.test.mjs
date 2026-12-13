@@ -74,7 +74,8 @@ test('a new session replaces the previous one for that character', async () => {
 });
 
 test('speech is queued for Instinct and comes back as the same bytes', async () => {
-  const pending = await jsonOf(await call('/tts', { method: 'POST', body: { text: 'أهلاً يا أحمد', voice: 'v1', characterId: 'nour' } }));
+  const style = 'Egyptian Arabic, warm and calm';
+  const pending = await jsonOf(await call('/tts', { method: 'POST', body: { text: 'أهلاً يا أحمد', voice: 'Leda', style, characterId: 'nour' } }));
   assert.equal(pending.status, 504);
   assert.equal(pending.body.error, 'tts_pending');
   const clipId = pending.body.clipId;
@@ -84,6 +85,9 @@ test('speech is queued for Instinct and comes back as the same bytes', async () 
   assert.equal(queued.body.clips.length, 1);
   assert.equal(queued.body.clips[0].id, clipId);
   assert.equal(queued.body.clips[0].text, 'أهلاً يا أحمد');
+  // The instructions travel with the voice: without them the voice speaks fusha.
+  assert.equal(queued.body.clips[0].voice, 'Leda');
+  assert.equal(queued.body.clips[0].style, style);
 
   const empty = await worker.fetch(new Request('http://local/bridge/clip/' + clipId, {
     method: 'PUT',
@@ -100,13 +104,19 @@ test('speech is queued for Instinct and comes back as the same bytes', async () 
   }), env);
   assert.equal(upload.status, 200);
 
-  const served = await call('/tts', { method: 'POST', body: { text: 'أهلاً يا أحمد', voice: 'v1', characterId: 'nour' } });
+  const served = await call('/tts', { method: 'POST', body: { text: 'أهلاً يا أحمد', voice: 'Leda', style, characterId: 'nour' } });
   assert.equal(served.status, 200);
   assert.equal(served.headers.get('content-type'), 'audio/wav');
   assert.equal(served.headers.get('x-tts-provider'), 'instinct');
   const bytes = new Uint8Array(await served.arrayBuffer());
   assert.equal(bytes.length, 48);
   assert.equal(bytes[0], 0x52);
+});
+
+test('the same line with different instructions is a different clip', async () => {
+  const a = await jsonOf(await call('/tts', { method: 'POST', body: { text: 'جملة واحدة', voice: 'Leda', style: 'warm', characterId: 'nour' } }));
+  const b = await jsonOf(await call('/tts', { method: 'POST', body: { text: 'جملة واحدة', voice: 'Leda', style: 'cold', characterId: 'nour' } }));
+  assert.notEqual(a.body.clipId, b.body.clipId);
 });
 
 test('the monitor job is persisted and readable', async () => {

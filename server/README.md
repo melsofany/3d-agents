@@ -57,7 +57,12 @@ characters.
 ## Voice
 
 There is exactly one source of speech: Instinct's own TTS (Gemini). The server
-calls no other provider and has no fallback. `POST /tts` keeps the shape the app
+calls no other provider and has no fallback.
+
+A clip carries two things, not one: `voice` (a Gemini voice name such as `Leda`
+or `Charon`) and `style`, the instructions that make it Egyptian. There is no
+dedicated Arabic voice, so a name without its instructions reads fusha. Both are
+stored with the clip and both are part of its cache key. `POST /tts` keeps the shape the app
 already expects: it queues the line, waits up to `TTS_WAIT_MS` (default 18s) for
 Instinct to put the WAV in the mailbox, and returns it. If the clip is not ready
 the answer is an explicit `504 tts_pending` with the `clipId` to fetch later.
