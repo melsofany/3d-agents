@@ -416,8 +416,20 @@ async function translateTts(text) {
   return { bytes: out, type: 'audio/mpeg' };
 }
 
+/** Strip anything a voice should not read out: markdown, emoji, urls, bullets. */
+function speechText(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_`#>|]/g, ' ')
+    .replace(/^\s*[-•·]\s*/gm, ' ')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function handleTts(body, env) {
-  const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  const text = speechText(body.text).slice(0, 1200);
   if (!text) return json({ error: 'empty_text' }, 400, env);
 
   const gender = body.gender === 'male' ? 'male' : 'female';
