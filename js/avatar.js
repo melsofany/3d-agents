@@ -337,7 +337,7 @@ export class AvatarStage {
     const dH = (h * 0.24) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
     this.camera.position.set(0, h * 0.50, dist);
-    this.camera.lookAt(0, h * 0.47, 0);
+    this.camera.lookAt(-0.16, h * 0.47, 0);
     this.baseDist = dist;
   }
 
@@ -779,7 +779,7 @@ export class AvatarStage {
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
     this.camera.position.x = this.pointer.x * this.height * 0.035;
     this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(0, this.height * 0.47, 0);
+    this.camera.lookAt(-0.16, this.height * 0.47, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
