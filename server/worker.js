@@ -655,28 +655,44 @@ async function ddgLite(query) {
   return results.length ? { results, engine: 'duckduckgo-lite' } : { error: 'ddg_lite_empty' };
 }
 
-/** Bing's HTML page: a second engine for networks DuckDuckGo drops. */
-async function bingHtml(query) {
-  const res = await fetchWithTimeout('https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=ar&cc=EG', {
-    headers: { 'User-Agent': SEARCH_UA, 'Accept-Language': 'ar,en;q=0.8' }
+/** Generic RSS parser: both Bing and Google News hand back real results as RSS. */
+function parseRss(xml, limit = 6) {
+  const items = [];
+  const re = /<item>([\s\S]*?)<\/item>/g;
+  let m;
+  while ((m = re.exec(xml)) && items.length < limit) {
+    const body = m[1];
+    const title = /<title>([\s\S]*?)<\/title>/.exec(body);
+    const link = /<link>([\s\S]*?)<\/link>/.exec(body);
+    const desc = /<description>([\s\S]*?)<\/description>/.exec(body);
+    const url = link ? unescapeHtml(link[1]).trim() : '';
+    if (!url || !/^https?:/.test(url)) continue;
+    let domain = '';
+    try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    const snippet = desc ? stripTags(desc[1].replace(/<!\[CDATA\[|\]\]>/g, '')).slice(0, 220) : '';
+    items.push({ title: stripTags((title ? title[1] : url).replace(/<!\[CDATA\[|\]\]>/g, '')).slice(0, 140), url, domain, snippet });
+  }
+  return items;
+}
+
+/** Bing's RSS output: real web results, no key, and it answers datacenter IPs. */
+async function bingRss(query) {
+  const res = await fetchWithTimeout('https://www.bing.com/search?q=' + encodeURIComponent(query) + '&format=rss&count=10', {
+    headers: { 'User-Agent': SEARCH_UA }
   });
   if (!res.ok) return { error: 'bing_' + res.status };
-  const html = await res.text();
-  const results = [];
-  const blockRe = /<li class="b_algo"[\s\S]*?<\/li>/g;
-  const blocks = html.match(blockRe) || [];
-  for (const b of blocks) {
-    if (results.length >= 6) break;
-    const a = /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(b);
-    if (!a) continue;
-    const href = unescapeHtml(a[1]);
-    if (!/^https?:/.test(href)) continue;
-    const snip = /<p[^>]*>([\s\S]*?)<\/p>/.exec(b);
-    let domain = '';
-    try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
-    results.push({ title: stripTags(a[2]), url: href, domain, snippet: snip ? stripTags(snip[1]) : '' });
-  }
+  const results = parseRss(await res.text());
   return results.length ? { results, engine: 'bing' } : { error: 'bing_empty' };
+}
+
+/** Google News RSS: for an Egyptian Arabic question this returns Arabic sources. */
+async function googleNewsRss(query) {
+  const res = await fetchWithTimeout('https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=ar&gl=EG&ceid=EG:ar', {
+    headers: { 'User-Agent': SEARCH_UA }
+  });
+  if (!res.ok) return { error: 'gnews_' + res.status };
+  const results = parseRss(await res.text());
+  return results.length ? { results, engine: 'google-news' } : { error: 'gnews_empty' };
 }
 
 /**
@@ -735,7 +751,12 @@ async function handleScreen(request, url, env) {
   // engines in order: whichever answers first wins, and a dead one costs 6s at most
   let out = { error: 'no_engine' };
   const tried = [];
-  for (const engine of [ddgHtml, bingHtml, ddgLite, geminiGrounded]) {
+  // an Arabic question goes to Arabic sources first, then the general engines
+  const arabic = /[\u0600-\u06FF]/.test(query);
+  const chain = arabic
+    ? [googleNewsRss, bingRss, ddgHtml, geminiGrounded]
+    : [bingRss, ddgHtml, googleNewsRss, geminiGrounded];
+  for (const engine of chain) {
     try {
       out = await engine(query, env);
     } catch (e) {
