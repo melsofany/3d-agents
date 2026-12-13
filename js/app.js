@@ -231,6 +231,8 @@ async function openAgent(id) {
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
     setStatus('جاهزة');
     startTaskPolling();
+    startLiveShot();
+    pollForLiveShot();
     stage.setExpression('soft');
     const name = store.userName ? ' يا ' + store.userName : '';
     showSubtitle(phraseText(av.id, 'greet.1')
@@ -407,6 +409,62 @@ async function reactTo(region) {
     await speakPhrase(line.id, line.text);
   }
   setTimeout(() => stage && stage.setExpression('neutral'), 2600);
+}
+
+/* ------------------------------------------------------------- live browser */
+
+// The monitor shows whatever the working agent last saw in a real browser. The
+// frame is uploaded to a fixed path, so nothing has to run a browser here: the
+// screen just reads the newest image, cache-busted, every second and a half.
+const LIVE_SHOT_PATH = 'assets/live/current.jpg';
+const LIVE_LABEL_PATH = 'assets/live/current.txt';
+let liveShotTimer = null;
+
+function liveShotUrl() {
+  return new URL(LIVE_SHOT_PATH, location.href).href;
+}
+
+async function liveLabel() {
+  try {
+    const r = await fetch(LIVE_LABEL_PATH + '?cb=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return 'متصفح حقيقي';
+    const t = (await r.text()).trim().split('\n')[0];
+    return t ? t.slice(0, 40) : 'متصفح حقيقي';
+  } catch (e) {
+    return 'متصفح حقيقي';
+  }
+}
+
+/** Start showing the live frame once one actually exists, never before. */
+function startLiveShot() {
+  if (!stage || typeof stage.startShotLoop !== 'function') return;
+  if (stage.showingShot) return;
+  const url = liveShotUrl();
+  const probe = new Image();
+  probe.onload = async () => {
+    const label = await liveLabel();
+    stage.startShotLoop(url, 1500, label);
+    setInterval(async () => {
+      if (stage && stage.showingShot) stage.shotLabel = await liveLabel();
+    }, 15000);
+  };
+  probe.onerror = () => { /* no frame uploaded yet: the activity screen keeps the monitor */ };
+  probe.src = url + '?cb=' + Date.now();
+}
+
+/** Keep watching for the first frame for a couple of minutes after opening. */
+function pollForLiveShot() {
+  if (liveShotTimer) clearInterval(liveShotTimer);
+  let tries = 0;
+  liveShotTimer = setInterval(() => {
+    tries++;
+    if (!stage || stage.showingShot || tries > 24) {
+      clearInterval(liveShotTimer);
+      liveShotTimer = null;
+      return;
+    }
+    startLiveShot();
+  }, 5000);
 }
 
 /* ------------------------------------------------------------- walking about */
