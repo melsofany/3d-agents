@@ -7,6 +7,11 @@
 // The bridge only ever talks to this interface, so the storage decision can
 // change without touching the protocol.
 
+// A delivered message is only out on loan: if the agent that took it dies before it
+// answers, the message returns to the inbox by itself. Without this, one crash
+// loses the user's message for good and the app just waits.
+export const LEASE_MS = 120 * 1000;
+
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
@@ -130,7 +135,9 @@ export function memoryStore() {
       const out = [];
       for (const row of [...messages.values()].sort((a, b) => a.created_at - b.created_at)) {
         if (out.length >= limit) break;
-        if (row.character !== character || row.delivered_at) continue;
+        if (row.character !== character || row.replied_at) continue;
+        // an unexpired lease means somebody is still working on it
+        if (row.delivered_at && row.delivered_at + LEASE_MS > Date.now()) continue;
         if (sessionId && row.session_id !== sessionId) continue;
         row.delivered_at = Date.now();
         out.push(row);
@@ -138,7 +145,10 @@ export function memoryStore() {
       return out;
     },
     async countPending(character) {
-      return [...messages.values()].filter((r) => r.character === character && !r.delivered_at).length;
+      const now = Date.now();
+      return [...messages.values()]
+        .filter((r) => r.character === character && !r.replied_at
+          && (!r.delivered_at || r.delivered_at + LEASE_MS < now)).length;
     },
     async markReplied(messageId) {
       const row = messages.get(messageId);
@@ -272,19 +282,20 @@ export function d1Store(db) {
     },
     getMessage: (id) => first('SELECT * FROM messages WHERE id = ?', id),
     async claimMessages({ character, sessionId, limit = 5 }) {
+      const at = Date.now();
+      // No reply, and either never delivered or its lease ran out.
       const rows = await all(
-        'SELECT * FROM messages WHERE character = ? AND delivered_at IS NULL AND (? = \'\' OR session_id = ?) ORDER BY created_at LIMIT ?',
-        character, sessionId || '', sessionId || '', limit);
+        'SELECT * FROM messages WHERE character = ? AND replied_at IS NULL AND (delivered_at IS NULL OR delivered_at < ?) AND (? = \'\' OR session_id = ?) ORDER BY created_at LIMIT ?',
+        character, at - LEASE_MS, sessionId || '', sessionId || '', limit);
       const claimed = [];
       for (const row of rows) {
-        const at = Date.now();
-        const res = await run('UPDATE messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL', at, row.id);
+        const res = await run('UPDATE messages SET delivered_at = ? WHERE id = ? AND replied_at IS NULL', at, row.id);
         if (res && res.meta && res.meta.changes) claimed.push({ ...row, delivered_at: at });
       }
       return claimed;
     },
     async countPending(character) {
-      const row = await first('SELECT COUNT(*) AS n FROM messages WHERE character = ? AND delivered_at IS NULL', character);
+      const row = await first('SELECT COUNT(*) AS n FROM messages WHERE character = ? AND replied_at IS NULL AND (delivered_at IS NULL OR delivered_at < ?)', character, Date.now() - LEASE_MS);
       return Number((row && row.n) || 0);
     },
     async markReplied(messageId) {
