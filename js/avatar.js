@@ -218,10 +218,10 @@ export class AvatarStage {
     });
 
     // monitor on the desk: a real screen that shows what the agent is doing
-    const monW = 0.8, monH = 0.47;
+    const monW = 0.58, monH = 0.35;
     const monGroup = new THREE.Group();
-    monGroup.position.set(-0.92, 0.77, -1.0);
-    monGroup.rotation.y = 0.36;
+    monGroup.position.set(-0.62, 0.77, -0.82);
+    monGroup.rotation.y = 0.44;
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.02, 18), new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.6, metalness: 0.4 }));
     stand.position.y = 0.01;
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.03), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.6, metalness: 0.4 }));

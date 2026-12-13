@@ -219,6 +219,7 @@ async function openAgent(id) {
   setStatus('بجهز', 'busy');
 
   try {
+    await loadPhrases();
     await stage.load(av.file, (p) => {
       el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
     });
