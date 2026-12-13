@@ -87,11 +87,9 @@ export class ChatEngine {
       this.store.addMessage(this.agentId, 'agent', out.text);
       return out;
     }
-    if (out.error === 'no-server') {
-      const local = this.#local(text);
-      this.store.addMessage(this.agentId, 'agent', local.text);
-      return local;
-    }
+    // No local brain in app mode. A canned line in the character's voice reads as
+    // the app being broken, and nobody can tell it from a real answer. Silence,
+    // said plainly, is the honest thing.
     return { text: '', expression: 'apologetic', error: out.error || 'no-answer', status: out.status };
   }
 

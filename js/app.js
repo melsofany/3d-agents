@@ -772,7 +772,7 @@ async function send(text) {
       return;
     }
     if (!answer) {
-      showSubtitle('مش ردّت دلّوقتي. الرسالة محفوظة وهجرب تاني.', 6000);
+      showSubtitle('مش قادرة أوصل دلوقتي، جرب تاني.', 6000);
       setStatus('مش ردّت', 'off');
       return;
     }
