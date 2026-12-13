@@ -1177,7 +1177,16 @@ function boot() {
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw failed', e));
+      // updateViaCache 'none': the worker script itself must not come from the
+      // HTTP cache, or a new build waits behind an old one.
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) reg.update().catch(() => {});
+          });
+        })
+        .catch((e) => console.warn('sw failed', e));
     });
   }
 

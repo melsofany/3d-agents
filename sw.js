@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v29';
+const VERSION = 'layla-v30';
 const SHELL = [
   './',
   'index.html',
@@ -69,8 +69,11 @@ self.addEventListener('fetch', (event) => {
   };
 
   if (isCode) {
+    // `cache: 'reload'` is the point: a plain fetch here can still be answered by
+    // the browser's own 10-minute HTTP cache, which is how a deploy took ten
+    // minutes to appear. Reload goes to the network every time.
     event.respondWith(
-      fetch(req).then(store).catch(() => caches.match(req))
+      fetch(req, { cache: 'reload' }).then(store).catch(() => caches.match(req))
     );
     return;
   }
