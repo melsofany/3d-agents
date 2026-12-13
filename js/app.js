@@ -557,10 +557,8 @@ async function runWebTask(query) {
     return true;
   }
 
-  const intro = `بفتح جوجل وببحث عن ${query}`;
-  showSubtitle(intro, 6000);
-  addToLog('agent', intro);
-  store.addMessage(currentAgentId, 'agent', intro);
+  // Search first, speak after: the agent only says it opened something once the
+  // something is actually there. Until then the screen just shows that it is working.
   if (stage) stage.setExpression('curious');
   stage.setScreen({
     status: 'working',
@@ -568,9 +566,6 @@ async function runWebTask(query) {
   });
   state.webUntil = Date.now() + 180000;
 
-  // speak and search at the same time; the screen never waits for the audio, because
-  // a blocked autoplay would otherwise leave the monitor stuck on "loading"
-  const speaking = withTimeout(speak(intro), 20000);
   const r = await searchWeb(query);
 
   const results = (r.ok && r.data && r.data.results) || [];
@@ -578,8 +573,8 @@ async function runWebTask(query) {
     stage.setScreen({ status: 'done', web: { state: 'ok', query, results } });
     state.webUntil = Date.now() + 180000;
     const top = results[0];
-    const line = `لاقيت ${results.length} نتيجة. أول واحدة: ${top.title}${top.domain ? ' من ' + top.domain : ''}. النتايج على الشاشة قدامك.`;
-    await speaking;
+    const line = `فتحت جوجل وبحثت عن ${query}. لاقيت ${results.length} نتيجة، أول واحدة: ${top.title}${top.domain ? ' من ' + top.domain : ''}.`;
+    
     showSubtitle(line, Math.max(6000, Math.min(12000, line.length * 90)));
     addToLog('agent', line);
     store.addMessage(currentAgentId, 'agent', line);
