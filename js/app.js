@@ -289,7 +289,7 @@ async function speak(text) {
     if (!r.ok) continue;
     const ok = await withTimeout(player.playArrayBuffer(r.buffer, {
       onLevel: (l) => stage && stage.setLip(l),
-      onViseme: (b) => stage && stage.setViseme(b)
+      onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
     }), 45000);
     if (ok) spokeAny = true;
   }
@@ -315,7 +315,7 @@ async function speakPhrase(id, fallbackText) {
     setStatus('بتتكلم', 'busy');
     const ok = await player.play(url, {
       onLevel: (l) => stage && stage.setLip(l),
-      onViseme: (b) => stage && stage.setViseme(b)
+      onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
     });
     setStatus('جاهزة');
     if (ok) return true;
