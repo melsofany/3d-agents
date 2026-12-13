@@ -13,11 +13,26 @@ answers anyone is exactly what the token exists to stop.
 | Route | Body | Returns |
 |---|---|---|
 | `GET /health` | – | store kind, audio mode, bridge state, chat providers |
-| `POST /chat` | `{agentId, agentName, role, tone, userName, facts[], history[], message}` | `{text, engine}` |
+| `POST /chat` | `{agentId, agentName, role, tone, userName, facts[], history[], message}` | `{text, engine}` — see `CHAT_MODE` below |
+| `GET /chat/reply?messageId=` | – | `{state, text}`: the answer that was not ready in time |
 | `POST /tts` | `{text, voice, characterId}` | `audio/wav` from Instinct, or `504 {error:'tts_pending', clipId}` |
 | `POST /stt` | multipart `audio` | `{text}` |
 | `GET /task?agentId=` | – | `{task}` for the monitor in the scene |
 | `POST /task` | `{agentId, title, status, detail, progress}` | `{task}` |
+
+### Who answers /chat
+
+`CHAT_MODE=gemini` (default) keeps the provider path while the app still needs
+it. `CHAT_MODE=bridge` sends the message into the mailbox for the character the
+roster id maps to, waits `CHAT_WAIT_MS` (default 20s) for that character's
+reply, and returns it with `engine: "instinct:<character>"`. If the character has
+not answered, the route returns `504 {error:'awaiting_instinct', messageId}` and
+the app picks the answer up from `GET /chat/reply`. There is no second brain: an
+unanswered message is reported as unanswered, never answered by a provider in
+the character's voice.
+
+`CHARACTER_MAP` (JSON) overrides the roster map, which defaults to
+`a-layla→nour`, `a-karim→siraj`, `a-hala→amin`, plus the six character slugs.
 
 ### The bridge (the Instinct mailbox)
 
@@ -33,6 +48,7 @@ answers anyone is exactly what the token exists to stop.
 | `PUT /bridge/clip/:id` | agent | the WAV bytes |
 | `GET /bridge/clip/:id` | app | the WAV bytes, or `202` while it is still rendering |
 | `GET/POST /bridge/job` | both | what a character is working on, for the monitor |
+| `GET /bridge/status` | app | `{live, expiresAt, pending}` for one character |
 
 A message is only ever visible to the character it was addressed to: the inbox
 route filters on `character`, and nothing in the mailbox is shared between two
@@ -50,8 +66,22 @@ the answer is an explicit `504 tts_pending` with the `clipId` to fetch later.
 ## Storage
 
 `BRIDGE_DB` (a Cloudflare D1 binding) holds the mailbox across restarts. Without
-it the server uses an in-process store: fine for a single Render instance, and
-wiped on every deploy or sleep.
+it the server uses an in-process store.
+
+On a free Render instance that store is wiped by a deploy, a crash or a sleep.
+An idle sleep costs nothing, because an idle service has nothing in flight; the
+window that hurts is a restart in the middle of a message. Three things keep
+that window small without any new account:
+
+1. the app sends a `clientId`, so a retry is the same message and never a
+   duplicate;
+2. `GET /chat/reply?messageId=` (and `/bridge/turn`) recover an answer that
+   arrived after the request timed out;
+3. the app keeps its own outbox, so a pending message survives a restart on the
+   phone even if it does not survive one on the server.
+
+For real durability the mailbox needs a store that outlives the process: D1 on
+Cloudflare (free), or a small Postgres on a paid Render instance.
 
 ## Deploy
 

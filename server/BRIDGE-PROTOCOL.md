@@ -83,3 +83,24 @@ scene reads this, so it shows real work instead of a placeholder.
 `POST /bridge/say` gives `{messageId}`, then `GET /bridge/turn?messageId=...&wait=25`
 until `state` is `ready`. Until the app is wired to the bridge it still calls
 `/chat` and `/tts`, and `/tts` already serves Instinct's clips.
+
+## 5. When the app talks through /chat instead of /bridge
+
+`CHAT_MODE=bridge` makes the app's existing `POST /chat` a bridge client:
+
+```sh
+curl -s -m 30 -X POST "$BRIDGE/chat" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"agentId":"a-layla","message":"نور، عندك إيه النهاردة؟","clientId":"phone-42"}'
+```
+
+- `200 {text, engine:"instinct:nour"}` when the character answered in time.
+- `504 {error:"awaiting_instinct", messageId}` when it did not. The app then reads
+  `GET /chat/reply?messageId=...` until `state` is `ready`, or gives up loudly.
+
+The character sees that message on its inbox like any other, and answers with
+`POST /bridge/reply`. `clientId` makes a retry the same message, so a flaky
+connection never doubles a question.
+
+`GET /bridge/status?character=nour` says whether the character is on duty:
+`{live, expiresAt, pending}`. The app uses it to show "مش متصلة" instead of
+leaving the person waiting for a reply that has nobody behind it.

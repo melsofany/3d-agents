@@ -29,6 +29,7 @@
 
 import { cors, json, requireAuth } from './http.js';
 import { handleBridge, ttsShim } from './bridge.js';
+import { handleChatViaBridge, handleChatReply } from './chat-bridge.js';
 import { memoryStore, d1Store } from './store.js';
 import { filterResults } from './relevance.js';
 
@@ -709,8 +710,17 @@ export default {
       if (url.pathname === '/activity') return await handleActivity(request, url, env);
       if (url.pathname === '/screen') return await handleScreen(request, url, env);
       if (url.pathname === '/task') return await handleTask(request, url, env, store);
+      // A GET, so it sits above the POST-only guard.
+      if (url.pathname === '/chat/reply' && request.method === 'GET') return await handleChatReply(url, env, store);
       if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, env);
-      if (url.pathname === '/chat') return json(await handleChat(await request.json(), env), 200, env);
+      if (url.pathname === '/chat') {
+        const body = await request.json();
+        // One variable decides who answers. Until the app can handle a 504 the
+        // provider path stays on; the moment it can, CHAT_MODE=bridge is the
+        // whole switch.
+        if ((env.CHAT_MODE || 'gemini') === 'bridge') return await handleChatViaBridge(body, env, store);
+        return json(await handleChat(body, env), 200, env);
+      }
       if (url.pathname === '/tts') return await ttsShim(await request.json(), env, store);
       if (url.pathname === '/stt') return await handleStt(request, env);
       return json({ error: 'not_found' }, 404, env);

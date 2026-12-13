@@ -28,6 +28,35 @@ const REPLY_MAX = 4000;
 
 const CHARACTER = /^[a-z0-9_-]{1,32}$/i;
 
+const DEFAULT_CHARACTERS = {
+  'a-layla': 'nour',
+  'a-karim': 'siraj',
+  'a-hala': 'amin',
+  nour: 'nour',
+  siraj: 'siraj',
+  hares: 'hares',
+  hazem: 'hazem',
+  raseed: 'raseed',
+  amin: 'amin'
+};
+
+/** The app knows a roster id; the bridge knows a character slug. */
+export function characterFor(body, env) {
+  const asked = String(body.character || '').trim();
+  if (CHARACTER.test(asked)) return asked;
+  let map = DEFAULT_CHARACTERS;
+  if (env.CHARACTER_MAP) {
+    try {
+      map = { ...DEFAULT_CHARACTERS, ...JSON.parse(env.CHARACTER_MAP) };
+    } catch (e) { /* a broken map must not take the route down */ }
+  }
+  const id = String(body.agentId || '').trim();
+  const fromMap = map[id] || map[id.toLowerCase()];
+  if (fromMap && CHARACTER.test(fromMap)) return fromMap;
+  const slug = String(body.agentName || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '');
+  return CHARACTER.test(slug) ? slug : 'default';
+}
+
 function badRequest(error, env, extra) {
   return json({ error, ...(extra || {}) }, 400, env);
 }
@@ -39,7 +68,7 @@ function ttlMs(minutes) {
 }
 
 /** Poll `fn` until it returns something truthy or the wait runs out. */
-async function waitFor(fn, waitMs, pollMs = POLL_MS) {
+export async function waitFor(fn, waitMs, pollMs = POLL_MS) {
   const budget = Math.min(Math.max(Number(waitMs) || 0, 0), WAIT_MAX);
   const deadline = Date.now() + budget;
   for (;;) {
@@ -234,6 +263,19 @@ export async function handleBridge(request, url, env, store) {
     if (!CHARACTER.test(character)) return badRequest('character_required', env);
     const job = await store.getJob(character);
     return json({ job }, 200, env);
+  }
+
+  /* ---- is this character on duty right now? ------------------------- */
+  if (path === '/bridge/status' && method === 'GET') {
+    const character = String(url.searchParams.get('character') || '').trim();
+    if (!CHARACTER.test(character)) return badRequest('character_required', env);
+    const session = await store.liveSessionOf(character);
+    return json({
+      character,
+      live: !!session,
+      expiresAt: session ? session.expires_at : null,
+      pending: await store.countPending(character)
+    }, 200, env);
   }
 
   return json({ error: 'not_found' }, 404, env);
