@@ -792,20 +792,7 @@ async function handleScreen(request, url, env) {
   if (!query) {
     return json({ state: 'ok', query: '', engine: 'none', results: [], note: 'قوللي أدور على إيه', ms: 0 }, 200, env);
   }
-  if (url.searchParams.get('probe') === '1') {
-    const probes = {};
-    for (const [name, fn] of Object.entries({ googleNewsRss, bingRss, jinaSearch, wikipediaSearch, ddgHtml, geminiGrounded })) {
-      const t = Date.now();
-      try {
-        const r = await fn(query, env);
-        probes[name] = { ms: Date.now() - t, count: (r.results || []).length, error: r.error || null, sample: (r.results || [])[0] ? (r.results[0].title || '').slice(0, 60) : '' };
-      } catch (e) {
-        probes[name] = { ms: Date.now() - t, error: 'threw:' + (e && e.message ? e.message.slice(0, 50) : '?') };
-      }
-    }
-    return json({ probe: probes }, 200, env);
-  }
-
+  // This public PWA endpoint is for one live search, not unauthenticated diagnostics.
   const cached = screenCache.get(query.toLowerCase());
   if (cached && Date.now() - cached.at < SCREEN_TTL) {
     return json({ ...cached.payload, cached: true, ms: Date.now() - t0 }, 200, env);
