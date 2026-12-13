@@ -596,6 +596,8 @@ async function fetchWithTimeout(url, opts = {}, ms = 6500) {
 }
 
 const SEARCH_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+// Wikimedia rejects a generic browser string with a 429; it wants a real identity.
+const WIKI_UA = '3d-agents/1.0 (https://melsofany.github.io/3d-agents; info@alkhedivi.com)';
 
 /** DuckDuckGo's plain HTML endpoint: no key, no quota, real results. */
 async function ddgHtml(query, env) {
@@ -682,7 +684,13 @@ async function bingRss(query) {
   });
   if (!res.ok) return { error: 'bing_' + res.status };
   const results = parseRss(await res.text());
-  return results.length ? { results, engine: 'bing' } : { error: 'bing_empty' };
+  if (!results.length) return { error: 'bing_empty' };
+  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const relevant = !words.length || results.some((r) => {
+    const hay = (r.title + ' ' + r.snippet + ' ' + r.url).toLowerCase();
+    return words.some((w) => hay.includes(w));
+  });
+  return relevant ? { results, engine: 'bing' } : { error: 'bing_offtopic' };
 }
 
 /** Google News RSS: for an Egyptian Arabic question this returns Arabic sources. */
@@ -734,7 +742,7 @@ async function geminiGrounded(query, env) {
 /** Wikipedia's API: always reachable, real content, good for facts and places. */
 async function wikipediaSearch(query) {
   const res = await fetchWithTimeout('https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&format=json&srlimit=5&origin=*', {
-    headers: { 'User-Agent': SEARCH_UA }
+    headers: { 'User-Agent': WIKI_UA }
   });
   if (!res.ok) return { error: 'wiki_' + res.status };
   const data = await res.json();
@@ -809,8 +817,8 @@ async function handleScreen(request, url, env) {
   // an Arabic question goes to Arabic sources first, then the general engines
   const arabic = /[\u0600-\u06FF]/.test(query);
   const chain = arabic
-    ? [googleNewsRss, bingRss, jinaSearch, wikipediaSearch, ddgHtml, geminiGrounded]
-    : [bingRss, jinaSearch, wikipediaSearch, googleNewsRss, ddgHtml, geminiGrounded];
+    ? [googleNewsRss, wikipediaSearch, bingRss, jinaSearch, ddgHtml, geminiGrounded]
+    : [bingRss, wikipediaSearch, jinaSearch, googleNewsRss, ddgHtml, geminiGrounded];
   for (const engine of chain) {
     try {
       out = await engine(query, env);
