@@ -816,8 +816,9 @@ async function handleScreen(request, url, env) {
   const tried = [];
   // an Arabic question goes to Arabic sources first, then the general engines
   const arabic = /[\u0600-\u06FF]/.test(query);
+  // wikipedia answers this host in ~150ms, so it leads; the rest are slow or blocked
   const chain = arabic
-    ? [googleNewsRss, wikipediaSearch, bingRss, jinaSearch, ddgHtml, geminiGrounded]
+    ? [wikipediaSearch, googleNewsRss, bingRss, jinaSearch, ddgHtml, geminiGrounded]
     : [bingRss, wikipediaSearch, jinaSearch, googleNewsRss, ddgHtml, geminiGrounded];
   for (const engine of chain) {
     try {
