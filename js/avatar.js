@@ -623,7 +623,7 @@ export class AvatarStage {
     c.textAlign = 'right';
     c.font = `bold 42px ${FONT}`;
     c.fillStyle = '#dfe8fb';
-    c.fillText('شاشة العمل', W - 44, 50);
+    c.fillText('شاشة العمل', W - 330, 50);
 
     const label = { ready: 'جاهز', working: 'بيشتغل', done: 'خلص', blocked: 'متوقف' }[status] || 'جاهز';
     const color = { ready: '#6b7f9e', working: '#43d18f', done: '#5aa0e0', blocked: '#e0876a' }[status] || '#6b7f9e';
@@ -641,10 +641,10 @@ export class AvatarStage {
     if (status === 'ready' && !task.title) {
       c.fillStyle = '#e8eefc';
       c.font = `bold 96px ${FONT}`;
-      c.fillText('جاهز', W - 44, H / 2 - 30);
+      c.fillText('جاهز', W - 330, H / 2 - 30);
       c.fillStyle = '#8fa3c4';
       c.font = `34px ${FONT}`;
-      c.fillText('مفيش مهمة شغالة دلوقتي', W - 44, H / 2 + 70);
+      c.fillText('مفيش مهمة شغالة دلوقتي', W - 330, H / 2 + 70);
       return;
     }
 
@@ -654,7 +654,7 @@ export class AvatarStage {
     const lines = this.#wrap(c, task.title || 'شغال', W - 88, 2);
     let y = 190;
     for (const line of lines) {
-      c.fillText(line, W - 44, y);
+      c.fillText(line, W - 330, y);
       y += 64;
     }
 
@@ -665,7 +665,7 @@ export class AvatarStage {
       const dl = this.#wrap(c, task.detail, W - 88, 3);
       y += 16;
       for (const line of dl) {
-        c.fillText(line, W - 44, y);
+        c.fillText(line, W - 330, y);
         y += 46;
       }
     }
