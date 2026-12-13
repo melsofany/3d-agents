@@ -51,6 +51,14 @@ const EXPRESSIONS = {
   apologetic: { [BROW_INNER]: 0.45, [MOUTH_FROWN[0]]: 0.2, [MOUTH_FROWN[1]]: 0.2 }
 };
 
+// scratch objects reused every frame so the render loop does not allocate
+const _e = new THREE.Euler();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _look = new THREE.Vector3();
+
 function damp(current, target, lambda, dt) {
   return THREE.MathUtils.damp(current, target, lambda, dt);
 }
@@ -87,7 +95,8 @@ export class AvatarStage {
       alpha: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    // 1.5 is visually indistinguishable from 1.75 on a phone screen and costs ~25% less fill.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
@@ -342,7 +351,10 @@ export class AvatarStage {
         if (o.material) {
           const mats = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of mats) {
-            if (m.map) m.map.dispose();
+            // dispose every texture slot, not only .map: normal/roughness/opacity leaked per agent switch
+            for (const key of Object.keys(m)) {
+              if (m[key] && m[key].isTexture) m[key].dispose();
+            }
             m.dispose();
           }
         }
@@ -734,10 +746,10 @@ export class AvatarStage {
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
     if (this.focusAmount > 0.002 && this.screenFocusTarget) {
       const t = this.screenFocusTarget;
-      const goal = new THREE.Vector3(t.x + 0.03, t.y + 0.03, t.z + 1.25);
-      this.camera.position.lerp(goal, this.focusAmount);
-      const look = new THREE.Vector3(0, this.height * 0.47, 0).lerp(t, this.focusAmount);
-      this.camera.lookAt(look);
+      _v.set(t.x + 0.03, t.y + 0.03, t.z + 1.25);
+      this.camera.position.lerp(_v, this.focusAmount);
+      _look.set(0, this.height * 0.47, 0).lerp(t, this.focusAmount);
+      this.camera.lookAt(_look);
     }
 
     // idle life
@@ -791,20 +803,22 @@ export class AvatarStage {
     const yaw = this.pointer.x * 0.42 + g.yaw + sway;
     const pitch = -this.pointer.y * 0.22;
     const roll = g.tilt + this.gesture.shake * Math.sin(now * 0.03) * 0.08;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.45, yaw * 0.45, roll * 0.45, 'YXZ'));
+    _e.set(pitch * 0.45, yaw * 0.45, roll * 0.45, 'YXZ');
+    const q = _q.setFromEuler(_e);
     if (neck) neck.quaternion.multiply(q);
-    const q2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.55, yaw * 0.55, roll * 0.55, 'YXZ'));
+    _e.set(pitch * 0.55, yaw * 0.55, roll * 0.55, 'YXZ');
+    const q2 = _q2.setFromEuler(_e);
     if (head) head.quaternion.multiply(q2);
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(breath, g.lean * 0.5 + sway * 0.4, sway * 0.5, 'YXZ')
-      ));
+      _e.set(breath, g.lean * 0.5 + sway * 0.4, sway * 0.5, 'YXZ');
+      spine.quaternion.multiply(_q3.setFromEuler(_e));
     }
     const chest = this.bones['Bip01_Spine2'];
     if (chest) {
-      chest.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-breath * 0.5, sway * 0.3, 0, 'YXZ')));
+      _e.set(-breath * 0.5, sway * 0.3, 0, 'YXZ');
+      chest.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
     // blinking
