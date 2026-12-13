@@ -8,6 +8,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 const CLIPS_URL = 'assets/animations/female-clips.glb';
+const CLIPS_URL_MALE = 'assets/animations/male-clips.glb';
+// The clip set follows the character's gender: the same 25 clip names, so the
+// code that plays them never changes. A missing set falls back to the other one,
+// and if neither loads the built-in idle still plays.
+const clipsUrlFor = (gender) => (gender === 'male' ? CLIPS_URL_MALE : CLIPS_URL);
 
 const BLINK_L = 'AK_09_EyeBlinkLeft';
 const BLINK_R = 'AK_10_EyeBlinkRight';
@@ -661,9 +666,21 @@ export class AvatarStage {
 
     // animation set (loaded once, reused across avatars)
     this.mixer = new THREE.AnimationMixer(this.avatar);
-    if (!this.clips) {
+    const wantClips = clipsUrlFor(this.gender);
+    if (!this.clips || this.clipsKey !== wantClips) {
       try {
-        const clipGltf = await loader.loadAsync(CLIPS_URL);
+        let clipGltf = null;
+        try {
+          clipGltf = await loader.loadAsync(wantClips);
+        } catch (e) {
+          if (wantClips !== CLIPS_URL) {
+            console.warn('no clip set for this gender, using the default one', e);
+            clipGltf = await loader.loadAsync(CLIPS_URL);
+          } else {
+            throw e;
+          }
+        }
+        this.clipsKey = wantClips;
         this.clips = {};
         const available = new Set();
         this.avatar.traverse(o => available.add(o.name));
