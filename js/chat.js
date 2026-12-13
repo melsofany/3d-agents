@@ -6,7 +6,7 @@
 // engine as the fallback so the app never goes silent.
 
 import { toneOf, systemPrompt, CAPABILITIES } from './persona.js';
-import { startConversation, readConversation } from './openhands.js';
+import { chatOnServer } from './api.js';
 
 const norm = (s) => String(s || '')
   .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
@@ -56,46 +56,27 @@ export class ChatEngine {
 
     this.store.addMessage(this.agentId, 'user', text);
 
-    const oh = this.store.openhands;
-    let out;
-    if (oh && oh.key) {
-      out = await this.#askOpenHands(text);
-    }
+    let out = await this.#askServer(text);
     if (!out) out = this.#local(text);
 
     this.store.addMessage(this.agentId, 'agent', out.text);
     return out;
   }
 
-  async #askOpenHands(text) {
-    const oh = this.store.openhands;
-    const started = await startConversation({
-      apiKey: oh.key,
-      endpoint: oh.endpoint,
-      text,
-      timeoutMs: 25000
+  async #askServer(text) {
+    const agent = this.agent;
+    const res = await chatOnServer({
+      agentId: this.agentId,
+      agentName: agent.name,
+      role: agent.role,
+      tone: agent.tone,
+      userName: this.store.userName,
+      facts: this.store.facts(this.agentId).slice(0, 20),
+      history: this.store.history(this.agentId).slice(-8),
+      message: text
     });
-    if (!started.ok) {
-      this.onOpenHandsEvent({ type: 'error', error: started.error });
-      return {
-        text: `مش قادرة أوصل لـOpenHands دلوقتي (${started.error}). هرد عليك محليًا: ${this.#local(text).text}`,
-        expression: 'apologetic'
-      };
-    }
-    if (started.conversationId) {
-      const read = await readConversation({ apiKey: oh.key, endpoint: oh.endpoint, conversationId: started.conversationId, timeoutMs: 15000 });
-      if (read.ok && read.reply) {
-        this.onOpenHandsEvent({ type: 'reply', conversationId: started.conversationId, link: started.link });
-        return { text: read.reply, expression: 'smile', link: started.link };
-      }
-      this.onOpenHandsEvent({ type: 'started', conversationId: started.conversationId, link: started.link });
-      return {
-        text: `فتحت محادثة على OpenHands باسمك. تقدر تتابعها من هنا: ${started.link}`,
-        expression: 'curious',
-        link: started.link
-      };
-    }
-    return null;
+    if (!res.ok) return null;
+    return { text: res.text, expression: 'smile', engine: res.engine };
   }
 
   #local(text) {

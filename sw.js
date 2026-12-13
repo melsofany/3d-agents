@@ -14,6 +14,7 @@ const SHELL = [
   'js/reactions.js',
   'js/voice.js',
   'js/openhands.js',
+  'js/api.js',
   'manifest.webmanifest',
   'vendor/three.module.js',
   'vendor/addons/loaders/GLTFLoader.js',

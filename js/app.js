@@ -5,6 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
+import { apiBase, setApiBase, ttsOnServer, health } from './api.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -249,6 +250,19 @@ async function speak(text) {
   if (!store.settings.voice || !text) return;
   setStatus('بتتكلم', 'busy');
   const agent = store.getAgent(currentAgentId) || {};
+
+  // 1) the agent backend speaks in the agent's own voice
+  if (apiBase()) {
+    const tts = await ttsOnServer({ text, voice: agent.serverVoice || 'Kore', lang: store.settings.lang });
+    if (tts.ok) {
+      setStatus('بتتكلم', 'busy');
+      await playAudio(tts.url);
+      setStatus('جاهزة');
+      return;
+    }
+  }
+
+  // 2) fallback: the device's own speech synthesis
   await voice.speak(text, {
     lang: store.settings.lang,
     rate: store.settings.rate,
@@ -258,6 +272,32 @@ async function speak(text) {
     onLevel: (l) => stage && stage.setLip(l)
   });
   setStatus('جاهزة');
+}
+
+function playAudio(url) {
+  return new Promise((resolve) => {
+    const audio = new Audio(url);
+    audio.crossOrigin = 'anonymous';
+    let raf = null;
+    const stop = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      if (stage) stage.setLip(0);
+      URL.revokeObjectURL(url);
+      resolve();
+    };
+    audio.onended = stop;
+    audio.onerror = stop;
+    audio.play().then(() => {
+      const tick = () => {
+        if (stage) {
+          stage.setLip(0.25 + Math.abs(Math.sin(performance.now() / 110)) * 0.55);
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    }).catch(stop);
+  });
 }
 
 /* --------------------------------------------------------------- reactions */
@@ -459,6 +499,8 @@ function syncAgentSettings() {
   $('#setRole').value = agent.role;
   $('#setTone').value = agent.tone;
   $('#setVoiceGender').value = agent.voiceGender || 'female';
+  $('#setServerVoice').value = agent.serverVoice || 'Kore';
+  $('#setApiBase').value = apiBase();
   $('#setPitch').value = String(agent.pitch || 1.04);
   fillVoiceList(agent.voiceName || '');
   renderFacts();
@@ -524,6 +566,19 @@ function wireSettings() {
   });
   $('#setTone').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { tone: e.target.value });
+  });
+  $('#setApiBase').addEventListener('change', async (e) => {
+    setApiBase(e.target.value.trim());
+    const state = $('#serverState');
+    if (!apiBase()) { state.textContent = 'مش متوصل'; return; }
+    state.textContent = 'بفحص…';
+    const h = await health();
+    state.textContent = h.ok
+      ? `متوصل — شات: ${h.data.chat ? 'شغال' : 'مش متظبط'}، صوت: ${h.data.tts ? 'شغال' : 'مش متظبط'}`
+      : `مش راضي يوصل (${h.error})`;
+  });
+  $('#setServerVoice').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { serverVoice: e.target.value });
   });
   $('#setVoiceGender').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { voiceGender: e.target.value });

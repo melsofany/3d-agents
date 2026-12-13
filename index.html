@@ -188,7 +188,19 @@
               <option value="male">رجالي</option>
             </select>
           </label>
-          <label class="row"><span>صوت الجهاز</span>
+          <label class="row"><span>صوت الخادم</span>
+            <select id="setServerVoice">
+              <option value="Kore">Kore (نسائي)</option>
+              <option value="Leda">Leda (نسائي)</option>
+              <option value="Aoede">Aoede (نسائي)</option>
+              <option value="Zephyr">Zephyr (نسائي)</option>
+              <option value="Puck">Puck (رجالي)</option>
+              <option value="Charon">Charon (رجالي)</option>
+              <option value="Fenrir">Fenrir (رجالي)</option>
+              <option value="Orus">Orus (رجالي)</option>
+            </select>
+          </label>
+          <label class="row"><span>صوت الجهاز (احتياطي)</span>
             <select id="setVoiceName"><option value="">تلقائي</option></select>
           </label>
           <label class="row"><span>النبرة</span><input id="setPitch" type="range" min="0.7" max="1.4" step="0.02"></label>
@@ -230,7 +242,9 @@
 
         <div class="group">
           <h3>الخادم</h3>
-          <p class="hint">الردود والصوت في النسخة دي شغالين على الجهاز نفسه. مفيش أي مفاتيح في التطبيق ولا في الريبو. لما نشغّل السيرفر الخاص، التطبيق هيكلمه من غير ما تحتاج تحط أي سر هنا.</p>
+          <p class="hint">عنوان السيرفر بس — من غير أي مفاتيح. لو فاضي أو وقع، التطبيق بيرجع للردود المحلية وصوت الجهاز.</p>
+          <label class="row"><span>عنوان الخادم</span><input id="setApiBase" type="url" placeholder="https://…workers.dev" autocomplete="off"></label>
+          <p class="hint" id="serverState">مش متوصل</p>
         </div>
 
         <div class="group">
