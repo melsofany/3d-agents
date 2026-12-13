@@ -6,6 +6,30 @@
 //  * WebAudio gives us the real amplitude and spectrum of the voice, which is
 //    what drives the mouth. A timer-driven sine wave never matched the audio.
 
+
+/**
+ * Rough vowel from the spectrum: find where the two strongest formant-like peaks sit.
+ *  F1 (about 300-800 Hz) tracks mouth openness, F2 (about 800-2500 Hz) tracks tongue position.
+ * This is an estimate for mouth shapes, not a phoneme recogniser.
+ */
+export function vowelFromSpectrum(freq, sampleRate, fftSize) {
+  const binHz = sampleRate / fftSize;
+  const peakHz = (lo, hi) => {
+    let best = -1, at = 0;
+    for (let i = Math.max(1, Math.round(lo / binHz)); i <= Math.min(freq.length - 1, Math.round(hi / binHz)); i++) {
+      if (freq[i] > best) { best = freq[i]; at = i * binHz; }
+    }
+    return best < 40 ? 0 : at;
+  };
+  const f1 = peakHz(300, 800);
+  const f2 = peakHz(800, 2500);
+  if (!f1 || !f2) return 'a';           // silence or noise: neutral open mouth
+  if (f2 >= 1700) return f1 < 450 ? 'i' : 'e';
+  if (f1 >= 600) return 'a';
+  if (f1 >= 450) return f2 < 1000 ? 'o' : 'e';
+  return f2 < 1000 ? 'u' : 'o';
+}
+
 export class Player {
   constructor() {
     this.ctx = null;
@@ -110,15 +134,7 @@ export class Player {
         if (onLevel) onLevel(level);
         if (onViseme) {
           this.analyser.getByteFrequencyData(this._freq);
-          let low = 0, mid = 0, high = 0;
-          const n = this._freq.length;
-          for (let i = 0; i < n; i++) {
-            const v = this._freq[i];
-            if (i < n * 0.18) low += v;
-            else if (i < n * 0.5) mid += v;
-            else high += v;
-          }
-          onViseme(low >= mid && low >= high ? 'a' : (mid >= high ? 'e' : 'i'));
+          onViseme(vowelFromSpectrum(this._freq, this.ctx.sampleRate, this.analyser.fftSize));
         }
         this.raf = requestAnimationFrame(tick);
       };

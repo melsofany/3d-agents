@@ -504,6 +504,16 @@ export class AvatarStage {
     this.nextAmbient = performance.now() + 7000 + Math.random() * 6000;
   }
 
+  /** Crossfade the looping base animation. */
+  #crossBase(name) {
+    if (!this.mixer || !this.clips || !this.clips[name]) return;
+    const next = this.mixer.clipAction(this.clips[name]);
+    if (next === this.baseAction) return;
+    next.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(0.35).play();
+    if (this.baseAction) this.baseAction.fadeOut(0.35);
+    this.baseAction = next;
+  }
+
   setExpression(name) {
     const target = EXPRESSIONS[name] || EXPRESSIONS.neutral;
     for (const key of this.morphState.keys()) {
@@ -769,6 +779,15 @@ export class AvatarStage {
         this.avatar.position.y -= b.min.y;
         this.grounded = true;
       }
+    }
+
+    // speaking: loop the talk clip under the voice, with a short hold so the body
+    // doesn't flicker between phrases; the idle returns once the voice stops
+    if (this.lipTarget > 0.02) this.talkUntil = now + 600;
+    const talking = now < (this.talkUntil || 0);
+    if (talking !== !!this.wasTalking) {
+      this.wasTalking = talking;
+      if (!this.oneShot) this.#crossBase(talking && this.clips && this.clips.talk ? 'talk' : this.baseName);
     }
 
     // every few seconds, let the idle breathe into a small look-around so she
