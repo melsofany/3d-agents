@@ -22,6 +22,11 @@ const norm = (s) => String(s || '')
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// Whole-word matcher: "جنس" must not fire inside "جنسية", "صور" not inside "صورة".
+// Words are matched only at word boundaries after normalization.
+const wordRe = (...words) =>
+  new RegExp('(?:^|\\s)(?:' + words.join('|') + ')(?=\\s|$)');
+
 function timeLine() {
   const now = new Date();
   const t = new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit', hour12: true }).format(now);
@@ -148,25 +153,25 @@ export class ChatEngine {
     }
 
     // ---- compliment
-    if (/(جميله|حلوه|قمر|بتجنني|شكلك حلو)/.test(n)) {
+    if (wordRe('جميله','حلوه','قمر','بتجنني').test(n) || /شكلك حلو/.test(n)) {
       return { text: pick(['كلامك حلو، شكرًا.', 'ربنا يخليك. خلينا نخلص شغل بقى.']), expression: 'happy' };
     }
 
     // ---- joke
-    if (/(نكته|ضحكني|هزر|هزار|فكاهه)/.test(n)) {
+    if (wordRe('نكته','نكتة','ضحكني','هزر','هزار','فكاهه').test(n)) {
       return { text: pick(JOKES), expression: 'happy' };
     }
 
     // ---- feelings
-    if (/(تعبان|زهقان|مضايق|مخنوق|قلقان|حزين)/.test(n)) {
+    if (wordRe('تعبان','زهقان','مضايق','مخنوق','قلقان','حزين').test(n)) {
       return { text: 'حاسس بيك. خد نفس، وقولي إيه أكتر حاجة شايلها دلوقتي وأنا أساعدك فيها.', expression: 'soft' };
     }
-    if (/(مبسوط|فرحان|كويس|تمام الحمد)/.test(n) && n.length < 30) {
+    if (wordRe('مبسوط','فرحان','كويس').test(n) && !wordRe('مش','مو').test(n) && n.length < 30) {
       return { text: 'ده خبر حلو. قولي بقى إيه اللي جاي.', expression: 'happy' };
     }
 
     // ---- device automation (honest limits)
-    if (/(افتح|نبهني|منبه|كلم|اتصل|شغل الموسيقي|اقفل|صور)/.test(n)) {
+    if (wordRe('افتح','افتحي','نبهني','منبه','كلمني','اتصل','اقفل','صوري') || /شغل الموسيقي/.test(n)) {
       return {
         text: 'الأوامر اللي بتتحكم في الموبايل محتاجة نسخة native. في النسخة دي أقدر أرد عليك وأفتكر، والباقي جاي.',
         expression: 'apologetic'
@@ -174,7 +179,7 @@ export class ChatEngine {
     }
 
     // ---- openhands status
-    if (/(openhands|اوبن هاندز|openh|الوكيل)/.test(n)) {
+    if (/openhands|اوبن هاندز|openh/.test(n) || wordRe('الوكيل').test(n)) {
       const on = !!(this.store.openhands && this.store.openhands.key);
       return {
         text: on
@@ -190,7 +195,7 @@ export class ChatEngine {
     }
 
     // ---- explicit request for anything sexual: polite refusal
-    if (/(عريان|جنس|سكس|مثير|قلع|حضن|بوس)/.test(n)) {
+    if (wordRe('عريان','جنس','سكس','مثير','قلع','حضن','بوس').test(n)) {
       return {
         text: 'مش هعمل كده. أنا مساعدتك الشخصية، ودي حدودي. تحب أساعدك في حاجة تانية؟',
         expression: 'serious'
