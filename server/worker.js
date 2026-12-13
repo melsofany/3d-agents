@@ -731,6 +731,47 @@ async function geminiGrounded(query, env) {
   return results.length ? { results, engine: 'gemini-google' } : { error: 'gemini_search_empty' };
 }
 
+/** Wikipedia's API: always reachable, real content, good for facts and places. */
+async function wikipediaSearch(query) {
+  const res = await fetchWithTimeout('https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&format=json&srlimit=5&origin=*', {
+    headers: { 'User-Agent': SEARCH_UA }
+  });
+  if (!res.ok) return { error: 'wiki_' + res.status };
+  const data = await res.json();
+  const hits = (data.query && data.query.search) || [];
+  const results = hits.map((h) => ({
+    title: h.title,
+    url: 'https://ar.wikipedia.org/wiki/' + encodeURIComponent(h.title.replace(/ /g, '_')),
+    domain: 'ar.wikipedia.org',
+    snippet: stripTags(h.snippet || '')
+  }));
+  return results.length ? { results, engine: 'wikipedia' } : { error: 'wiki_empty' };
+}
+
+/** Jina's reader fetches a search page from its own IPs, which bypasses our block. */
+async function jinaSearch(query) {
+  const target = 'https://www.bing.com/search?q=' + encodeURIComponent(query);
+  const res = await fetchWithTimeout('https://r.jina.ai/' + target, {
+    headers: { 'User-Agent': SEARCH_UA, 'x-return-format': 'markdown' }
+  }, 12000);
+  if (!res.ok) return { error: 'jina_' + res.status };
+  const text = await res.text();
+  const results = [];
+  const re = /\[([^\]\n]{8,140})\]\((https?:\/\/[^)\s]+)\)/g;
+  let m;
+  const seen = new Set();
+  while ((m = re.exec(text)) && results.length < 6) {
+    const url = m[2];
+    if (/bing\.com|microsoft\.com|go\.microsoft/.test(url)) continue;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    let domain = '';
+    try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    results.push({ title: m[1].trim(), url, domain, snippet: '' });
+  }
+  return results.length ? { results, engine: 'jina-bing' } : { error: 'jina_empty' };
+}
+
 async function handleScreen(request, url, env) {
   const t0 = Date.now();
   let query = '';
@@ -743,6 +784,20 @@ async function handleScreen(request, url, env) {
   if (!query) {
     return json({ state: 'ok', query: '', engine: 'none', results: [], note: 'قوللي أدور على إيه', ms: 0 }, 200, env);
   }
+  if (url.searchParams.get('probe') === '1') {
+    const probes = {};
+    for (const [name, fn] of Object.entries({ googleNewsRss, bingRss, jinaSearch, wikipediaSearch, ddgHtml, geminiGrounded })) {
+      const t = Date.now();
+      try {
+        const r = await fn(query, env);
+        probes[name] = { ms: Date.now() - t, count: (r.results || []).length, error: r.error || null, sample: (r.results || [])[0] ? (r.results[0].title || '').slice(0, 60) : '' };
+      } catch (e) {
+        probes[name] = { ms: Date.now() - t, error: 'threw:' + (e && e.message ? e.message.slice(0, 50) : '?') };
+      }
+    }
+    return json({ probe: probes }, 200, env);
+  }
+
   const cached = screenCache.get(query.toLowerCase());
   if (cached && Date.now() - cached.at < SCREEN_TTL) {
     return json({ ...cached.payload, cached: true, ms: Date.now() - t0 }, 200, env);
@@ -754,8 +809,8 @@ async function handleScreen(request, url, env) {
   // an Arabic question goes to Arabic sources first, then the general engines
   const arabic = /[\u0600-\u06FF]/.test(query);
   const chain = arabic
-    ? [googleNewsRss, bingRss, ddgHtml, geminiGrounded]
-    : [bingRss, ddgHtml, googleNewsRss, geminiGrounded];
+    ? [googleNewsRss, bingRss, jinaSearch, wikipediaSearch, ddgHtml, geminiGrounded]
+    : [bingRss, jinaSearch, wikipediaSearch, googleNewsRss, ddgHtml, geminiGrounded];
   for (const engine of chain) {
     try {
       out = await engine(query, env);
@@ -786,7 +841,7 @@ async function handleScreen(request, url, env) {
     const oldest = [...screenCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 50);
     for (const [k] of oldest) screenCache.delete(k);
   }
-  return json({ ...payload, ms: Date.now() - t0 }, 200, env);
+  return json({ ...payload, tried, ms: Date.now() - t0 }, 200, env);
 }
 
 /* --------------------------------------------------------------------- task */
