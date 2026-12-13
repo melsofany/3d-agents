@@ -357,6 +357,8 @@ async function refreshTask() {
   if (state.webUntil && Date.now() < state.webUntil) return;
   // a live activity owns the screen for a while, so the idle task does not wipe it
   if (state.activityUntil && Date.now() < state.activityUntil) return;
+  // a live browser frame owns the screen, period
+  if (stage.showingShot) return;
   const r = await getTask(currentAgentId);
   if (r.ok && r.task) stage.setScreen(r.task);
 }
