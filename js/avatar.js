@@ -858,12 +858,15 @@ export class AvatarStage {
       gaze.tx = this.pointer.x;
       gaze.ty = -this.pointer.y;
     } else if (now > gaze.next) {
-      const spreadX = speaking ? 0.34 : 0.62;
-      const spreadY = speaking ? 0.15 : 0.30;
-      gaze.tx = (Math.random() * 2 - 1) * spreadX + (speaking ? 0 : -0.10);
+      // most of the time the eyes rest near the person in front of her; the rest
+      // are small glances, so she reads as attentive rather than shifty
+      const glance = Math.random() < (speaking ? 0.18 : 0.38);
+      const spreadX = glance ? (speaking ? 0.26 : 0.40) : 0.13;
+      const spreadY = glance ? (speaking ? 0.11 : 0.20) : 0.07;
+      gaze.tx = (Math.random() * 2 - 1) * spreadX + (speaking ? 0 : -0.06);
       gaze.ty = (Math.random() * 2 - 1) * spreadY;
       // a glance holds for a beat or two, and about a quarter are quick darts
-      gaze.next = now + (Math.random() < 0.25 ? 520 + Math.random() * 420 : 1500 + Math.random() * 2600);
+      gaze.next = now + (glance && Math.random() < 0.3 ? 520 + Math.random() * 420 : 1500 + Math.random() * 2600);
     }
     // real saccades land in ~80ms, so the eyes get there much faster than the head
     gaze.x = damp(gaze.x, gaze.tx, 17, dt);
@@ -929,7 +932,7 @@ export class AvatarStage {
     // eye look: the gaze value above, not the raw finger position
     const lookX = gaze.x;
     const lookY = -gaze.y;
-    const lookW = 0.35;
+    const lookW = 0.26;
     this.morphTargets.set(LOOK_MORPHS[0][0], Math.max(0, -lookX) * lookW);
     this.morphTargets.set(LOOK_MORPHS[0][1], Math.max(0, lookX) * lookW);
     this.morphTargets.set(LOOK_MORPHS[0][2], Math.max(0, lookY) * lookW * 0.7);
