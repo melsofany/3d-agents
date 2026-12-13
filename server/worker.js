@@ -21,7 +21,7 @@ const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 // Azure AI Speech has real ar-EG voices (one female, one male) and 0.5M free
 // neural characters a month on F0. Set TTS_PROVIDER=azure to use it.
 const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
-const GEMINI_TEXT_MODEL = 'gemini-2.5-flash';
+const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
 const OPENHANDS_BASE = 'https://app.all-hands.dev/api';
 
 // Distinct voice per agent. Gemini prebuilt voices; Kore/Leda read Arabic
