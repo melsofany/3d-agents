@@ -74,6 +74,15 @@ body { overflow: hidden; }
 }
 
 /* ---------- top bar ---------- */
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: -40px 0 -26px 0;
+  background: linear-gradient(180deg, rgba(6, 9, 16, .92) 0%, rgba(6, 9, 16, .55) 55%, rgba(6, 9, 16, 0) 100%);
+  pointer-events: none;
+  z-index: -1;
+}
+
 .topbar {
   position: absolute;
   top: 0;
