@@ -341,6 +341,7 @@ let taskTimer = null;
 /** Poll the agent's real activity and put it on the monitor. */
 async function refreshActivity() {
   if (!currentAgentId || !stage) return;
+  if (stage.showingShot) return;
   if (state.webUntil && Date.now() < state.webUntil) return;
   const r = await getActivity(currentAgentId);
   if (!r.ok || !r.activity) return;
