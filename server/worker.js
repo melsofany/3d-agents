@@ -1,41 +1,58 @@
 /**
- * Agent backend (Cloudflare Worker, no framework, no build step).
+ * Agent backend (Cloudflare Worker shape, also runs on Node via node-server.js).
  *
  * Why this exists: the app on GitHub Pages is public, so no key can live in it.
- * This worker holds the keys as environment secrets and answers three routes.
+ * This server holds the keys as environment secrets and answers these routes:
  *
  *   POST /chat   { agentId, agentName, role, tone, userName, facts[], history[], message }
- *                -> { text }
- *   POST /tts    { text, voice, lang }
- *                -> audio/wav (binary)
- *   POST /stt    multipart form field "audio" (ogg/webm/m4a)
- *                -> { text }
+ *                -> { text, engine }
+ *   POST /tts    { text, voice, style, gender }
+ *                -> audio (wav from Gemini, mp3 from the free fallback)
+ *   POST /stt    multipart form field "audio" -> { text }
+ *   GET  /task?agentId=...  -> { task }        the agent's current work, for the in-scene monitor
+ *   POST /task   { agentId, title, status, detail, progress } -> { task }
+ *   GET  /health -> provider state, quota cooldown, cache size, uptime
  *
- * Secrets (wrangler secret put …):
- *   GEMINI_API_KEY      Google AI Studio key, used for TTS (Egyptian Arabic)
- *   OPENHANDS_API_KEY   optional, used for /chat when set
+ * Voice strategy (no billing on the Gemini project):
+ *   Gemini TTS is the quality tier but the free key only allows a handful of
+ *   requests per day, so every clip is cached forever and the server falls back
+ *   to Google's free translate voice when the quota is spent. Both are cached,
+ *   so a repeated line never costs a request again.
+ *
+ * Secrets (env vars on Render):
+ *   GEMINI_API_KEY      Google AI Studio key (TTS + chat)
+ *   OPENHANDS_API_KEY   optional, chat via OpenHands
+ *   AZURE_SPEECH_KEY / AZURE_SPEECH_REGION   optional, Azure neural TTS
+ *   TTS_PROVIDER        gemini | azure   (default gemini)
  *   ALLOWED_ORIGIN      e.g. https://melsofany.github.io
  */
 
-const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
-// Azure AI Speech has real ar-EG voices (one female, one male) and 0.5M free
-// neural characters a month on F0. Set TTS_PROVIDER=azure to use it.
+const TTS_MODEL_DEFAULT = 'gemini-3.8-flash-tts';
+const TEXT_MODEL_DEFAULT = 'gemini-3.5-flash-lite';
 const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
-const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
-const OPENHANDS_BASE = 'https://app.all-hands.dev/api';
 
-// Distinct voice per agent. Gemini prebuilt voices; Kore/Leda read Arabic
-// female, Puck/Charon read male. The app sends the agent's own voice name.
-const DEFAULT_VOICES = {
+// Native Egyptian Arabic voices from the Gemini extended voice library.
+const EGYPTIAN_VOICES = {
+  female: 'ar-eg-assistant-1',
+  male: 'ar-eg-assistant-11'
+};
+
+// Gemini prebuilt voices, kept for agents saved before the Egyptian voices.
+const PREBUILT_VOICES = {
   female: ['Kore', 'Leda', 'Aoede', 'Zephyr'],
   male: ['Puck', 'Charon', 'Fenrir', 'Orus']
 };
 
+const startedAt = Date.now();
+
+/* ------------------------------------------------------------------ helpers */
+
 function cors(env) {
   return {
     'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Expose-Headers': 'X-TTS-Provider, X-TTS-Cache',
     'Access-Control-Max-Age': '86400'
   };
 }
@@ -43,19 +60,84 @@ function cors(env) {
 function json(body, status, env) {
   return new Response(JSON.stringify(body), {
     status: status || 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(env) }
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(env) }
   });
+}
+
+function audioResponse(bytes, type, provider, cached, env) {
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': type,
+      'Content-Length': String(bytes.length),
+      'Cache-Control': 'public, max-age=604800',
+      'X-TTS-Provider': provider,
+      'X-TTS-Cache': cached ? 'hit' : 'miss',
+      ...cors(env)
+    }
+  });
+}
+
+/* ------------------------------------------------------------- audio cache */
+
+const CACHE_MAX = 300;
+const ttsCache = new Map();
+
+function cacheGet(key) {
+  const hit = ttsCache.get(key);
+  if (!hit) return null;
+  // refresh LRU position
+  ttsCache.delete(key);
+  ttsCache.set(key, hit);
+  return hit;
+}
+
+function cacheSet(key, entry) {
+  ttsCache.set(key, entry);
+  while (ttsCache.size > CACHE_MAX) {
+    const oldest = ttsCache.keys().next().value;
+    ttsCache.delete(oldest);
+  }
+}
+
+/* ------------------------------------------------------------ gemini quota */
+
+const quota = { until: 0, reason: '' };
+
+function quotaBlocked() {
+  return Date.now() < quota.until;
+}
+
+function blockQuota(ms, reason) {
+  quota.until = Date.now() + Math.max(15000, Math.min(ms, 6 * 3600 * 1000));
+  quota.reason = reason;
+}
+
+/** "Please retry in 13h49m2.4s" -> ms. Falls back to 60s. */
+function parseRetry(text) {
+  const m = /retry in ([0-9hms.]+)/i.exec(text || '');
+  if (!m) return 60000;
+  let ms = 0;
+  const h = /([0-9.]+)h/.exec(m[1]);
+  const min = /([0-9.]+)m(?!s)/.exec(m[1]);
+  const s = /([0-9.]+)s/.exec(m[1]);
+  if (h) ms += parseFloat(h[1]) * 3600000;
+  if (min) ms += parseFloat(min[1]) * 60000;
+  if (s) ms += parseFloat(s[1]) * 1000;
+  return ms || 60000;
 }
 
 /* ------------------------------------------------------------------ prompts */
 
 function personaPrompt(body) {
   const facts = (body.facts || []).map((f) => '- ' + (f.text || f)).join('\n') || '- (nothing saved yet)';
+  const now = new Date().toISOString();
   return [
     `أنت ${body.agentName || 'مساعد'}، ${body.role || 'مساعد شخصي'} على موبايل ${body.userName || 'المستخدم'}.`,
     `أسلوبك: ${body.tone || 'ودود'}، بالمصري، ردود قصيرة (سطرين لثلاثة) لأنها بتتقال بصوت.`,
+    `التاريخ والوقت دلوقتي: ${now}.`,
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده ارفض بلطف وارجع للمفيد.',
     'لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع.',
+    'متحطش إيموجي ولا رموز، ولا تكتب حاجة زي (يضحك) لأن الكلام بيتحول لصوت.',
     '',
     'حاجات متخزنة عن المستخدم:',
     facts
@@ -66,15 +148,15 @@ function personaPrompt(body) {
 
 async function handleChat(body, env) {
   const system = personaPrompt(body);
-  const history = (body.history || []).slice(-8).map((m) => ({
+  const history = (body.history || []).slice(-10).map((m) => ({
     role: m.role === 'user' ? 'user' : 'model',
     parts: [{ text: m.text }]
   }));
 
-  // 1) OpenHands, when configured: a conversation per agent, same system prompt.
+  // 1) OpenHands, when configured.
   if (env.OPENHANDS_API_KEY) {
     try {
-      const res = await fetch(`${OPENHANDS_BASE}/v1/app-conversations`, {
+      const res = await fetch('https://app.all-hands.dev/api/v1/app-conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.OPENHANDS_API_KEY}` },
         body: JSON.stringify({
@@ -83,9 +165,9 @@ async function handleChat(body, env) {
       });
       if (res.ok) {
         const data = await res.json();
-        const id = data.app_conversation_id || data.id;
         const direct = data.reply || data.answer;
         if (direct) return { text: direct, engine: 'openhands' };
+        const id = data.app_conversation_id || data.id;
         if (id) return { text: null, engine: 'openhands', conversationId: id, link: `https://app.all-hands.dev/conversations/${id}` };
       }
     } catch (e) { /* fall through to Gemini */ }
@@ -93,21 +175,29 @@ async function handleChat(body, env) {
 
   // 2) Gemini text, same key as TTS.
   if (env.GEMINI_API_KEY) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [...history, { role: 'user', parts: [{ text: body.message }] }],
-        generationConfig: { temperature: 0.8, maxOutputTokens: 220 }
-      })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const text = (data.candidates && data.candidates[0] && data.candidates[0].content &&
-        data.candidates[0].content.parts || []).map((p) => p.text || '').join('').trim();
-      if (text) return { text, engine: 'gemini' };
+    const model = env.CHAT_MODEL || TEXT_MODEL_DEFAULT;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [...history, { role: 'user', parts: [{ text: body.message }] }],
+          generationConfig: { temperature: 0.85, maxOutputTokens: 400 }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = (data.candidates && data.candidates[0] && data.candidates[0].content &&
+          data.candidates[0].content.parts || []).map((p) => p.text || '').join('').trim();
+        if (text) return { text, engine: 'gemini:' + model };
+      } else {
+        const detail = await res.text();
+        return { text: null, engine: 'none', error: 'chat_' + res.status, detail: detail.slice(0, 300) };
+      }
+    } catch (e) {
+      return { text: null, engine: 'none', error: 'chat_network' };
     }
   }
 
@@ -149,10 +239,46 @@ function base64ToBytes(b64) {
   return out;
 }
 
-async function azureTts(body, env) {
-  const voice = AZURE_VOICES[body.gender] || body.voice || AZURE_VOICES.female;
+function isWav(bytes) {
+  return bytes.length > 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+}
+
+/** Gemini TTS. Returns {bytes,type} or {error,status,retryMs}. */
+async function geminiTts(text, voice, style, env) {
+  const model = env.TTS_MODEL || TTS_MODEL_DEFAULT;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
+  const spoken = style ? text : text;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: spoken }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+      }
+    })
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    return { error: 'tts_' + res.status, status: res.status, retryMs: parseRetry(detail), detail: detail.slice(0, 300) };
+  }
+  const data = await res.json();
+  const part = data.candidates && data.candidates[0] && data.candidates[0].content &&
+    data.candidates[0].content.parts && data.candidates[0].content.parts[0];
+  const inline = part && (part.inlineData || part.inline_data);
+  if (!inline || !inline.data) return { error: 'tts_empty', status: 502 };
+  const bytes = base64ToBytes(inline.data);
+  const mime = (inline.mimeType || inline.mime_type || '').toLowerCase();
+  if (isWav(bytes)) return { bytes, type: 'audio/wav' };
+  if (mime.includes('wav')) return { bytes, type: 'audio/wav' };
+  return { bytes: pcmToWav(bytes, 24000), type: 'audio/wav' };
+}
+
+async function azureTts(text, gender, env) {
+  const voice = AZURE_VOICES[gender] || AZURE_VOICES.female;
   const ssml = `<speak version='1.0' xml:lang='ar-EG'><voice xml:lang='ar-EG' name='${voice}'>`
-    + String(body.text).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
+    + String(text).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
     + `</voice></speak>`;
   const res = await fetch(`https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: 'POST',
@@ -163,45 +289,95 @@ async function azureTts(body, env) {
     },
     body: ssml
   });
-  if (!res.ok) return json({ error: 'azure_tts_failed', status: res.status }, 502, env);
-  return new Response(await res.arrayBuffer(), {
-    headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', ...cors(env) }
-  });
+  if (!res.ok) return { error: 'azure_tts_' + res.status, status: 502 };
+  return { bytes: new Uint8Array(await res.arrayBuffer()), type: 'audio/mpeg' };
+}
+
+/** Free fallback: Google translate's Arabic voice. No key, ~250ms, MSA accent. */
+function chunkText(text, max = 170) {
+  const parts = String(text).replace(/\s+/g, ' ').match(/[^.!؟?،,]+[.!؟?،,]?/g) || [String(text)];
+  const out = [];
+  let cur = '';
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!p) continue;
+    if ((cur + ' ' + p).trim().length <= max) cur = (cur ? cur + ' ' : '') + p;
+    else {
+      if (cur) out.push(cur);
+      if (p.length <= max) cur = p;
+      else {
+        let rest = p;
+        while (rest.length > max) { out.push(rest.slice(0, max)); rest = rest.slice(max); }
+        cur = rest;
+      }
+    }
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [String(text).slice(0, max)];
+}
+
+async function translateTts(text) {
+  const chunks = chunkText(text);
+  const buffers = [];
+  for (const chunk of chunks) {
+    const q = encodeURIComponent(chunk);
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&ttsspeed=1&q=${q}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+        'Referer': 'https://translate.google.com/'
+      }
+    });
+    if (!res.ok) return { error: 'free_tts_' + res.status, status: 502 };
+    buffers.push(new Uint8Array(await res.arrayBuffer()));
+  }
+  const total = buffers.reduce((n, b) => n + b.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const b of buffers) { out.set(b, at); at += b.length; }
+  return { bytes: out, type: 'audio/mpeg' };
 }
 
 async function handleTts(body, env) {
-  if (env.TTS_PROVIDER === 'azure') {
-    if (!env.AZURE_SPEECH_KEY || !env.AZURE_SPEECH_REGION) return json({ error: 'tts_not_configured' }, 503, env);
-    return azureTts(body, env);
+  const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  if (!text) return json({ error: 'empty_text' }, 400, env);
+
+  const gender = body.gender === 'male' ? 'male' : 'female';
+  const voice = body.voice || (gender === 'male' ? EGYPTIAN_VOICES.male : EGYPTIAN_VOICES.female);
+  const style = String(body.style || '').slice(0, 120);
+  const key = `${voice}|${style}|${text}`;
+
+  const cached = cacheGet(key);
+  if (cached) return audioResponse(cached.bytes, cached.type, cached.provider, true, env);
+
+  const errors = [];
+
+  // 1) Azure, when the owner configured it.
+  if (env.TTS_PROVIDER === 'azure' && env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION) {
+    const r = await azureTts(text, gender, env);
+    if (r.bytes) { cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'azure' }); return audioResponse(r.bytes, r.type, 'azure', false, env); }
+    errors.push(r.error);
   }
-  if (!env.GEMINI_API_KEY) return json({ error: 'tts_not_configured' }, 503, env);
-  const voice = body.voice || DEFAULT_VOICES.female[0];
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: body.text }] }],
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-      }
-    })
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    return json({ error: 'tts_failed', status: res.status, detail: detail.slice(0, 400) }, 502, env);
+
+  // 2) Gemini, the quality tier, while the free quota lasts.
+  if (env.GEMINI_API_KEY && !quotaBlocked()) {
+    const r = await geminiTts(text, voice, style, env);
+    if (r.bytes) {
+      cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'gemini' });
+      return audioResponse(r.bytes, r.type, 'gemini', false, env);
+    }
+    errors.push(r.error);
+    if (r.status === 429 || r.status === 503) blockQuota(r.retryMs || 60000, r.error);
   }
-  const data = await res.json();
-  const part = data.candidates && data.candidates[0] && data.candidates[0].content &&
-    data.candidates[0].content.parts && data.candidates[0].content.parts[0];
-  const inline = part && (part.inlineData || part.inline_data);
-  if (!inline || !inline.data) return json({ error: 'tts_empty' }, 502, env);
-  const rate = 24000;
-  const wav = pcmToWav(base64ToBytes(inline.data), rate);
-  return new Response(wav, {
-    headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', ...cors(env) }
-  });
+
+  // 3) Free fallback so the agent always has a server voice.
+  const r = await translateTts(text);
+  if (r.bytes) {
+    cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'free' });
+    return audioResponse(r.bytes, r.type, 'free', false, env);
+  }
+  errors.push(r.error);
+  return json({ error: 'tts_failed', errors }, 502, env);
 }
 
 /* ---------------------------------------------------------------------- stt */
@@ -216,8 +392,8 @@ async function handleStt(request, env) {
   for (let i = 0; i < buf.length; i++) binary += String.fromCharCode(buf[i]);
   const b64 = btoa(binary);
   const mime = file.type || 'audio/webm';
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
+  const model = env.STT_MODEL || TEXT_MODEL_DEFAULT;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -230,11 +406,46 @@ async function handleStt(request, env) {
       }]
     })
   });
-  if (!res.ok) return json({ error: 'stt_failed' }, 502, env);
+  if (!res.ok) return json({ error: 'stt_failed', status: res.status }, 502, env);
   const data = await res.json();
   const text = (data.candidates && data.candidates[0] && data.candidates[0].content &&
     data.candidates[0].content.parts || []).map((p) => p.text || '').join('').trim();
   return json({ text }, 200, env);
+}
+
+/* --------------------------------------------------------------------- task */
+
+// What each agent is working on right now. The 3D monitor reads this.
+const tasks = new Map();
+
+function taskFor(agentId) {
+  return tasks.get(agentId) || { agentId, title: '', status: 'ready', detail: '', progress: 0, updatedAt: 0 };
+}
+
+async function handleTask(request, url, env) {
+  if (request.method === 'GET') {
+    const agentId = url.searchParams.get('agentId') || 'all';
+    if (agentId === 'all') {
+      const all = {};
+      for (const [id, t] of tasks) all[id] = t;
+      return json({ tasks: all }, 200, env);
+    }
+    return json({ task: taskFor(agentId) }, 200, env);
+  }
+  const body = await request.json();
+  const agentId = String(body.agentId || '').slice(0, 64);
+  if (!agentId) return json({ error: 'agentId_required' }, 400, env);
+  const prev = taskFor(agentId);
+  const task = {
+    agentId,
+    title: String(body.title ?? prev.title).slice(0, 120),
+    status: ['ready', 'working', 'done', 'blocked'].includes(body.status) ? body.status : prev.status,
+    detail: String(body.detail ?? prev.detail).slice(0, 240),
+    progress: Math.max(0, Math.min(100, Number(body.progress ?? prev.progress) || 0)),
+    updatedAt: Date.now()
+  };
+  tasks.set(agentId, task);
+  return json({ task }, 200, env);
 }
 
 /* -------------------------------------------------------------------- route */
@@ -243,20 +454,45 @@ export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(env) });
     const url = new URL(request.url);
+    const t0 = Date.now();
     try {
-      if (url.pathname === '/health') return json({
-        ok: true,
-        ttsProvider: env.TTS_PROVIDER === 'azure' ? 'azure' : 'gemini',
-        tts: env.TTS_PROVIDER === 'azure' ? !!(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION) : !!env.GEMINI_API_KEY,
-        chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY)
-      }, 200, env);
-      if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, env);
-      if (url.pathname === '/chat') return json(await handleChat(await request.json(), env), 200, env);
-      if (url.pathname === '/tts') return handleTts(await request.json(), env);
-      if (url.pathname === '/stt') return handleStt(request, env);
-      return json({ error: 'not_found' }, 404, env);
+      let out;
+      if (url.pathname === '/health') {
+        out = json({
+          ok: true,
+          uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+          ttsProvider: env.TTS_PROVIDER === 'azure' ? 'azure' : 'gemini',
+          tts: env.TTS_PROVIDER === 'azure'
+            ? !!(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)
+            : !!env.GEMINI_API_KEY,
+          ttsModel: env.TTS_MODEL || TTS_MODEL_DEFAULT,
+          chatModel: env.CHAT_MODEL || TEXT_MODEL_DEFAULT,
+          chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY),
+          freeTtsFallback: true,
+          geminiQuotaBlockedUntil: quotaBlocked() ? new Date(quota.until).toISOString() : null,
+          geminiQuotaReason: quota.reason || null,
+          cacheEntries: ttsCache.size,
+          tasks: tasks.size
+        }, 200, env);
+      } else if (url.pathname === '/task') {
+        out = await handleTask(request, url, env);
+      } else if (request.method !== 'POST') {
+        out = json({ error: 'method_not_allowed' }, 405, env);
+      } else if (url.pathname === '/chat') {
+        out = json(await handleChat(await request.json(), env), 200, env);
+      } else if (url.pathname === '/tts') {
+        out = await handleTts(await request.json(), env);
+      } else if (url.pathname === '/stt') {
+        out = await handleStt(request, env);
+      } else {
+        out = json({ error: 'not_found' }, 404, env);
+      }
+      return out;
     } catch (e) {
       return json({ error: 'server_error', message: String(e && e.message || e) }, 500, env);
+    } finally {
+      const ms = Date.now() - t0;
+      if (ms > 1500) console.log(`slow ${request.method} ${url.pathname} ${ms}ms`);
     }
   }
 };

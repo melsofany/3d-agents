@@ -23,7 +23,7 @@ const seedAgents = () => ([
     voiceGender: 'female',
     pitch: 1.06,
     voiceName: '',
-    serverVoice: 'Kore',
+    serverVoice: 'ar-eg-assistant-1',
     greeting: 'أهلاً. أنا ليلى، مساعدتك الشخصية. المس أي حتة فيّ أو قولي محتاج إيه.',
     facts: [],
     history: [],
@@ -39,7 +39,7 @@ const seedAgents = () => ([
     voiceGender: 'male',
     pitch: 0.92,
     voiceName: '',
-    serverVoice: 'Puck',
+    serverVoice: 'ar-eg-assistant-11',
     greeting: 'أنا كريم. خلينا في الشغل: قولي المطلوب وأنا أرتّبه.',
     facts: [],
     history: [],
@@ -55,7 +55,7 @@ const seedAgents = () => ([
     voiceGender: 'female',
     pitch: 1.02,
     voiceName: '',
-    serverVoice: 'Leda',
+    serverVoice: 'ar-eg-commercial-9',
     greeting: 'هالة معاك. عروض الموردين والمقارنات عليّا.',
     facts: [],
     history: [],
@@ -85,6 +85,19 @@ function merge(base, saved) {
   return base;
 }
 
+// Agents saved before the Egyptian voices existed carry a Gemini prebuilt name.
+// Map them once so every agent speaks with a native Egyptian voice.
+const OLD_VOICES = {
+  Kore: 'ar-eg-assistant-1', Leda: 'ar-eg-commercial-9', Aoede: 'ar-eg-assistant-12', Zephyr: 'ar-eg-concierge-9',
+  Puck: 'ar-eg-assistant-11', Charon: 'ar-eg-advisor-7', Fenrir: 'ar-eg-advisor-6', Orus: 'ar-eg-advisor-8'
+};
+
+export function migrateVoices(agents) {
+  for (const a of agents) {
+    if (a && OLD_VOICES[a.serverVoice]) a.serverVoice = OLD_VOICES[a.serverVoice];
+  }
+}
+
 export function avatarOf(agent) {
   return AVATARS.find(a => a.id === agent.avatar) || AVATARS[0];
 }
@@ -108,6 +121,7 @@ export class Store {
       // agents array is replaced wholesale so added/removed agents stick
       const merged = merge(base, parsed);
       if (Array.isArray(parsed.agents) && parsed.agents.length) merged.agents = parsed.agents;
+      migrateVoices(merged.agents);
       return merged;
     } catch (e) {
       console.warn('store load failed', e);
@@ -156,7 +170,7 @@ export class Store {
       voiceGender: avatar === 'karim' ? 'male' : 'female',
       pitch: avatar === 'karim' ? 0.92 : 1.04,
       voiceName: '',
-      serverVoice: avatar === 'karim' ? 'Puck' : (avatar === 'hala' ? 'Leda' : 'Kore'),
+      serverVoice: avatar === 'karim' ? 'ar-eg-assistant-11' : (avatar === 'hala' ? 'ar-eg-commercial-9' : 'ar-eg-assistant-1'),
       greeting: `أهلاً. أنا ${String(name || 'وكيل').trim()}. تحت أمرك.`,
       facts: [],
       history: [],

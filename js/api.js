@@ -4,24 +4,23 @@
 // When it is empty, or the server is down, the app falls back to the local
 // brain and the device's own speech synthesis.
 
-// Deployed backend (Render, owner ahmed.lifeendy01). Empty string in
-// localStorage disables it and forces the local fallback.
-export const DEFAULT_API_BASE = 'https://agents-backend-pz1i.onrender.com';
+// The deployed backend. Overridable per device in Settings for testing.
+export const DEFAULT_API = 'https://agents-backend-pz1i.onrender.com';
 
 export function apiBase() {
   try {
     const raw = localStorage.getItem('layla.apiBase');
-    const base = raw === null ? DEFAULT_API_BASE : raw;
-    return (base || '').replace(/\/+$/, '');
+    if (raw === '') return '';
+    return (raw || DEFAULT_API).replace(/\/+$/, '');
   } catch (e) {
-    return DEFAULT_API_BASE;
+    return DEFAULT_API;
   }
 }
 
 export function setApiBase(url) {
   try {
     if (url) localStorage.setItem('layla.apiBase', url.replace(/\/+$/, ''));
-    else localStorage.removeItem('layla.apiBase');
+    else localStorage.setItem('layla.apiBase', '');
   } catch (e) { /* ignore */ }
 }
 
@@ -52,27 +51,48 @@ export async function chatOnServer(payload) {
   return { ok: true, text: r.data.text, engine: r.data.engine };
 }
 
-export async function ttsOnServer({ text, voice, lang }) {
+// Server audio, cached per device: the same line never crosses the network twice.
+const audioCache = new Map();
+
+export async function ttsOnServer({ text, voice, style, gender, timeoutMs = 20000 }) {
+  const key = `${voice || ''}|${gender || ''}|${style || ''}|${text}`;
+  const hit = audioCache.get(key);
+  if (hit) return { ok: true, buffer: hit.buffer, url: hit.url, provider: 'cache', cached: true };
+
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(base + '/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice, lang }),
+      body: JSON.stringify({ text, voice, style, gender }),
       signal: controller.signal
     });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
-    const blob = await res.blob();
-    if (!blob || blob.size < 1000) return { ok: false, error: 'empty-audio' };
-    return { ok: true, url: URL.createObjectURL(blob) };
+    const buffer = await res.arrayBuffer();
+    if (!buffer || buffer.byteLength < 800) return { ok: false, error: 'empty-audio' };
+    const provider = res.headers.get('X-TTS-Provider') || '';
+    if (audioCache.size > 60) audioCache.clear();
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+    audioCache.set(key, { buffer, url });
+    // `url` keeps older builds of app.js working; `buffer` feeds the new player.
+    return { ok: true, buffer, url, provider, cached: false };
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'timeout' : 'network' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Wake a sleeping server before the first message needs it. */
+export function warmUp() {
+  const base = apiBase();
+  if (!base) return;
+  try {
+    fetch(base + '/health', { cache: 'no-store' }).catch(() => {});
+  } catch (e) { /* ignore */ }
 }
 
 export async function sttOnServer(blob) {
@@ -100,4 +120,22 @@ export async function health() {
   } catch (e) {
     return { ok: false, error: 'network' };
   }
+}
+
+/** What this agent is working on right now, for the monitor in the scene. */
+export async function getTask(agentId) {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/task?agentId=' + encodeURIComponent(agentId), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return { ok: true, task: data.task };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
+export async function setTask(task) {
+  return post('/task', task, 12000);
 }

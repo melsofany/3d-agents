@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v2';
+const VERSION = 'layla-v3';
 const SHELL = [
   './',
   'index.html',
@@ -15,6 +15,9 @@ const SHELL = [
   'js/voice.js',
   'js/openhands.js',
   'js/api.js',
+  'js/audio.js',
+  'js/phrases.js',
+  'assets/audio/manifest.json',
   'manifest.webmanifest',
   'vendor/three.module.js',
   'vendor/addons/loaders/GLTFLoader.js',
@@ -50,7 +53,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  const isAsset = /\.(glb|png|webp|css|js|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+  const isAsset = /\.(glb|png|webp|css|js|webmanifest|wav|mp3|json)$/.test(url.pathname) || url.pathname.endsWith('/');
 
   event.respondWith(
     caches.match(req).then((cached) => {

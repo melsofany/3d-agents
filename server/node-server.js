@@ -29,6 +29,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Free Render instances sleep after 15 idle minutes, and a cold start is a
+// 40-60s wait on the first message. A ping every 10 minutes keeps it awake.
+const selfUrl = process.env.RENDER_EXTERNAL_URL;
+if (selfUrl) {
+  const ping = () => fetch(`${selfUrl}/health`, { cache: 'no-store' }).catch(() => {});
+  setInterval(ping, 10 * 60 * 1000);
+  setTimeout(ping, 5000);
+  console.log('keep-alive ping every 10 min ->', selfUrl);
+}
+
 server.listen(port, () => {
   console.log(`agents backend listening on ${port}`);
   console.log('tts provider:', process.env.TTS_PROVIDER || 'gemini');

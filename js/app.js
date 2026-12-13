@@ -5,12 +5,15 @@ import { Voice } from './voice.js';
 import { ChatEngine } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { apiBase, setApiBase, ttsOnServer, health } from './api.js';
+import { apiBase, setApiBase, ttsOnServer, health, getTask, warmUp } from './api.js';
+import { Player } from './audio.js';
+import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
 const $ = (sel) => document.querySelector(sel);
 
 const store = new Store();
 const voice = new Voice();
+const player = new Player();
 let stage = null;            // created on first agent open
 let chat = null;             // ChatEngine bound to the open agent
 let currentAgentId = null;
@@ -222,9 +225,11 @@ async function openAgent(id) {
     el.boot.classList.add('hide');
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
     setStatus('جاهزة');
+    startTaskPolling();
     stage.setExpression('soft');
     const name = store.userName ? ' يا ' + store.userName : '';
-    showSubtitle(`أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
+    showSubtitle(phraseText(av.id, 'greet.hello')
+      || `أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
   } catch (e) {
     console.error(e);
     el.bootText.textContent = 'الشخصية مش راضية تتحمل. الشات شغال عادي.';
@@ -235,6 +240,7 @@ async function openAgent(id) {
 }
 
 function goHome() {
+  stopTaskPolling();
   voice.cancel();
   voice.stopListening();
   el.mic.classList.remove('listening');
@@ -250,54 +256,94 @@ async function speak(text) {
   if (!store.settings.voice || !text) return;
   setStatus('بتتكلم', 'busy');
   const agent = store.getAgent(currentAgentId) || {};
+  const voiceId = agent.serverVoice || '';
+  const gender = agent.voiceGender || 'female';
 
-  // 1) the agent backend speaks in the agent's own voice
-  if (apiBase()) {
-    const tts = await ttsOnServer({ text, voice: agent.serverVoice || 'Kore', lang: store.settings.lang });
-    if (tts.ok) {
-      setStatus('بتتكلم', 'busy');
-      await playAudio(tts.url);
-      setStatus('جاهزة');
-      return;
-    }
+  // Speak sentence by sentence: the first line starts while the rest of the
+  // reply is still being synthesized, so the pause before speech is short.
+  const chunks = splitSpeech(text);
+  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, gender }));
+
+  let spokeAny = false;
+  for (let i = 0; i < chunks.length; i++) {
+    const r = await pending[i];
+    if (!r.ok) continue;
+    const ok = await player.playArrayBuffer(r.buffer, {
+      onLevel: (l) => stage && stage.setLip(l),
+      onViseme: (b) => stage && stage.setViseme(b)
+    });
+    if (ok) spokeAny = true;
   }
 
-  // 2) fallback: the device's own speech synthesis
-  await voice.speak(text, {
-    lang: store.settings.lang,
-    rate: store.settings.rate,
-    pitch: agent.pitch || 1.04,
-    gender: agent.voiceGender || 'female',
-    voiceName: agent.voiceName || '',
-    onLevel: (l) => stage && stage.setLip(l)
-  });
+  // The server voice failed: fall back to the device so the agent never goes silent.
+  if (!spokeAny) {
+    await voice.speak(text, {
+      lang: store.settings.lang,
+      rate: store.settings.rate,
+      pitch: agent.pitch || 1.04,
+      gender: agent.voiceGender || 'female',
+      voiceName: agent.voiceName || '',
+      onLevel: (l) => stage && stage.setLip(l)
+    });
+  }
   setStatus('جاهزة');
 }
 
-function playAudio(url) {
-  return new Promise((resolve) => {
-    const audio = new Audio(url);
-    audio.crossOrigin = 'anonymous';
-    let raf = null;
-    const stop = () => {
-      if (raf) cancelAnimationFrame(raf);
-      raf = null;
-      if (stage) stage.setLip(0);
-      URL.revokeObjectURL(url);
-      resolve();
-    };
-    audio.onended = stop;
-    audio.onerror = stop;
-    audio.play().then(() => {
-      const tick = () => {
-        if (stage) {
-          stage.setLip(0.25 + Math.abs(Math.sin(performance.now() / 110)) * 0.55);
-        }
-        raf = requestAnimationFrame(tick);
-      };
-      tick();
-    }).catch(stop);
-  });
+/**
+ * Play a fixed line from the local library. Instant, offline, free.
+ * Returns false when there is no recording, so the caller can use the server.
+ */
+async function speakPhrase(id, fallbackText) {
+  if (!store.settings.voice) return false;
+  const agent = store.getAgent(currentAgentId) || {};
+  const url = phraseUrl(agent.avatar, id);
+  if (url) {
+    setStatus('بتتكلم', 'busy');
+    const ok = await player.play(url, {
+      onLevel: (l) => stage && stage.setLip(l),
+      onViseme: (b) => stage && stage.setViseme(b)
+    });
+    setStatus('جاهزة');
+    if (ok) return true;
+  }
+  if (fallbackText) await speak(fallbackText);
+  return false;
+}
+
+/** Break a reply into speakable chunks at sentence boundaries. */
+function splitSpeech(text, max = 130) {
+  const parts = String(text).replace(/\s+/g, ' ').trim().match(/[^.!؟?…\n]+[.!؟?…]*/g) || [String(text)];
+  const out = [];
+  let cur = '';
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!p) continue;
+    if ((cur + ' ' + p).trim().length <= max) cur = (cur ? cur + ' ' : '') + p;
+    else { if (cur) out.push(cur); cur = p; }
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [String(text)];
+}
+
+/* ------------------------------------------------------------- live monitor */
+
+let taskTimer = null;
+
+async function refreshTask() {
+  if (!currentAgentId || !stage) return;
+  const r = await getTask(currentAgentId);
+  if (r.ok && r.task) stage.setScreen(r.task);
+}
+
+function startTaskPolling() {
+  stopTaskPolling();
+  refreshTask();
+  taskTimer = setInterval(refreshTask, 8000);
+}
+
+function stopTaskPolling() {
+  if (taskTimer) clearInterval(taskTimer);
+  taskTimer = null;
 }
 
 /* --------------------------------------------------------------- reactions */
@@ -323,10 +369,10 @@ async function reactTo(region) {
 
   const line = pickLine(reaction);
   if (line) {
-    showSubtitle(line, 4200);
-    store.addMessage(currentAgentId, 'agent', line);
-    if (!el.chatSheet.hidden) addToLog('agent', line);
-    await speak(line);
+    showSubtitle(line.text, 4200);
+    store.addMessage(currentAgentId, 'agent', line.text);
+    if (!el.chatSheet.hidden) addToLog('agent', line.text);
+    await speakPhrase(line.id, line.text);
   }
   setTimeout(() => stage && stage.setExpression('neutral'), 2600);
 }
@@ -349,6 +395,7 @@ async function send(text) {
     addToLog('agent', res.text, res.link ? 'OpenHands' : undefined);
     if (res.expression && stage) stage.setExpression(res.expression);
     await speak(res.text);
+    refreshTask();
     setTimeout(() => stage && stage.setExpression('neutral'), 2200);
   } catch (e) {
     console.error(e);
@@ -408,6 +455,14 @@ function wireStageInput() {
   canvas.addEventListener('pointerup', (e) => {
     if (performance.now() - downAt > 700) return;
     if (!stage || state.loadingAvatar) return;
+    // tapping the monitor zooms in until its text is readable on a phone
+    if (stage.pickScreen(e.clientX, e.clientY)) {
+      const on = !stage.screenFocus;
+      stage.focusScreen(on);
+      if (on) showSubtitle('قربت على الشاشة. المس بره عشان ترجع.', 3200);
+      return;
+    }
+    if (stage.screenFocus) { stage.focusScreen(false); return; }
     const hit = stage.pickRegion(e.clientX, e.clientY);
     if (!hit) return;
     if (!cooldownOk(hit.region)) return;
@@ -661,7 +716,9 @@ function boot() {
   wireSettings();
   wireVoiceInput();
 
-  document.addEventListener('pointerdown', () => voice.unlock(), { once: true });
+  document.addEventListener('pointerdown', () => { voice.unlock(); player.unlock(); }, { once: true });
+  warmUp();
+  loadPhrases();
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

@@ -19,6 +19,7 @@ const MOUTH_FROWN = ['AK_30_MouthFrownLeft', 'AK_31_MouthFrownRight'];
 const MOUTH_PRESS = ['AK_36_MouthPressLeft', 'AK_37_MouthPressRight'];
 const JAW = 'AK_25_JawOpen';
 const VISEMES = ['AA_VI_10_aa', 'AA_VI_11_E', 'AA_VI_12_I', 'AA_VI_13_O', 'AA_VI_14_U'];
+const VISEME_BUCKETS = { a: 'AA_VI_10_aa', e: 'AA_VI_11_E', i: 'AA_VI_12_I', o: 'AA_VI_13_O', u: 'AA_VI_14_U' };
 const LOOK_MORPHS = [
   ['AK_13_EyeLookInLeft', 'AK_15_EyeLookOutLeft', 'AK_17_EyeLookUpLeft', 'AK_11_EyeLookDownLeft'],
   ['AK_14_EyeLookInRight', 'AK_16_EyeLookOutRight', 'AK_18_EyeLookUpRight', 'AK_12_EyeLookDownRight']
@@ -216,13 +217,35 @@ export class AvatarStage {
       room.add(leg);
     });
 
-    // laptop on the desk
-    const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.015, 0.24), new THREE.MeshStandardMaterial({ color: 0x4a5160, roughness: 0.4, metalness: 0.5 }));
-    laptopBase.position.set(-0.95, 0.78, -0.92);
-    const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.012), new THREE.MeshStandardMaterial({ color: 0x10141c, emissive: 0x2b4a8a, emissiveIntensity: 0.5, roughness: 0.3 }));
-    laptopScreen.position.set(-0.95, 0.89, -1.03);
-    laptopScreen.rotation.x = -0.22;
-    room.add(laptopBase, laptopScreen);
+    // monitor on the desk: a real screen that shows what the agent is doing
+    const monW = 0.8, monH = 0.47;
+    const monGroup = new THREE.Group();
+    monGroup.position.set(-0.92, 0.77, -1.0);
+    monGroup.rotation.y = 0.36;
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.02, 18), new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.6, metalness: 0.4 }));
+    stand.position.y = 0.01;
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.03), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.6, metalness: 0.4 }));
+    pole.position.set(0, 0.08, -0.03);
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(monW + 0.05, monH + 0.05, 0.025), new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.55, metalness: 0.35 }));
+    bezel.position.set(0, 0.15 + monH / 2, 0);
+
+    this.screenCanvas = document.createElement('canvas');
+    this.screenCanvas.width = 1024;
+    this.screenCanvas.height = 640;
+    this.screenCtx = this.screenCanvas.getContext('2d');
+    this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
+    this.screenTexture.colorSpace = THREE.SRGBColorSpace;
+    this.screenTexture.anisotropy = 8;
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(monW, monH),
+      new THREE.MeshBasicMaterial({ map: this.screenTexture, toneMapped: false })
+    );
+    screen.position.set(0, 0.15 + monH / 2, 0.014);
+    this.screenMesh = screen;
+    monGroup.add(stand, pole, bezel, screen);
+    room.add(monGroup);
+    this.monitor = monGroup;
+    this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
 
     // chair
     const chairMat = new THREE.MeshStandardMaterial({ color: 0x242a35, roughness: 0.75, metalness: 0.15 });
@@ -497,6 +520,155 @@ export class AvatarStage {
 
   setLip(level) { this.lipTarget = Math.max(0, Math.min(1, level)); }
 
+  /** Mouth shape from the audio spectrum: 'a' | 'e' | 'i'. */
+  setViseme(bucket) { this.viseme = bucket; }
+
+  /** Tap the monitor: ease the camera into a readable close-up of the screen. */
+  focusScreen(on) {
+    this.screenFocus = !!on;
+    if (this.screenFocus && this.screenMesh) {
+      const p = new THREE.Vector3();
+      this.screenMesh.getWorldPosition(p);
+      this.screenFocusTarget = p;
+    }
+  }
+
+  pickScreen(clientX, clientY) {
+    if (!this.ready || !this.screenMesh) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster = this.raycaster || new THREE.Raycaster();
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.intersectObject(this.screenMesh, false).length > 0;
+  }
+
+  /** Draw the agent's live work on the monitor. Cheap: redraws only on change. */
+  setScreen(task) {
+    if (!this.screenCtx) return;
+    const t = task || {};
+    const sig = [t.status, t.title, t.detail, t.progress].join('|');
+    if (sig === this.screenSig) return;
+    this.screenSig = sig;
+    this.#drawScreen(t);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  #drawScreen(task) {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const status = task.status || 'ready';
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Naskh Arabic", -apple-system, system-ui, sans-serif';
+
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0a1322');
+    bg.addColorStop(1, '#0f1d33');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // title bar
+    c.fillStyle = 'rgba(255,255,255,0.07)';
+    c.fillRect(0, 0, W, 96);
+    c.fillStyle = '#7aa2ff';
+    c.fillRect(0, 0, W, 7);
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.font = `bold 42px ${FONT}`;
+    c.fillStyle = '#dfe8fb';
+    c.fillText('شاشة العمل', W - 44, 50);
+
+    const label = { ready: 'جاهز', working: 'بيشتغل', done: 'خلص', blocked: 'متوقف' }[status] || 'جاهز';
+    const color = { ready: '#6b7f9e', working: '#43d18f', done: '#5aa0e0', blocked: '#e0876a' }[status] || '#6b7f9e';
+    c.font = `bold 30px ${FONT}`;
+    const tw = c.measureText(label).width;
+    const pillW = tw + 48, pillH = 52, pillX = 44, pillY = 22;
+    c.fillStyle = color;
+    this.#roundRect(c, pillX, pillY, pillW, pillH, 26);
+    c.fill();
+    c.fillStyle = '#08111f';
+    c.textAlign = 'center';
+    c.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 1);
+    c.textAlign = 'right';
+
+    if (status === 'ready' && !task.title) {
+      c.fillStyle = '#e8eefc';
+      c.font = `bold 96px ${FONT}`;
+      c.fillText('جاهز', W - 44, H / 2 - 30);
+      c.fillStyle = '#8fa3c4';
+      c.font = `34px ${FONT}`;
+      c.fillText('مفيش مهمة شغالة دلوقتي', W - 44, H / 2 + 70);
+      return;
+    }
+
+    // task title, up to two lines
+    c.fillStyle = '#ffffff';
+    c.font = `bold 52px ${FONT}`;
+    const lines = this.#wrap(c, task.title || 'شغال', W - 88, 2);
+    let y = 190;
+    for (const line of lines) {
+      c.fillText(line, W - 44, y);
+      y += 64;
+    }
+
+    // detail, up to three lines
+    if (task.detail) {
+      c.fillStyle = '#a9bcd9';
+      c.font = `34px ${FONT}`;
+      const dl = this.#wrap(c, task.detail, W - 88, 3);
+      y += 16;
+      for (const line of dl) {
+        c.fillText(line, W - 44, y);
+        y += 46;
+      }
+    }
+
+    // progress bar
+    const pct = Math.max(0, Math.min(100, Number(task.progress) || 0));
+    const barX = 44, barW = W - 88, barY = H - 92, barH = 22;
+    c.fillStyle = 'rgba(255,255,255,0.12)';
+    this.#roundRect(c, barX, barY, barW, barH, 11);
+    c.fill();
+    c.fillStyle = color;
+    this.#roundRect(c, barX, barY, Math.max(barH, barW * (pct / 100)), barH, 11);
+    c.fill();
+    c.fillStyle = '#8fa3c4';
+    c.font = `26px ${FONT}`;
+    c.textAlign = 'left';
+    c.fillText(`${pct}%`, barX, barY - 34);
+  }
+
+  #roundRect(c, x, y, w, h, r) {
+    const rr = Math.min(r, h / 2, w / 2);
+    c.beginPath();
+    c.moveTo(x + rr, y);
+    c.arcTo(x + w, y, x + w, y + h, rr);
+    c.arcTo(x + w, y + h, x, y + h, rr);
+    c.arcTo(x, y + h, x, y, rr);
+    c.arcTo(x, y, x + w, y, rr);
+    c.closePath();
+  }
+
+  /** Break Arabic text to at most maxLines lines inside maxWidth. */
+  #wrap(c, text, maxWidth, maxLines) {
+    const words = String(text).split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      if (c.measureText(test).width <= maxWidth || !cur) cur = test;
+      else { lines.push(cur); cur = w; if (lines.length === maxLines) break; }
+    }
+    if (lines.length < maxLines && cur) lines.push(cur);
+    if (lines.length === maxLines && cur && !lines.includes(cur)) {
+      lines[maxLines - 1] = lines[maxLines - 1] + '…';
+    }
+    return lines;
+  }
+
   /** Raycast a screen point and name the body region under it. */
   pickRegion(clientX, clientY) {
     if (!this.ready) return null;
@@ -557,6 +729,16 @@ export class AvatarStage {
     this.camera.position.x = this.pointer.x * this.height * 0.035;
     this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
     this.camera.lookAt(0, this.height * 0.47, 0);
+
+    // optional close-up on the monitor so its text is readable on a phone
+    this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
+    if (this.focusAmount > 0.002 && this.screenFocusTarget) {
+      const t = this.screenFocusTarget;
+      const goal = new THREE.Vector3(t.x + 0.03, t.y + 0.03, t.z + 1.25);
+      this.camera.position.lerp(goal, this.focusAmount);
+      const look = new THREE.Vector3(0, this.height * 0.47, 0).lerp(t, this.focusAmount);
+      this.camera.lookAt(look);
+    }
 
     // idle life
     if (this.mixer) this.mixer.update(dt);
@@ -694,10 +876,12 @@ export class AvatarStage {
       for (const v of VISEMES) this.morphTargets.set(v, 0);
       return;
     }
-    this.morphTargets.set(JAW, lvl * 0.42);
-    const idx = Math.floor(now / 110) % VISEMES.length;
-    for (let i = 0; i < VISEMES.length; i++) {
-      this.morphTargets.set(VISEMES[i], i === idx ? lvl * 0.42 : 0);
+    this.morphTargets.set(JAW, lvl * 0.5);
+    // the viseme comes from the dominant band of the actual audio, so the mouth
+    // shape follows the voice instead of cycling on a timer
+    const want = VISEME_BUCKETS[this.viseme] || VISEME_BUCKETS.a;
+    for (const v of VISEMES) {
+      this.morphTargets.set(v, v === want ? lvl * 0.45 : 0);
     }
   }
 }
