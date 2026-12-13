@@ -4,6 +4,21 @@
 
 const KEY = 'layla.app.v2';
 
+// The voices Instinct's TTS accepts. There is no dedicated Arabic voice: the
+// accent comes from the instructions stored beside the name, so a character is
+// only Egyptian when both travel together.
+export const SPEAK_VOICES = [
+  'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
+  'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
+  'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima',
+  'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
+  'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'
+];
+
+export const VOICE_DEFAULT = 'Achird';
+
+const VOICE_BY_GENDER = { female: 'Leda', male: 'Charon' };
+
 export const AVATARS = [
   { id: 'layla', file: 'assets/models/agent-layla.glb', thumb: 'assets/thumbs/agent-layla.png', label: 'أنثى — كاجوال' },
   { id: 'karim', file: 'assets/models/agent-karim.glb', thumb: 'assets/thumbs/agent-karim.png', label: 'ذكر — بدلة' },
@@ -12,66 +27,57 @@ export const AVATARS = [
 
 export const DEFAULT_OPENHANDS = 'https://app.all-hands.dev/api';
 
+// The roster is the real agents, not lookalikes: the name, the role and the
+// `character` slug the bridge routes to all belong to the same person.
+// Only two faces ship today, so only the two characters whose body matches
+// their voice are seeded. أمين and the rest arrive with their models.
 const seedAgents = () => ([
   {
-    id: 'a-layla',
-    name: 'ليلى',
-    role: 'مساعدة شخصية',
+    id: 'a-nour',
+    name: 'نور',
+    role: 'سكرتيرة',
+    character: 'nour',
     tone: 'warm',
     avatar: 'layla',
     accent: '#7aa2ff',
     voiceGender: 'female',
     gender: 'female',
-    character: 'دافية وهادية، بتطمن وبتحب تساعد',
+    characterLine: 'دافية وهادية، بتطمن وبتحب تساعد، وبتشتغل على إيميلات أحمد',
     pitch: 1.06,
     voiceName: '',
-    serverVoice: 'ar-eg-assistant-1',
-    greeting: 'أهلاً. أنا ليلى، مساعدتك الشخصية. المس أي حتة فيّ أو قولي محتاج إيه.',
+    serverVoice: 'Leda',
+    serverVoiceStyle: 'Egyptian Arabic, warm and calm, like a trusted secretary.',
+    greeting: 'أهلاً. أنا نور، سكرتيرتك. المس أي حتة فيّ أو قولي محتاج إيه.',
     facts: [],
     history: [],
     createdAt: Date.now()
   },
   {
-    id: 'a-karim',
-    name: 'كريم',
-    role: 'مساعد أعمال',
+    id: 'a-siraj',
+    name: 'سراج',
+    role: 'توريد وتسعير',
+    character: 'siraj',
     tone: 'direct',
     avatar: 'karim',
     accent: '#8fe3c4',
     voiceGender: 'male',
     gender: 'male',
-    character: 'جاد وعملي، بيجيب الخلاصة الأول ومش بيطوّل',
+    characterLine: 'جاد وعملي، بيجيب الخلاصة الأول ومش بيطوّل، وشغله عروض الأسعار',
     pitch: 0.92,
     voiceName: '',
-    serverVoice: 'ar-eg-assistant-11',
-    greeting: 'أنا كريم. خلينا في الشغل: قولي المطلوب وأنا أرتّبه.',
+    serverVoice: 'Charon',
+    serverVoiceStyle: 'Egyptian Arabic, practical and serious, steady pace.',
+    greeting: 'أنا سراج. خلينا في الشغل: قولي المطلوب وأنا أرتّبه.',
     facts: [],
     history: [],
     createdAt: Date.now() + 1
-  },
-  {
-    id: 'a-hala',
-    name: 'هالة',
-    role: 'مساعدة مشتريات',
-    tone: 'direct',
-    avatar: 'hala',
-    accent: '#f0b27a',
-    voiceGender: 'female',
-    gender: 'female',
-    character: 'نشيطة ومباشرة، بتحب الأرقام والمقارنات',
-    pitch: 1.02,
-    voiceName: '',
-    serverVoice: 'ar-eg-commercial-9',
-    greeting: 'هالة معاك. عروض الموردين والمقارنات عليّا.',
-    facts: [],
-    history: [],
-    createdAt: Date.now() + 2
   }
 ]);
 
 const defaults = () => ({
-  activeId: 'a-layla',
+  activeId: 'a-nour',
   agents: seedAgents(),
+  outbox: [],
   userName: '',
   settings: { voice: true, rate: 0.95, lang: 'ar-EG' },
   openhands: { key: '', endpoint: DEFAULT_OPENHANDS },
@@ -91,16 +97,39 @@ function merge(base, saved) {
   return base;
 }
 
-// Agents saved before the Egyptian voices existed carry a Gemini prebuilt name.
-// Map them once so every agent speaks with a native Egyptian voice.
-const OLD_VOICES = {
-  Kore: 'ar-eg-assistant-1', Leda: 'ar-eg-commercial-9', Aoede: 'ar-eg-assistant-12', Zephyr: 'ar-eg-concierge-9',
-  Puck: 'ar-eg-assistant-11', Charon: 'ar-eg-advisor-7', Fenrir: 'ar-eg-advisor-6', Orus: 'ar-eg-advisor-8'
-};
+// Agents saved before the roster became the real team carry the old ids and no
+// `character` slug. A device that never used them is simply reseeded; a device
+// that did keeps its agents and its memory, and gains the slug.
+const OLD_CHARACTERS = { 'a-layla': 'nour', 'a-karim': 'siraj', 'a-hala': 'amin' };
 
+export function migrateRoster(agents) {
+  if (!Array.isArray(agents) || !agents.length) return agents;
+  const untouched = agents.every((a) => OLD_CHARACTERS[a.id]
+    && !(a.facts && a.facts.length)
+    && !(a.history && a.history.length));
+  if (untouched) {
+    const seeded = seedAgents();
+    agents.length = 0;
+    agents.push(...seeded);
+    return agents;
+  }
+  for (const a of agents) {
+    if (!a.character && OLD_CHARACTERS[a.id]) a.character = OLD_CHARACTERS[a.id];
+  }
+  return agents;
+}
+
+// An agent saved by an older build can carry a voice name that does not exist
+// (the ar-eg-* names, or a prebuilt one) and no instructions at all. A name
+// without instructions speaks fusha, so both are repaired together.
 export function migrateVoices(agents) {
   for (const a of agents) {
-    if (a && OLD_VOICES[a.serverVoice]) a.serverVoice = OLD_VOICES[a.serverVoice];
+    if (!a) continue;
+    if (!SPEAK_VOICES.includes(a.serverVoice)) {
+      const male = a.gender === 'male' || a.voiceGender === 'male';
+      a.serverVoice = male ? VOICE_BY_GENDER.male : VOICE_BY_GENDER.female;
+    }
+    if (!a.serverVoiceStyle) a.serverVoiceStyle = 'Egyptian Arabic, natural and clear.';
   }
 }
 
@@ -128,6 +157,7 @@ export class Store {
       const merged = merge(base, parsed);
       if (Array.isArray(parsed.agents) && parsed.agents.length) merged.agents = parsed.agents;
       migrateVoices(merged.agents);
+      migrateRoster(merged.agents);
       return merged;
     } catch (e) {
       console.warn('store load failed', e);
@@ -176,7 +206,8 @@ export class Store {
       voiceGender: avatar === 'karim' ? 'male' : 'female',
       pitch: avatar === 'karim' ? 0.92 : 1.04,
       voiceName: '',
-      serverVoice: avatar === 'karim' ? 'ar-eg-assistant-11' : (avatar === 'hala' ? 'ar-eg-commercial-9' : 'ar-eg-assistant-1'),
+      serverVoice: avatar === 'karim' ? VOICE_BY_GENDER.male : VOICE_BY_GENDER.female,
+      serverVoiceStyle: 'Egyptian Arabic, natural and clear.',
       greeting: `أهلاً. أنا ${String(name || 'وكيل').trim()}. تحت أمرك.`,
       facts: [],
       history: [],
@@ -232,6 +263,40 @@ export class Store {
     a.history.push({ role, text: t, ts: Date.now() });
     if (a.history.length > 200) a.history = a.history.slice(-200);
     this.save();
+  }
+
+  /* ---------------- outbox: messages still owed an answer ---------------- */
+
+  /** Every queued message, newest last, for one character or for all of them. */
+  outbox(id) {
+    const list = Array.isArray(this.data.outbox) ? this.data.outbox : [];
+    return id ? list.filter((m) => m.agentId === id) : list.slice();
+  }
+
+  /**
+   * Keep a message until its answer arrives. The id is the same on a retry, so
+   * the bridge never turns one question into two.
+   */
+  queueOutbox({ agentId, text, clientId }) {
+    if (!Array.isArray(this.data.outbox)) this.data.outbox = [];
+    if (this.data.outbox.some((m) => m.clientId === clientId)) return null;
+    const entry = { agentId, text: String(text || '').trim(), clientId, at: Date.now() };
+    if (!entry.text) return null;
+    this.data.outbox.push(entry);
+    const mine = this.data.outbox.filter((m) => m.agentId === agentId);
+    if (mine.length > 20) {
+      const drop = new Set(mine.slice(0, mine.length - 20).map((m) => m.clientId));
+      this.data.outbox = this.data.outbox.filter((m) => !drop.has(m.clientId));
+    }
+    this.save();
+    return entry;
+  }
+
+  dropOutbox(clientId) {
+    if (!Array.isArray(this.data.outbox)) return;
+    const before = this.data.outbox.length;
+    this.data.outbox = this.data.outbox.filter((m) => m.clientId !== clientId);
+    if (this.data.outbox.length !== before) this.save();
   }
 
   clearAgentMemory(id) {

@@ -24,6 +24,39 @@ export function setApiBase(url) {
   } catch (e) { /* ignore */ }
 }
 
+/* The bridge token: the server refuses every data route without it.
+ *
+ * The app itself is public, so a token compiled into it would not be a secret.
+ * It is typed once on the device, or handed over once by opening the app with
+ * .../#token=... which stores it and then clears the hash. */
+const TOKEN_KEY = 'layla.bridgeToken';
+
+export function bridgeToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+}
+
+export function setBridgeToken(value) {
+  try {
+    const token = String(value || '').trim();
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch (e) { /* ignore */ }
+}
+
+export function authHeaders() {
+  const token = bridgeToken();
+  return token ? { Authorization: 'Bearer ' + token } : {};
+}
+
+(function adoptTokenFromUrl() {
+  try {
+    const m = /[#&]token=([A-Za-z0-9._~-]{8,200})/.exec(location.hash || '');
+    if (!m) return;
+    setBridgeToken(m[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (e) { /* ignore */ }
+})();
+
 async function post(path, body, timeoutMs = 25000) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
@@ -32,11 +65,14 @@ async function post(path, body, timeoutMs = 25000) {
   try {
     const res = await fetch(base + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body),
       signal: controller.signal
     });
-    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      return { ok: false, error: (data && data.error) || `http-${res.status}`, status: res.status, data };
+    }
     return { ok: true, data: await res.json() };
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'timeout' : 'network' };
@@ -47,15 +83,60 @@ async function post(path, body, timeoutMs = 25000) {
 
 export async function chatOnServer(payload) {
   const r = await post('/chat', payload, 30000);
-  if (!r.ok || !r.data || !r.data.text) return { ok: false, error: r.error || 'empty' };
-  return { ok: true, text: r.data.text, engine: r.data.engine };
+  if (r.ok && r.data && r.data.text) return { ok: true, text: r.data.text, engine: r.data.engine };
+  // The character has the message and has not answered yet. That is a wait, not
+  // a failure, and it is never a reason to answer in someone else's words.
+  if (r.status === 504 && r.data && r.data.error === 'awaiting_instinct') {
+    return { ok: false, pending: true, messageId: r.data.messageId, character: r.data.character };
+  }
+  return { ok: false, error: r.error || 'empty', status: r.status };
+}
+
+/** The answer to a message that was still being written when the request ended. */
+export async function chatReply(messageId) {
+  const base = apiBase();
+  if (!base || !messageId) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/chat/reply?messageId=' + encodeURIComponent(messageId), {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return {
+      ok: true,
+      state: data.state || 'pending',
+      text: data.text || '',
+      character: data.character || '',
+      clipId: data.clipId || null
+    };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
+/** Is this character on duty right now? */
+export async function bridgeStatus(character) {
+  const base = apiBase();
+  if (!base || !character) return { ok: false, error: 'no-character' };
+  try {
+    const res = await fetch(base + '/bridge/status?character=' + encodeURIComponent(character), {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return { ok: true, live: !!data.live, expiresAt: data.expiresAt || null, pending: Number(data.pending) || 0 };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
 }
 
 // Server audio, cached per device: the same line never crosses the network twice.
 const audioCache = new Map();
 
-export async function ttsOnServer({ text, voice, style, gender, timeoutMs = 20000 }) {
-  const key = `${voice || ''}|${gender || ''}|${style || ''}|${text}`;
+export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000 }) {
+  const key = `${characterId || ''}|${voice || ''}|${gender || ''}|${style || ''}|${text}`;
   const hit = audioCache.get(key);
   if (hit) return { ok: true, buffer: hit.buffer, url: hit.url, provider: 'cache', cached: true };
 
@@ -66,8 +147,8 @@ export async function ttsOnServer({ text, voice, style, gender, timeoutMs = 2000
   try {
     const res = await fetch(base + '/tts', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice, style, gender }),
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ text, voice, style, gender, characterId }),
       signal: controller.signal
     });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
@@ -101,7 +182,7 @@ export async function sttOnServer(blob) {
   const form = new FormData();
   form.append('audio', blob, 'recording.webm');
   try {
-    const res = await fetch(base + '/stt', { method: 'POST', body: form });
+    const res = await fetch(base + '/stt', { method: 'POST', body: form, headers: authHeaders() });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
     const data = await res.json();
     return { ok: true, text: (data.text || '').trim() };
@@ -127,7 +208,7 @@ export async function getTask(agentId) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
   try {
-    const res = await fetch(base + '/task?agentId=' + encodeURIComponent(agentId), { cache: 'no-store' });
+    const res = await fetch(base + '/task?agentId=' + encodeURIComponent(agentId), { cache: 'no-store', headers: authHeaders() });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
     const data = await res.json();
     return { ok: true, task: data.task };
@@ -147,7 +228,7 @@ export async function searchWeb(query) {
     try {
       res = await fetch(base + '/screen', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ query }),
         cache: 'no-store',
         signal: ctrl.signal
@@ -167,7 +248,7 @@ export async function getActivity(agentId) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
   try {
-    const res = await fetch(base + '/activity?agentId=' + encodeURIComponent(agentId), { cache: 'no-store' });
+    const res = await fetch(base + '/activity?agentId=' + encodeURIComponent(agentId), { cache: 'no-store', headers: authHeaders() });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
     const data = await res.json();
     return { ok: true, activity: data.activity || null };

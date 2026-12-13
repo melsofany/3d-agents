@@ -3,8 +3,24 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 
 # Secrets (never in the repo):
-#   wrangler secret put GEMINI_API_KEY
-#   wrangler secret put OPENHANDS_API_KEY   (optional)
-#   wrangler secret put ALLOWED_ORIGIN      -> https://melsofany.github.io
+#   wrangler secret put BRIDGE_TOKEN        shared token for every data route
+#   wrangler secret put GEMINI_API_KEY      chat + speech to text
+#   wrangler secret put OPENHANDS_API_KEY   optional
+#
+# There is no TTS provider to configure here. The only voice is Instinct's.
+#
+# The mailbox lives in D1 so it survives a restart, and a Worker does not sleep
+# the way a free Render instance does. Create the database once and paste its id:
+#   wrangler d1 create agents-bridge
+#   wrangler d1 execute agents-bridge --remote --file schema.sql
 [vars]
 ALLOWED_ORIGIN = "https://melsofany.github.io"
+AUDIO_MODE = "instinct"
+
+[[d1_databases]]
+binding = "BRIDGE_DB"
+database_name = "agents-bridge"
+database_id = "PASTE_THE_ID_FROM_wrangler_d1_create"
+
+[observability]
+enabled = true

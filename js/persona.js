@@ -35,7 +35,7 @@ export function systemPrompt(profile, facts) {
   return [
     `أنت ${profile.agentName}، ${self} على موبايل ${profile.userName || 'المستخدم'}.`,
     genderLine,
-    profile.character ? `شخصيتك ثابتة: ${profile.character}. متغيرهاش من رد لرد.` : '',
+    profile.characterLine ? `شخصيتك ثابتة: ${profile.characterLine}. متغيرهاش من رد لرد.` : '',
     `اتكلم بالمصري، أسلوبك ${tone.style}`,
     'ردودك قصيرة (سطرين لثلاثة كحد أقصى) لأنها بتتقال بصوت وبتظهر كترجمة على الشاشة.',
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده، ارفض بلطف وارجع للحاجة المفيدة.',
