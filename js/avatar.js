@@ -644,6 +644,16 @@ export class AvatarStage {
       a.stop();
     }
 
+    // Normalise the unit space first: a rigged model exported in centimetres would
+    // otherwise measure 172 units tall and swamp the camera. This brings any model
+    // to a 1.72m figure, so the framing below holds for every character.
+    const pre = new THREE.Box3().setFromObject(this.avatar);
+    const preY = pre.getSize(new THREE.Vector3()).y;
+    if (preY > 0) {
+      const k = 1.72 / preY;
+      if (Math.abs(k - 1) > 0.02) this.avatar.scale.multiplyScalar(k);
+    }
+
     // measure the figure for framing; the feet are planted every frame in #update
     const box = new THREE.Box3().setFromObject(this.avatar);
     const size = box.getSize(new THREE.Vector3());
