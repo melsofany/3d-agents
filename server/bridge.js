@@ -402,9 +402,29 @@ export async function geminiSpeech({ text, voice, style, env }) {
   }
 
   const data = await res.json();
-  const part = ((data.candidates && data.candidates[0] && data.candidates[0].content &&
-    data.candidates[0].content.parts) || []).find((p) => p.inlineData && p.inlineData.data);
-  if (!part) return { error: 'gemini_empty_audio', status: 502, body: { error: 'gemini_empty_audio' } };
+  const cand = (data.candidates && data.candidates[0]) || {};
+  const parts = (cand.content && cand.content.parts) || [];
+  const part = parts.find((p) => p.inlineData && p.inlineData.data);
+  if (!part) {
+    // Say exactly what came back instead of a bare "empty": a model that answers
+    // with text, a blocked prompt and a missing candidate are three different
+    // problems with three different fixes.
+    const said = parts.map((p) => (p.text ? String(p.text).slice(0, 120) : '')).filter(Boolean).join(' ').slice(0, 200);
+    return {
+      error: said ? 'gemini_text_instead_of_audio' : 'gemini_empty_audio',
+      status: 502,
+      body: {
+        error: said ? 'gemini_text_instead_of_audio' : 'gemini_empty_audio',
+        model,
+        voice: voiceName,
+        finishReason: cand.finishReason || null,
+        blockReason: (data.promptFeedback && data.promptFeedback.blockReason) || null,
+        partKeys: parts.map((p) => Object.keys(p).join('+')).slice(0, 4),
+        text: said || null,
+        candidateKeys: Object.keys(cand).slice(0, 8)
+      }
+    };
+  }
 
   const mime = String(part.inlineData.mimeType || '');
   const rateMatch = /rate=(\d+)/.exec(mime);
