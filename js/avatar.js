@@ -1109,6 +1109,8 @@ export class AvatarStage {
       c.fillText('مش قادر أجيب صورة الصفحة', W / 2, H / 2);
     }
     c.textAlign = 'right';
+    // without this the canvas changes but the GPU keeps the old texture
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
   }
 
   /** The monitor as a real screen: live search results, drawn to be read on a phone. */
