@@ -752,6 +752,172 @@ export class AvatarStage {
     if (this.screenTexture) this.screenTexture.needsUpdate = true;
   }
 
+  /**
+   * Draw what the agent is actually doing: an email being written, a platform being
+   * filled in, or code being edited. This is the scene's whole point, so each kind
+   * gets its own layout instead of one generic text block.
+   */
+  setActivity(a) {
+    if (!this.screenCtx) return;
+    const act = a || null;
+    if (!act) {
+      this.lastActivity = null;
+      this.activitySig = '';
+      return;
+    }
+    const sig = [act.at, act.kind, act.title, act.subtitle, act.detail, (act.lines || []).join('~')].join('|');
+    if (sig === this.activitySig) return;
+    this.activitySig = sig;
+    this.lastActivity = act;
+    this.#drawActivity(act);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  #drawActivity(act) {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const kind = act.kind || 'task';
+    const lines = act.lines || [];
+    const meta = act.meta || {};
+
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0a1526');
+    bg.addColorStop(1, '#101f38');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // window chrome
+    c.fillStyle = 'rgba(255,255,255,0.07)';
+    c.fillRect(0, 0, W, 92);
+    c.fillStyle = { email: '#5aa0e0', platform: '#43d18f', code: '#c58cf0', task: '#7aa2ff' }[kind] || '#7aa2ff';
+    c.fillRect(0, 0, W, 7);
+
+    const labels = { email: 'إيميل', platform: 'منصة', code: 'كود', task: 'شغل' };
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.font = `bold 34px ${FONT}`;
+    c.fillStyle = '#dfe8fb';
+    c.fillText(labels[kind] || 'شغل', W - 330, 48);
+
+    c.font = `bold 24px ${FONT}`;
+    const pill = 'بيشتغل';
+    const pw = c.measureText(pill).width + 40;
+    c.fillStyle = '#43d18f';
+    this.#roundRect(c, 44, 26, pw, 44, 22);
+    c.fill();
+    c.fillStyle = '#08111f';
+    c.textAlign = 'center';
+    c.fillText(pill, 44 + pw / 2, 49);
+    c.textAlign = 'right';
+
+    // title
+    c.fillStyle = '#ffffff';
+    c.font = `bold 40px ${FONT}`;
+    const tLines = this.#wrap(c, act.title || 'شغال', W - 330 - 44, 1);
+    c.fillText(tLines[0] || '', W - 330, 140);
+    if (act.subtitle) {
+      c.fillStyle = '#9fb3d1';
+      c.font = `26px ${FONT}`;
+      const sLines = this.#wrap(c, act.subtitle, W - 330 - 44, 1);
+      c.fillText(sLines[0] || '', W - 330, 184);
+    }
+
+    const boxX = 44, boxW = W - 88, boxY = 214, boxH = H - boxY - 56;
+    c.fillStyle = 'rgba(255,255,255,0.05)';
+    this.#roundRect(c, boxX, boxY, boxW, boxH, 20);
+    c.fill();
+
+    let y = boxY + 44;
+    const right = W - 330;
+
+    if (kind === 'email') {
+      c.font = `24px ${FONT}`;
+      const rows = [
+        ['من', meta.from || 'أنا'],
+        ['إلى', meta.to || '—'],
+        ['الموضوع', meta.subject || act.subtitle || '—']
+      ];
+      for (const [k, v] of rows) {
+        c.fillStyle = '#7f93b4';
+        c.fillText(k, right, y);
+        c.fillStyle = '#dfe8fb';
+        const vw = this.#wrap(c, v, boxW - 190, 1);
+        c.fillText(vw[0] || '', right - 120, y);
+        y += 42;
+      }
+      c.fillStyle = 'rgba(255,255,255,0.12)';
+      c.fillRect(boxX + 24, y - 16, boxW - 48, 2);
+      y += 24;
+      c.fillStyle = '#cfe0fb';
+      c.font = `26px ${FONT}`;
+      const body = lines.length ? lines : [act.detail || ''];
+      for (const l of body.slice(0, 5)) {
+        const wl = this.#wrap(c, l, boxW - 60, 1);
+        c.fillText(wl[0] || '', right, y);
+        y += 38;
+      }
+      if (meta.status) {
+        c.fillStyle = '#43d18f';
+        c.font = `24px ${FONT}`;
+        c.fillText(meta.status, right, H - 78);
+      }
+    } else if (kind === 'code') {
+      // editor: line numbers on the left, code on the right, commit underneath
+      c.font = `24px ${MONO}`;
+      let n = 1;
+      for (const l of lines.slice(0, 8)) {
+        c.fillStyle = '#4d5f7d';
+        c.textAlign = 'left';
+        c.fillText(String(n), boxX + 22, y);
+        c.textAlign = 'right';
+        const isAdd = /^\+/.test(l);
+        c.fillStyle = isAdd ? '#7ee0a5' : '#cfe0fb';
+        c.fillText(l.slice(0, 62), right, y);
+        y += 38;
+        n++;
+      }
+      if (meta.commit) {
+        c.fillStyle = '#9a86c9';
+        c.font = `24px ${MONO}`;
+        c.fillText(('commit ' + meta.commit).slice(0, 40), right, H - 78);
+      }
+    } else {
+      // platform: address bar plus the fields being filled in
+      c.fillStyle = 'rgba(255,255,255,0.09)';
+      this.#roundRect(c, boxX + 24, boxY + 18, boxW - 48, 44, 12);
+      c.fill();
+      c.fillStyle = '#8fb6ff';
+      c.font = `22px ${MONO}`;
+      c.textAlign = 'left';
+      c.fillText((meta.url || meta.site || 'portal').slice(0, 54), boxX + 40, boxY + 41);
+      c.textAlign = 'right';
+      y = boxY + 100;
+      c.font = `26px ${FONT}`;
+      const body = lines.length ? lines : [act.detail || ''];
+      for (const l of body.slice(0, 6)) {
+        const wl = this.#wrap(c, l, boxW - 60, 1);
+        c.fillStyle = '#dfe8fb';
+        c.fillText(wl[0] || '', right, y);
+        y += 40;
+      }
+      if (meta.status) {
+        c.fillStyle = '#43d18f';
+        c.font = `24px ${FONT}`;
+        c.fillText(meta.status, right, H - 78);
+      }
+    }
+
+    c.fillStyle = '#6b7f9e';
+    c.font = `22px ${FONT}`;
+    c.textAlign = 'left';
+    c.fillText('اضغط على الشاشة للتكبير', 44, H - 28);
+    c.textAlign = 'right';
+  }
+
   /** The monitor as a real screen: live search results, drawn to be read on a phone. */
   #drawWeb(web) {
     const c = this.screenCtx;
@@ -860,9 +1026,12 @@ export class AvatarStage {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
       if (!this.screenCtx) return;
-      const last = this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 };
-      if (last.web) this.#drawWeb(last.web);
-      else this.#drawScreen(last);
+      if (this.lastActivity) this.#drawActivity(this.lastActivity);
+      else {
+        const last = this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 };
+        if (last.web) this.#drawWeb(last.web);
+        else this.#drawScreen(last);
+      }
       if (this.screenTexture) this.screenTexture.needsUpdate = true;
     }).catch(() => {});
   }

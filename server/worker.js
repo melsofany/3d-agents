@@ -840,6 +840,49 @@ async function handleScreen(request, url, env) {
   return json({ ...payload, tried, ms: Date.now() - t0 }, 200, env);
 }
 
+/* ----------------------------------------------------------------- activity */
+
+// What the agent is doing right now, in enough detail to draw it on the monitor:
+// an email being written, a platform being filled, a file of code being edited.
+const activities = new Map();
+
+function cleanMeta(meta) {
+  const out = {};
+  if (!meta || typeof meta !== 'object') return out;
+  for (const k of ['from', 'to', 'subject', 'url', 'site', 'commit', 'branch', 'status', 'file']) {
+    if (meta[k] != null) out[k] = String(meta[k]).slice(0, 160);
+  }
+  return out;
+}
+
+async function handleActivity(request, url, env) {
+  if (request.method === 'GET') {
+    const agentId = url.searchParams.get('agentId') || 'all';
+    if (agentId === 'all') {
+      const all = {};
+      for (const [id, a] of activities) all[id] = a;
+      return json({ activities: all }, 200, env);
+    }
+    return json({ activity: activities.get(agentId) || null }, 200, env);
+  }
+  const body = await request.json().catch(() => ({}));
+  const agentId = String(body.agentId || '').slice(0, 64);
+  if (!agentId) return json({ error: 'agentId_required' }, 400, env);
+  const kind = ['email', 'platform', 'code', 'task'].includes(body.kind) ? body.kind : 'task';
+  const activity = {
+    agentId,
+    kind,
+    title: String(body.title || '').slice(0, 120),
+    subtitle: String(body.subtitle || '').slice(0, 140),
+    detail: String(body.detail || '').slice(0, 600),
+    lines: Array.isArray(body.lines) ? body.lines.slice(0, 9).map((l) => String(l).slice(0, 90)) : [],
+    meta: cleanMeta(body.meta),
+    at: Date.now()
+  };
+  activities.set(agentId, activity);
+  return json({ ok: true, activity }, 200, env);
+}
+
 /* --------------------------------------------------------------------- task */
 
 // What each agent is working on right now. The 3D monitor reads this.
@@ -907,11 +950,14 @@ export default {
           chatCooling: [...chatCooldown.entries()].filter(([, until]) => Date.now() < until).map(([id]) => id),
           freeTtsFallback: true,
           screenSearch: true,
+          activityFeed: true,
           geminiQuotaBlockedUntil: quotaBlocked() ? new Date(quota.until).toISOString() : null,
           geminiQuotaReason: quota.reason || null,
           cacheEntries: ttsCache.size,
           tasks: tasks.size
         }, 200, env);
+      } else if (url.pathname === '/activity') {
+        out = await handleActivity(request, url, env);
       } else if (url.pathname === '/screen') {
         out = await handleScreen(request, url, env);
       } else if (url.pathname === '/task') {

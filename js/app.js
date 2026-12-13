@@ -5,7 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { apiBase, setApiBase, ttsOnServer, health, getTask, searchWeb, warmUp } from './api.js';
+import { apiBase, setApiBase, ttsOnServer, health, getTask, getActivity, searchWeb, warmUp } from './api.js';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -338,10 +338,24 @@ function splitSpeech(text, max = 320) {
 
 let taskTimer = null;
 
+/** Poll the agent's real activity and put it on the monitor. */
+async function refreshActivity() {
+  if (!currentAgentId || !stage) return;
+  if (state.webUntil && Date.now() < state.webUntil) return;
+  const r = await getActivity(currentAgentId);
+  if (!r.ok || !r.activity) return;
+  if (state.lastActivityAt === r.activity.at) return;
+  state.lastActivityAt = r.activity.at;
+  state.activityUntil = Date.now() + 240000;
+  stage.setActivity(r.activity);
+}
+
 async function refreshTask() {
   if (!currentAgentId || !stage) return;
   // the search results stay up until the person is done looking at them
   if (state.webUntil && Date.now() < state.webUntil) return;
+  // a live activity owns the screen for a while, so the idle task does not wipe it
+  if (state.activityUntil && Date.now() < state.activityUntil) return;
   const r = await getTask(currentAgentId);
   if (r.ok && r.task) stage.setScreen(r.task);
 }
@@ -349,7 +363,11 @@ async function refreshTask() {
 function startTaskPolling() {
   stopTaskPolling();
   refreshTask();
-  taskTimer = setInterval(refreshTask, 8000);
+  refreshActivity();
+  taskTimer = setInterval(() => {
+    refreshActivity();
+    refreshTask();
+  }, 6000);
 }
 
 function stopTaskPolling() {

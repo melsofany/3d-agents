@@ -162,6 +162,20 @@ export async function searchWeb(query) {
   }
 }
 
+/** What the agent is doing right now, in enough detail to draw it on the monitor. */
+export async function getActivity(agentId) {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/activity?agentId=' + encodeURIComponent(agentId), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return { ok: true, activity: data.activity || null };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
 export async function setTask(task) {
   return post('/task', task, 12000);
 }
