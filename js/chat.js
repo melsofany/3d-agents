@@ -5,7 +5,7 @@
 // messages are handed to OpenHands instead (see openhands.js), with the local
 // engine as the fallback so the app never goes silent.
 
-import { toneOf, systemPrompt, CAPABILITIES } from './persona.js';
+import { toneOf, openersFor, systemPrompt, CAPABILITIES } from './persona.js';
 import { chatOnServer } from './api.js';
 
 const norm = (s) => String(s || '')
@@ -86,6 +86,8 @@ export class ChatEngine {
       agentName: agent.name,
       role: agent.role,
       tone: agent.tone,
+      gender: agent.gender || agent.voiceGender || 'female',
+      character: agent.character || '',
       userName: this.store.userName,
       facts: this.store.facts(this.agentId).slice(0, 20),
       history: this.store.history(this.agentId).slice(-8),
@@ -150,7 +152,7 @@ export class ChatEngine {
     // ---- greeting
     if (/^(السلام|سلام|اهلا|هلا|هاي|هاى|صباح|مساء|ازيك|ازيك|اهلين)/.test(n) || /^(hi|hello|hey)\b/.test(n)) {
       const name = this.store.userName ? ` يا ${this.store.userName}` : '';
-      return { text: `${pick(tone.opener)}${name}. أنا ${profile.name}، تحت أمرك.`, expression: 'happy' };
+      return { text: `${pick(openersFor(profile))}${name}. أنا ${profile.name}، تحت أمرك.`, expression: 'happy' };
     }
 
     // ---- how are you
