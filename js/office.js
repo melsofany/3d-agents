@@ -42,7 +42,7 @@ const LAYOUT = {
   // She stands behind her desk, not in the middle of the room.
   home: { x: -0.34, z: -1.62 },
   art: { x: 0.42, y: 1.62, w: 0.62, h: 0.46 },
-  clock: { x: -1.44, y: 1.74, r: 0.21 }
+  clock: { x: -1.88, y: 1.72, r: 0.21 }
 };
 
 const MODELS = {
