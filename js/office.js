@@ -25,14 +25,17 @@ const BASE = 'assets/env/';
 // and whose floor is y = 0. The character stands at the origin facing +z, and
 // a phone shows roughly x -1.05..1.05 of it, so the useful props live there.
 const LAYOUT = {
-  desk: { x: -0.88, z: -1.20, ry: 0.05, h: 0.73 },
-  monitor: { x: -0.58, z: -1.06, ry: 0.30, w: 0.34 },
-  lamp: { x: -1.16, z: -1.40, ry: -0.30, w: 0.45 },
-  chair: { x: -0.78, z: -1.80, ry: 0.16, w: 0.74 },
-  plant: { x: 0.62, z: -1.50, ry: 0.5, w: 0.58 },
-  shelf: { x: 1.08, z: -1.92, ry: 0, w: 0.98 },
-  plantSmall: { x: -0.18, z: -1.34, w: 0.15 },
-  books: { x: 1.08, z: -1.88, ry: 0, w: 0.92 },
+  // The desk is narrower than the character is tall, so it stops dwarfing her.
+  desk: { x: -0.82, z: -1.22, ry: 0.05, w: 1.40 },
+  monitor: { x: -0.46, z: -1.10, ry: 0.24 },
+  lamp: { x: -1.10, z: -1.44, ry: -0.30, w: 0.42 },
+  // The chair sits at the desk's left corner, so it never stands in front of the screen.
+  chair: { x: -1.16, z: -1.46, ry: 0.52, w: 0.68 },
+  guestChair: { x: 1.10, z: -1.18, ry: -0.85, w: 0.68 },
+  plant: { x: -1.52, z: -1.72, ry: 0.5, w: 0.58 },
+  shelf: { x: 1.52, z: -1.95, ry: 0, w: 0.94 },
+  plantSmall: { x: -0.22, z: -1.30, w: 0.15 },
+  books: { x: 1.52, z: -1.90, ry: 0, w: 0.88 },
   window: { x: -0.92, y: 1.86, w: 1.34, h: 0.96 }
 };
 
@@ -247,6 +250,11 @@ function buildRoom(stage, { models, tex }) {
   const chair = stand(models.chair, LAYOUT.chair);
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
+  stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: 0.14 };
+
+  const guestChair = stand(models.chair, LAYOUT.guestChair);
+  dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
+  room.add(guestChair);
 
   const shelf = stand(models.shelf, LAYOUT.shelf);
   dressMaterials(shelf, { cast: true, receive: true, env: 0.8 });
@@ -261,26 +269,30 @@ function buildRoom(stage, { models, tex }) {
   dressMaterials(plant, { cast: true, receive: true, env: 0.9 });
   room.add(plant);
 
+  // Measure the desk instead of trusting a number: whatever the model's real top
+  // is, the monitor, lamp and plant stand on it and never float above it.
+  const deskTop = new THREE.Box3().setFromObject(desk).max.y;
+
   const plantSmall = stand(models.plantSmall, LAYOUT.plantSmall);
   dressMaterials(plantSmall, { cast: false, receive: true, env: 0.9 });
-  plantSmall.position.y = LAYOUT.desk.h - 0.005;
+  plantSmall.position.y = deskTop;
   room.add(plantSmall);
 
   const lamp = stand(models.lamp, LAYOUT.lamp);
   dressMaterials(lamp, { cast: true, receive: true, env: 1.0 });
-  lamp.position.y = LAYOUT.desk.h - 0.005;
+  lamp.position.y = deskTop;
   room.add(lamp);
 
   // The lamp is a real light: a warm bulb where the shade is.
   const bulb = new THREE.PointLight(0xffc98d, 2.6, 3.2, 2);
-  bulb.position.set(LAYOUT.lamp.x + 0.14, LAYOUT.desk.h + 0.34, LAYOUT.lamp.z + 0.06);
+  bulb.position.set(LAYOUT.lamp.x + 0.14, deskTop + 0.34, LAYOUT.lamp.z + 0.06);
   room.add(bulb);
 
   // The live monitor: a slim modern panel, because Poly Haven has no CC0 flat
   // screen (its only TVs are CRT). The screen plane is avatar.js's canvas
   // texture and the tap target, so the live UI and tap-to-focus keep working.
   const monitor = buildMonitor(stage);
-  monitor.position.set(LAYOUT.monitor.x, LAYOUT.desk.h - 0.004, LAYOUT.monitor.z);
+  monitor.position.set(LAYOUT.monitor.x, deskTop, LAYOUT.monitor.z);
   monitor.rotation.y = LAYOUT.monitor.ry;
   room.add(monitor);
   stage.monitor = monitor;

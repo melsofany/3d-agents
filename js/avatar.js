@@ -539,9 +539,9 @@ export class AvatarStage {
     if (!this.height) return;
     const h = this.height;
     const vFov = (this.camera.fov * Math.PI) / 180;
-    const dV = (h * 1.16) / Math.tan(vFov / 2);
+    const dV = (h * 0.98) / Math.tan(vFov / 2);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
-    const dH = (h * 0.24) / Math.tan(hFov / 2);
+    const dH = (h * 0.20) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
     this.camera.position.set(0, h * 0.50, dist);
     this.camera.lookAt(-0.16, h * 0.47, 0);
@@ -778,7 +778,12 @@ export class AvatarStage {
    * Sit on the office chair for real: move to it, play the sit clip, then hold the
    * seated idle. Saying "I am sitting" is only allowed when this actually ran.
    */
-  sitOnChair({ x = -0.78, z = -1.80, yaw = 0.16 } = {}) {
+  sitOnChair({ x = null, z = null, yaw = null } = {}) {
+    // the chair is wherever the room put it
+    const spot = this.chairSpot || { x: -1.16, z: -1.46, yaw: 0.14 };
+    x = x == null ? spot.x : x;
+    z = z == null ? spot.z : z;
+    yaw = yaw == null ? spot.yaw : yaw;
     if (!this.ready || !this.clips) return false;
     const down = this.clips.sit_down_chair ? 'sit_down_chair' : (this.clips.sit_down_table ? 'sit_down_table' : null);
     const idle = this.clips.sit_chair_idle ? 'sit_chair_idle' : (this.clips.sit_table_idle ? 'sit_table_idle' : null);
