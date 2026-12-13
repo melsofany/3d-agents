@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS clips (
 );
 CREATE INDEX IF NOT EXISTS clips_hash ON clips (hash);
 CREATE INDEX IF NOT EXISTS clips_status ON clips (status, character);
+CREATE TABLE IF NOT EXISTS agent_seen (
+  character TEXT PRIMARY KEY,
+  last_seen INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS jobs (
   character TEXT PRIMARY KEY,
   session_id TEXT,

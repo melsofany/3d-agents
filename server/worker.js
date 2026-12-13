@@ -28,7 +28,7 @@
  */
 
 import { cors, json, requireAuth } from './http.js';
-import { handleBridge, ttsShim } from './bridge.js';
+import { handleBridge, ttsShim, characterIdFor } from './bridge.js';
 import { handleChatViaBridge, handleChatReply } from './chat-bridge.js';
 import { memoryStore, d1Store } from './store.js';
 import { filterResults } from './relevance.js';
@@ -627,7 +627,9 @@ function taskView(agentId, job) {
 
 async function handleTask(request, url, env, store) {
   if (request.method === 'GET') {
-    const agentId = url.searchParams.get('agentId') || 'all';
+    const asked = url.searchParams.get('agentId') || 'all';
+    // The app asks by roster id (a-nour); the bridge stores by slug (nour).
+    const agentId = asked === 'all' ? 'all' : characterIdFor(asked, env);
     if (agentId === 'all') {
       const jobs = await store.allJobs();
       const tasks = {};
@@ -637,7 +639,7 @@ async function handleTask(request, url, env, store) {
     return json({ task: taskView(agentId, await store.getJob(agentId)) }, 200, env);
   }
   const body = await request.json();
-  const agentId = String(body.agentId || '').slice(0, 64);
+  const agentId = characterIdFor(String(body.agentId || '').slice(0, 64), env);
   if (!agentId) return json({ error: 'agentId_required' }, 400, env);
   const job = await store.setJob({
     character: agentId,

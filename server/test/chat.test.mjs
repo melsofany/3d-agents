@@ -74,10 +74,27 @@ test('status says whether the character is on duty', async () => {
   assert.equal((await call('/bridge/status')).status, 400);
 });
 
-test('an unknown roster id lands on the default character, not on a guess', async () => {
+test('an open session with nobody listening is not live', async () => {
+  await call('/bridge/say', { method: 'POST', body: { character: 'hares', text: 'في حد؟' } });
+  const idle = await jsonOf(await call('/bridge/status?character=hares'));
+  assert.equal(idle.body.session, true);
+  assert.equal(idle.body.listening, false);
+  assert.equal(idle.body.live, false);
+
+  // an agent asking for work is what makes a character live
+  await call('/bridge/inbox?character=hares&wait=0');
+  const awake = await jsonOf(await call('/bridge/status?character=hares'));
+  assert.equal(awake.body.listening, true);
+  assert.equal(awake.body.live, true);
+  assert.ok(awake.body.lastSeenAt > 0);
+});
+
+test('an unknown roster id keeps its own bucket instead of a shared one', async () => {
   const res = await jsonOf(await call('/chat', {
     method: 'POST',
     body: { agentId: 'a-nobody', agentName: 'x', message: 'هاي', clientId: 'c4' }
   }));
-  assert.equal(res.body.character, 'x');
+  // Nobody listens on it, so the app shows "مش متصلة"; two unknown agents never
+  // end up in one conversation.
+  assert.equal(res.body.character, 'a-nobody');
 });

@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS clips (
 );
 CREATE INDEX IF NOT EXISTS clips_hash ON clips (hash);
 CREATE INDEX IF NOT EXISTS clips_status ON clips (status, character);
+CREATE TABLE IF NOT EXISTS agent_seen (
+  character TEXT PRIMARY KEY,
+  last_seen INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS jobs (
   character TEXT PRIMARY KEY,
   session_id TEXT,
@@ -77,6 +81,7 @@ export function memoryStore() {
   const replies = new Map();
   const clips = new Map();
   const jobs = new Map();
+  const seen = new Map();
 
   return {
     kind: 'memory',
@@ -179,6 +184,13 @@ export function memoryStore() {
         .filter((c) => c.status === 'pending' && (!character || c.character === character))
         .sort((a, b) => a.created_at - b.created_at)
         .slice(0, limit);
+    },
+
+    async touchAgent(character) {
+      seen.set(character, Date.now());
+    },
+    async agentSeen(character) {
+      return seen.get(character) || 0;
     },
 
     async setJob({ character, sessionId, title, status, detail, progress }) {
@@ -307,6 +319,15 @@ export function d1Store(db) {
         character || '', character || '', limit);
     },
 
+    async touchAgent(character) {
+      await run('INSERT INTO agent_seen (character, last_seen) VALUES (?, ?) '
+        + 'ON CONFLICT(character) DO UPDATE SET last_seen = excluded.last_seen', character, Date.now());
+    },
+    async agentSeen(character) {
+      const row = await first('SELECT last_seen FROM agent_seen WHERE character = ?', character);
+      return Number((row && row.last_seen) || 0);
+    },
+
     async setJob({ character, sessionId, title, status, detail, progress }) {
       const prev = await this.getJob(character);
       const row = {
@@ -333,6 +354,7 @@ export function d1Store(db) {
       await run('DELETE FROM messages WHERE created_at < ?', at - DAY);
       await run('DELETE FROM replies WHERE created_at < ?', at - DAY);
       await run('DELETE FROM clips WHERE created_at < ?', at - 7 * DAY);
+      await run('DELETE FROM agent_seen WHERE last_seen < ?', at - DAY);
     }
   };
 }

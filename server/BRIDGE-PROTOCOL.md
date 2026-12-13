@@ -55,14 +55,22 @@ it Egyptian. Render with both, every time: the name alone speaks fusha.
 | nour | `Leda` | Egyptian Arabic, warm and calm, like a trusted secretary. |
 | siraj | `Charon` | Egyptian Arabic, practical and serious, steady pace. |
 
-Render the line with Instinct's own voice (`tools speak`) and put the WAV back:
+**Who renders: the main agent, not the character agent.** A character agent has
+no voice tool; the main agent does. So the main agent reads `/bridge/clips`, runs
+`tools speak`, and puts the WAV back. The character agent never touches audio.
 
 ```sh
+tools speak --text "$LINE" --voice "$VOICE" --instructions "$STYLE"
+# -> {audio: {file_path, filename, mime_type, byte_size}, model, voice, text_chars}
+#    model is gemini-3.8-flash-tts; the WAV is 16-bit PCM mono 24 kHz
+
 curl -s -X PUT "$BRIDGE/bridge/clip/clip-..." -H "$AUTH" \
   -H 'Content-Type: audio/wav' --data-binary @/downloads/line.wav
 ```
 
-The app, which has been waiting on the same clip, gets the bytes.
+`--voice` takes the clip's `voice`, `--instructions` takes the clip's `style`.
+Send both every time. The app, which has been waiting on the same clip, gets the
+bytes.
 
 ## 4. Tell the monitor what the character is doing
 
@@ -112,5 +120,12 @@ The character sees that message on its inbox like any other, and answers with
 connection never doubles a question.
 
 `GET /bridge/status?character=nour` says whether the character is on duty:
-`{live, expiresAt, pending}`. The app uses it to show "مش متصلة" instead of
-leaving the person waiting for a reply that has nobody behind it.
+`{session, listening, live, lastSeenAt, expiresAt, pending}`.
+
+- `session` — a conversation is open in the app.
+- `listening` — an agent asked for work in the last 150 seconds.
+- `live` — both. Only then will a message be answered now.
+
+The app shows "مش متصلة" when `live` is false, instead of leaving the person
+waiting for a reply that has nobody behind it. An open app alone is not enough:
+a session with no listener is a session that answers nothing.

@@ -25,13 +25,19 @@ const DEFAULT_TTL_MIN = 15;
 const MAX_TTL_MIN = 60;
 const TEXT_MAX = 2000;
 const REPLY_MAX = 4000;
+const LISTEN_FRESH_MS = 150000;
 
 const CHARACTER = /^[a-z0-9_-]{1,32}$/i;
 
 const DEFAULT_CHARACTERS = {
+  // the roster the app seeds today
+  'a-nour': 'nour',
+  'a-siraj': 'siraj',
+  // the roster an older device may still be holding
   'a-layla': 'nour',
   'a-karim': 'siraj',
   'a-hala': 'amin',
+  // the slugs themselves
   nour: 'nour',
   siraj: 'siraj',
   hares: 'hares',
@@ -40,19 +46,30 @@ const DEFAULT_CHARACTERS = {
   amin: 'amin'
 };
 
+function characterMap(env) {
+  if (!env.CHARACTER_MAP) return DEFAULT_CHARACTERS;
+  try {
+    return { ...DEFAULT_CHARACTERS, ...JSON.parse(env.CHARACTER_MAP) };
+  } catch (e) {
+    return DEFAULT_CHARACTERS; // a broken map must not take a route down
+  }
+}
+
+/** A roster id from the app, or a slug, or anything: one name the bridge knows. */
+export function characterIdFor(id, env) {
+  const key = String(id || '').trim();
+  if (!key) return '';
+  const map = characterMap(env);
+  const mapped = map[key] || map[key.toLowerCase()];
+  return CHARACTER.test(mapped || '') ? mapped : key;
+}
+
 /** The app knows a roster id; the bridge knows a character slug. */
 export function characterFor(body, env) {
   const asked = String(body.character || '').trim();
   if (CHARACTER.test(asked)) return asked;
-  let map = DEFAULT_CHARACTERS;
-  if (env.CHARACTER_MAP) {
-    try {
-      map = { ...DEFAULT_CHARACTERS, ...JSON.parse(env.CHARACTER_MAP) };
-    } catch (e) { /* a broken map must not take the route down */ }
-  }
-  const id = String(body.agentId || '').trim();
-  const fromMap = map[id] || map[id.toLowerCase()];
-  if (fromMap && CHARACTER.test(fromMap)) return fromMap;
+  const fromId = characterIdFor(body.agentId, env);
+  if (CHARACTER.test(fromId)) return fromId;
   const slug = String(body.agentName || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '');
   return CHARACTER.test(slug) ? slug : 'default';
 }
@@ -174,6 +191,8 @@ export async function handleBridge(request, url, env, store) {
       return rows.length ? rows : null;
     }, wait);
     if (sessionId) await store.touchSession(sessionId, ttlMs());
+    // The poll itself is the proof that somebody is listening for this character.
+    await store.touchAgent(character);
     return json({
       character,
       messages: (claimed || []).map((m) => ({ id: m.id, sessionId: m.session_id, text: m.text, kind: m.kind, at: m.created_at })),
@@ -220,6 +239,7 @@ export async function handleBridge(request, url, env, store) {
       const rows = await store.pendingClips({ character, limit: 3 });
       return rows.length ? rows : null;
     }, wait);
+    if (character) await store.touchAgent(character);
     return json({
       clips: (clips || []).map((c) => ({
         id: c.id,
@@ -279,9 +299,17 @@ export async function handleBridge(request, url, env, store) {
     const character = String(url.searchParams.get('character') || '').trim();
     if (!CHARACTER.test(character)) return badRequest('character_required', env);
     const session = await store.liveSessionOf(character);
+    const seen = await store.agentSeen(character);
+    // "Live" means a person will get an answer: a conversation is open AND an
+    // agent has asked for work in the last two and a half minutes. A session
+    // alone only says the app is open.
+    const listening = seen > 0 && Date.now() - seen < LISTEN_FRESH_MS;
     return json({
       character,
-      live: !!session,
+      session: !!session,
+      listening,
+      live: !!session && listening,
+      lastSeenAt: seen || null,
       expiresAt: session ? session.expires_at : null,
       pending: await store.countPending(character)
     }, 200, env);
