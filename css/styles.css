@@ -560,8 +560,13 @@ body { overflow: hidden; }
 }
 
 .card.add-card {
-  display: grid;
-  place-items: center;
+  /* The plus and its label are one group in the middle. As a stretched grid
+     the rows filled the card and the label drifted to the bottom edge, which
+     read as a clipped card on a tall phone. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   min-height: 200px;
   border-style: dashed;
   border-color: rgba(255, 255, 255, .16);
