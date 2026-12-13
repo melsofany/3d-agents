@@ -41,6 +41,7 @@ if (selfUrl) {
 
 server.listen(port, () => {
   console.log(`agents backend listening on ${port}`);
-  console.log('tts provider:', process.env.TTS_PROVIDER || 'gemini');
+  console.log('audio: instinct only (no external tts provider)');
+  console.log('bridge token:', process.env.BRIDGE_TOKEN ? 'set' : 'MISSING');
   console.log('gemini key:', process.env.GEMINI_API_KEY ? 'set' : 'MISSING');
 });

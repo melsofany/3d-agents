@@ -10,15 +10,15 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     envVars:
-      - key: TTS_PROVIDER
-        value: gemini
       - key: ALLOWED_ORIGIN
         value: https://melsofany.github.io
+      # The only voice is Instinct's own TTS: no provider to configure, and no
+      # fallback to configure. AUDIO_MODE=disabled is the only switch there is.
+      - key: AUDIO_MODE
+        value: instinct
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENHANDS_API_KEY
         sync: false
-      - key: AZURE_SPEECH_KEY
-        sync: false
-      - key: AZURE_SPEECH_REGION
+      - key: BRIDGE_TOKEN
         sync: false

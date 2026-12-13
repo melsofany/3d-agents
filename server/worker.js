@@ -1,145 +1,38 @@
 /**
  * Agent backend (Cloudflare Worker shape, also runs on Node via node-server.js).
  *
- * Why this exists: the app on GitHub Pages is public, so no key can live in it.
- * This server holds the keys as environment secrets and answers these routes:
+ * The app on GitHub Pages is public, so no key lives in it. This server holds
+ * the environment secrets and answers these routes:
  *
  *   POST /chat   { agentId, agentName, role, tone, userName, facts[], history[], message }
  *                -> { text, engine }
- *   POST /tts    { text, voice, style, gender }
- *                -> audio (wav from Gemini, mp3 from the free fallback)
+ *   POST /tts    { text, voice, characterId } -> audio/wav from Instinct, or 504
+ *                { error: 'tts_pending', clipId } while Instinct renders it
  *   POST /stt    multipart form field "audio" -> { text }
- *   GET  /task?agentId=...  -> { task }        the agent's current work, for the in-scene monitor
+ *   GET  /task?agentId=...   -> { task }   the character's current work
  *   POST /task   { agentId, title, status, detail, progress } -> { task }
- *   GET  /health -> provider state, quota cooldown, cache size, uptime
+ *   /bridge/*    the Instinct mailbox (see bridge.js)
+ *   GET  /health -> provider state, store kind, bridge state
  *
- * Voice strategy (no billing on the Gemini project):
- *   Gemini TTS is the quality tier but the free key only allows a handful of
- *   requests per day, so every clip is cached forever and the server falls back
- *   to Google's free translate voice when the quota is spent. Both are cached,
- *   so a repeated line never costs a request again.
+ * Voice: there is exactly one source, Instinct's own TTS (Gemini). No other
+ * provider is called and there is no fallback. When Instinct has not rendered
+ * the line yet the answer is an explicit error, never another voice.
  *
- * Secrets (env vars on Render):
- *   GEMINI_API_KEY      Google AI Studio key (TTS + chat)
+ * Secrets (env vars, never in the repo):
+ *   BRIDGE_TOKEN        shared token required on every data route
+ *   AUDIO_MODE          instinct (default) | disabled
+ *   GEMINI_API_KEY      chat + speech-to-text
  *   OPENHANDS_API_KEY   optional, chat via OpenHands
- *   GROQ_API_KEY        Groq key (Orpheus Arabic TTS) — the workhorse voice
- *   AZURE_SPEECH_KEY / AZURE_SPEECH_REGION   optional, Azure neural TTS
- *   TTS_PROVIDER        groq | gemini | azure  (default groq; the rest stay as fallbacks)
  *   ALLOWED_ORIGIN      e.g. https://melsofany.github.io
+ *   BRIDGE_DB           Cloudflare D1 binding; absent means in-process store
  */
 
-const TTS_MODEL_DEFAULT = 'gemini-3.8-flash-tts';
+import { cors, json, requireAuth } from './http.js';
+import { handleBridge, ttsShim } from './bridge.js';
+import { memoryStore, d1Store } from './store.js';
+import { filterResults } from './relevance.js';
+
 const TEXT_MODEL_DEFAULT = 'gemini-3.1-flash-lite';
-const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
-
-// Groq / Canopy Labs Orpheus Arabic: Gulf accent, generous free tier, ~1.2s for a
-// short reply. Six voices, so each agent keeps a stable voice of its own.
-const GROQ_TTS_URL = 'https://api.groq.com/openai/v1/audio/speech';
-const GROQ_TTS_MODEL = 'canopylabs/orpheus-arabic-saudi';
-const GROQ_VOICES = {
-  female: ['aisha', 'noura', 'lulwa'],
-  male: ['abdullah', 'fahad', 'sultan']
-};
-const groqQuota = { until: 0, reason: null };
-
-function groqBlocked() {
-  return Date.now() < groqQuota.until;
-}
-
-function blockGroq(ms, reason) {
-  groqQuota.until = Date.now() + Math.max(15000, Math.min(ms, 6 * 3600 * 1000));
-  groqQuota.reason = reason;
-}
-
-/** Same agent voice id always maps to the same Groq voice, inside its gender list. */
-function groqVoice(voice, gender) {
-  const list = GROQ_VOICES[gender] || GROQ_VOICES.female;
-  const id = String(voice || '');
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 100003;
-  return list[h % list.length];
-}
-
-// Native Egyptian Arabic voices from the Gemini extended voice library.
-const EGYPTIAN_VOICES = {
-  female: 'ar-eg-assistant-1',
-  male: 'ar-eg-assistant-11'
-};
-
-// Gemini prebuilt voices, kept for agents saved before the Egyptian voices.
-const PREBUILT_VOICES = {
-  female: ['Kore', 'Leda', 'Aoede', 'Zephyr'],
-  male: ['Puck', 'Charon', 'Fenrir', 'Orus']
-};
-
-const startedAt = Date.now();
-
-/* ------------------------------------------------------------------ helpers */
-
-function cors(env) {
-  return {
-    'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Expose-Headers': 'X-TTS-Provider, X-TTS-Cache',
-    'Access-Control-Max-Age': '86400'
-  };
-}
-
-function json(body, status, env) {
-  return new Response(JSON.stringify(body), {
-    status: status || 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(env) }
-  });
-}
-
-function audioResponse(bytes, type, provider, cached, env) {
-  return new Response(bytes, {
-    headers: {
-      'Content-Type': type,
-      'Content-Length': String(bytes.length),
-      'Cache-Control': 'public, max-age=604800',
-      'X-TTS-Provider': provider,
-      'X-TTS-Cache': cached ? 'hit' : 'miss',
-      ...cors(env)
-    }
-  });
-}
-
-/* ------------------------------------------------------------- audio cache */
-
-const CACHE_MAX = 300;
-const ttsCache = new Map();
-
-function cacheGet(key) {
-  const hit = ttsCache.get(key);
-  if (!hit) return null;
-  // refresh LRU position
-  ttsCache.delete(key);
-  ttsCache.set(key, hit);
-  return hit;
-}
-
-function cacheSet(key, entry) {
-  ttsCache.set(key, entry);
-  while (ttsCache.size > CACHE_MAX) {
-    const oldest = ttsCache.keys().next().value;
-    ttsCache.delete(oldest);
-  }
-}
-
-/* ------------------------------------------------------------ gemini quota */
-
-const quota = { until: 0, reason: '' };
-
-function quotaBlocked() {
-  return Date.now() < quota.until;
-}
-
-function blockQuota(ms, reason) {
-  quota.until = Date.now() + Math.max(15000, Math.min(ms, 6 * 3600 * 1000));
-  quota.reason = reason;
-}
 
 /** "Please retry in 13h49m2.4s" -> ms. Falls back to 60s. */
 function parseRetry(text) {
@@ -148,12 +41,14 @@ function parseRetry(text) {
   let ms = 0;
   const h = /([0-9.]+)h/.exec(m[1]);
   const min = /([0-9.]+)m(?!s)/.exec(m[1]);
-  const s = /([0-9.]+)s/.exec(m[1]);
+  const sec = /([0-9.]+)s/.exec(m[1]);
   if (h) ms += parseFloat(h[1]) * 3600000;
   if (min) ms += parseFloat(min[1]) * 60000;
-  if (s) ms += parseFloat(s[1]) * 1000;
+  if (sec) ms += parseFloat(sec[1]) * 1000;
   return ms || 60000;
 }
+
+const startedAt = Date.now();
 
 /* ------------------------------------------------------------------ prompts */
 
@@ -310,227 +205,6 @@ async function handleChat(body, env) {
   }
 
   return { text: null, engine: 'none', error: 'no_model_available', detail: errors.slice(0, 4) };
-}
-
-/* ---------------------------------------------------------------------- tts */
-
-function pcmToWav(pcmBytes, sampleRate) {
-  const numChannels = 1;
-  const bitsPerSample = 16;
-  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
-  const blockAlign = (numChannels * bitsPerSample) / 8;
-  const dataSize = pcmBytes.length;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-  const writeStr = (offset, s) => { for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i)); };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitsPerSample, true);
-  writeStr(36, 'data');
-  view.setUint32(40, dataSize, true);
-  new Uint8Array(buffer, 44).set(pcmBytes);
-  return new Uint8Array(buffer);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function isWav(bytes) {
-  return bytes.length > 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-}
-
-/** Gemini TTS. Returns {bytes,type} or {error,status,retryMs}. */
-async function geminiTts(text, voice, style, env) {
-  const model = env.TTS_MODEL || TTS_MODEL_DEFAULT;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
-  const spoken = style ? text : text;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: spoken }] }],
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-      }
-    })
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    return { error: 'tts_' + res.status, status: res.status, retryMs: parseRetry(detail), detail: detail.slice(0, 300) };
-  }
-  const data = await res.json();
-  const part = data.candidates && data.candidates[0] && data.candidates[0].content &&
-    data.candidates[0].content.parts && data.candidates[0].content.parts[0];
-  const inline = part && (part.inlineData || part.inline_data);
-  if (!inline || !inline.data) return { error: 'tts_empty', status: 502 };
-  const bytes = base64ToBytes(inline.data);
-  const mime = (inline.mimeType || inline.mime_type || '').toLowerCase();
-  if (isWav(bytes)) return { bytes, type: 'audio/wav' };
-  if (mime.includes('wav')) return { bytes, type: 'audio/wav' };
-  return { bytes: pcmToWav(bytes, 24000), type: 'audio/wav' };
-}
-
-/** Groq Orpheus Arabic TTS. Returns {bytes,type} or {error,status}. */
-async function groqTts(text, voice, gender, env) {
-  const res = await fetch(GROQ_TTS_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: env.GROQ_TTS_MODEL || GROQ_TTS_MODEL,
-      input: text,
-      voice: groqVoice(voice, gender),
-      response_format: 'wav'
-    })
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    return { error: 'groq_tts_' + res.status, status: res.status, detail: detail.slice(0, 300), retryMs: parseRetry(detail) };
-  }
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!bytes.length) return { error: 'groq_tts_empty', status: 502 };
-  return { bytes, type: isWav(bytes) ? 'audio/wav' : 'audio/mpeg' };
-}
-
-async function azureTts(text, gender, env) {
-  const voice = AZURE_VOICES[gender] || AZURE_VOICES.female;
-  const ssml = `<speak version='1.0' xml:lang='ar-EG'><voice xml:lang='ar-EG' name='${voice}'>`
-    + String(text).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
-    + `</voice></speak>`;
-  const res = await fetch(`https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-    method: 'POST',
-    headers: {
-      'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY,
-      'Content-Type': 'application/ssml+xml',
-      'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3'
-    },
-    body: ssml
-  });
-  if (!res.ok) return { error: 'azure_tts_' + res.status, status: 502 };
-  return { bytes: new Uint8Array(await res.arrayBuffer()), type: 'audio/mpeg' };
-}
-
-/** Free fallback: Google translate's Arabic voice. No key, ~250ms, MSA accent. */
-function chunkText(text, max = 170) {
-  const parts = String(text).replace(/\s+/g, ' ').match(/[^.!؟?،,]+[.!؟?،,]?/g) || [String(text)];
-  const out = [];
-  let cur = '';
-  for (const raw of parts) {
-    const p = raw.trim();
-    if (!p) continue;
-    if ((cur + ' ' + p).trim().length <= max) cur = (cur ? cur + ' ' : '') + p;
-    else {
-      if (cur) out.push(cur);
-      if (p.length <= max) cur = p;
-      else {
-        let rest = p;
-        while (rest.length > max) { out.push(rest.slice(0, max)); rest = rest.slice(max); }
-        cur = rest;
-      }
-    }
-  }
-  if (cur) out.push(cur);
-  return out.length ? out : [String(text).slice(0, max)];
-}
-
-async function translateTts(text) {
-  const chunks = chunkText(text);
-  const buffers = [];
-  for (const chunk of chunks) {
-    const q = encodeURIComponent(chunk);
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&ttsspeed=1&q=${q}`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        'Referer': 'https://translate.google.com/'
-      }
-    });
-    if (!res.ok) return { error: 'free_tts_' + res.status, status: 502 };
-    buffers.push(new Uint8Array(await res.arrayBuffer()));
-  }
-  const total = buffers.reduce((n, b) => n + b.length, 0);
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const b of buffers) { out.set(b, at); at += b.length; }
-  return { bytes: out, type: 'audio/mpeg' };
-}
-
-/** Strip anything a voice should not read out: markdown, emoji, urls, bullets. */
-function speechText(raw) {
-  return String(raw || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/[*_`#>|]/g, ' ')
-    .replace(/^\s*[-•·]\s*/gm, ' ')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-async function handleTts(body, env) {
-  const text = speechText(body.text).slice(0, 1200);
-  if (!text) return json({ error: 'empty_text' }, 400, env);
-
-  const gender = body.gender === 'male' ? 'male' : 'female';
-  const voice = body.voice || (gender === 'male' ? EGYPTIAN_VOICES.male : EGYPTIAN_VOICES.female);
-  const style = String(body.style || '').slice(0, 120);
-  const key = `${voice}|${style}|${text}`;
-
-  const cached = cacheGet(key);
-  if (cached) return audioResponse(cached.bytes, cached.type, cached.provider, true, env);
-
-  const errors = [];
-
-  // 1) Groq Orpheus Arabic carries the voice: real neural Arabic, free tier that
-  //    does not run out after ten replies the way the Gemini free tier does.
-  if (env.TTS_PROVIDER !== 'gemini' && env.TTS_PROVIDER !== 'azure' && env.GROQ_API_KEY && !groqBlocked()) {
-    const r = await groqTts(text, voice, gender, env);
-    if (r.bytes) {
-      cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'groq' });
-      return audioResponse(r.bytes, r.type, 'groq', false, env);
-    }
-    errors.push(r.error);
-    if (r.status === 429) blockGroq(r.retryMs || 60000, r.error);
-  }
-
-  // 2) Azure, when the owner configured it.
-  if (env.TTS_PROVIDER === 'azure' && env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION) {
-    const r = await azureTts(text, gender, env);
-    if (r.bytes) { cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'azure' }); return audioResponse(r.bytes, r.type, 'azure', false, env); }
-    errors.push(r.error);
-  }
-
-  // 3) Gemini, the Egyptian-accent tier, while its free quota lasts.
-  if (env.GEMINI_API_KEY && !quotaBlocked()) {
-    const r = await geminiTts(text, voice, style, env);
-    if (r.bytes) {
-      cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'gemini' });
-      return audioResponse(r.bytes, r.type, 'gemini', false, env);
-    }
-    errors.push(r.error);
-    if (r.status === 429 || r.status === 503) blockQuota(r.retryMs || 60000, r.error);
-  }
-
-  // 4) Free fallback so the agent always has a server voice.
-  const r = await translateTts(text);
-  if (r.bytes) {
-    cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'free' });
-    return audioResponse(r.bytes, r.type, 'free', false, env);
-  }
-  errors.push(r.error);
-  return json({ error: 'tts_failed', errors }, 502, env);
 }
 
 /* ---------------------------------------------------------------------- stt */
@@ -699,7 +373,31 @@ async function googleNewsRss(query) {
     headers: { 'User-Agent': SEARCH_UA }
   });
   if (!res.ok) return { error: 'gnews_' + res.status };
-  const results = parseRss(await res.text());
+  // Every Google News link lives on news.google.com, so the publisher is read
+  // from the item's <source> element: otherwise one outlet fills the screen.
+  const xml = await res.text();
+  const results = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/g;
+  let m;
+  while ((m = itemRe.exec(xml)) && results.length < 6) {
+    const body = m[1];
+    const link = /<link>([\s\S]*?)<\/link>/.exec(body);
+    const title = /<title>([\s\S]*?)<\/title>/.exec(body);
+    const desc = /<description>([\s\S]*?)<\/description>/.exec(body);
+    const source = /<source url="([^"]+)"/.exec(body);
+    const url = link ? unescapeHtml(link[1]).trim() : '';
+    if (!url || !/^https?:/.test(url)) continue;
+    let domain = 'news.google.com';
+    try {
+      domain = new URL(source ? unescapeHtml(source[1]) : url).hostname.replace(/^www\./, '');
+    } catch (e) { /* keep the default */ }
+    results.push({
+      title: stripTags((title ? title[1] : url).replace(/<!\[CDATA\[|\]\]>/g, '')).slice(0, 140),
+      url,
+      domain,
+      snippet: desc ? stripTags(desc[1].replace(/<!\[CDATA\[|\]\]>/g, '')).slice(0, 220) : ''
+    });
+  }
   return results.length ? { results, engine: 'google-news' } : { error: 'gnews_empty' };
 }
 
@@ -800,6 +498,7 @@ async function handleScreen(request, url, env) {
 
   // engines in order: whichever answers first wins, and a dead one costs 6s at most
   let out = { error: 'no_engine' };
+  let answered = false;
   const tried = [];
   // an Arabic question goes to Arabic sources first, then the general engines
   const arabic = /[\u0600-\u06FF]/.test(query);
@@ -807,16 +506,41 @@ async function handleScreen(request, url, env) {
   const chain = arabic
     ? [wikipediaSearch, googleNewsRss, bingRss, jinaSearch, ddgHtml, geminiGrounded]
     : [bingRss, wikipediaSearch, jinaSearch, googleNewsRss, ddgHtml, geminiGrounded];
+  // An engine that returns rows has not answered: the rows have to be about the
+  // question or the next engine gets a turn. Nothing relevant is a result of its
+  // own, so the screen says so instead of announcing the nearest five articles.
   for (const engine of chain) {
+    let attempt;
     try {
-      out = await engine(query, env);
+      attempt = await engine(query, env);
     } catch (e) {
-      out = { error: 'threw:' + (e && e.message ? e.message.slice(0, 60) : 'unknown') };
+      attempt = { error: 'threw:' + (e && e.message ? e.message.slice(0, 60) : 'unknown') };
     }
-    tried.push((out.engine || '') + ':' + (out.error || 'ok'));
-    if (!out.error) break;
+    const kept = attempt && attempt.results ? filterResults(attempt.results, query) : [];
+    // An engine that came back with nothing is still an answer: it means the
+    // question has no results, not that the network is down.
+    if (attempt && (attempt.results || /_(empty|offtopic)$/.test(attempt.error || ''))) answered = true;
+    tried.push((attempt.engine || '') + ':' + (attempt.error || 'ok') + '/' + kept.length + 'kept');
+    if (kept.length) {
+      out = { engine: attempt.engine, results: kept };
+      break;
+    }
+    out = { error: attempt.error || 'no_relevant_result' };
   }
   if (out.error) {
+    if (answered) {
+      const empty = {
+        state: 'empty',
+        query,
+        engine: 'none',
+        results: [],
+        line: 'مفيش نتيجة واضحة عن ' + query + '. جرب صيغة تانية.',
+        tried,
+        fetchedAt: new Date().toISOString()
+      };
+      screenCache.set(query.toLowerCase(), { at: Date.now(), payload: empty });
+      return json({ ...empty, ms: Date.now() - t0 }, 200, env);
+    }
     return json({ state: 'error', query, engine: 'none', error: out.error, tried, results: [], ms: Date.now() - t0 }, 200, env);
   }
   const payload = {
@@ -885,40 +609,84 @@ async function handleActivity(request, url, env) {
 
 /* --------------------------------------------------------------------- task */
 
-// What each agent is working on right now. The 3D monitor reads this.
-const tasks = new Map();
+// What each character is working on right now, for the monitor in the scene.
+// Kept in the bridge store so a restart or a deploy does not blank the screen.
 
-function taskFor(agentId) {
-  return tasks.get(agentId) || { agentId, title: '', status: 'ready', detail: '', progress: 0, updatedAt: 0 };
+function taskView(agentId, job) {
+  if (!job) return { agentId, title: '', status: 'ready', detail: '', progress: 0, updatedAt: 0 };
+  return {
+    agentId,
+    title: job.title || '',
+    status: job.status || 'ready',
+    detail: job.detail || '',
+    progress: Number(job.progress) || 0,
+    updatedAt: job.updated_at || 0
+  };
 }
 
-async function handleTask(request, url, env) {
+async function handleTask(request, url, env, store) {
   if (request.method === 'GET') {
     const agentId = url.searchParams.get('agentId') || 'all';
     if (agentId === 'all') {
-      const all = {};
-      for (const [id, t] of tasks) all[id] = t;
-      return json({ tasks: all }, 200, env);
+      const jobs = await store.allJobs();
+      const tasks = {};
+      for (const job of jobs) tasks[job.character] = taskView(job.character, job);
+      return json({ tasks }, 200, env);
     }
-    return json({ task: taskFor(agentId) }, 200, env);
+    return json({ task: taskView(agentId, await store.getJob(agentId)) }, 200, env);
   }
   const body = await request.json();
   const agentId = String(body.agentId || '').slice(0, 64);
   if (!agentId) return json({ error: 'agentId_required' }, 400, env);
-  const prev = taskFor(agentId);
-  const task = {
-    agentId,
-    title: String(body.title ?? prev.title).slice(0, 120),
-    status: ['ready', 'working', 'done', 'blocked'].includes(body.status) ? body.status : prev.status,
-    detail: String(body.detail ?? prev.detail).slice(0, 240),
-    progress: Math.max(0, Math.min(100, Number(body.progress ?? prev.progress) || 0)),
-    updatedAt: Date.now()
-  };
-  tasks.set(agentId, task);
-  return json({ task }, 200, env);
+  const job = await store.setJob({
+    character: agentId,
+    sessionId: null,
+    title: body.title != null ? String(body.title).slice(0, 120) : null,
+    status: ['ready', 'working', 'done', 'blocked'].includes(body.status) ? body.status : null,
+    detail: body.detail != null ? String(body.detail).slice(0, 240) : null,
+    progress: body.progress != null ? Math.max(0, Math.min(100, Number(body.progress) || 0)) : null
+  });
+  return json({ task: taskView(agentId, job) }, 200, env);
 }
 
 /* -------------------------------------------------------------------- route */
+
+let storePromise = null;
+
+function storeFor(env) {
+  if (!storePromise) {
+    const store = env.BRIDGE_DB ? d1Store(env.BRIDGE_DB) : memoryStore();
+    storePromise = store.init().then(() => store);
+  }
+  return storePromise;
+}
+
+function healthBody(env, store) {
+  return {
+    ok: true,
+    uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+    store: store.kind,
+    audio: {
+      mode: env.AUDIO_MODE || 'instinct',
+      source: 'instinct',
+      voiceModel: 'gemini-3.8-flash-tts (Instinct tools speak)',
+      externalProviders: 0,
+      fallbacks: 0
+    },
+    bridge: {
+      tokenConfigured: !!env.BRIDGE_TOKEN,
+      routes: ['session', 'say', 'turn', 'inbox', 'reply', 'clips', 'clip', 'job', 'close']
+    },
+    chat: {
+      providers: [
+        ...openAiProviders(env).map((p) => p.id),
+        ...(env.GEMINI_API_KEY ? ['gemini:' + (env.CHAT_MODEL || TEXT_MODEL_DEFAULT)] : [])
+      ]
+    },
+    screenSearch: true,
+    activityFeed: true
+  };
+}
 
 export default {
   async fetch(request, env) {
@@ -926,56 +694,28 @@ export default {
     const url = new URL(request.url);
     const t0 = Date.now();
     try {
-      let out;
-      if (url.pathname === '/health') {
-        out = json({
-          ok: true,
-          uptimeSec: Math.round((Date.now() - startedAt) / 1000),
-          ttsProvider: (env.TTS_PROVIDER === 'gemini' || env.TTS_PROVIDER === 'azure') ? env.TTS_PROVIDER : 'groq',
-          ttsChain: [
-            ...(env.TTS_PROVIDER !== 'gemini' && env.TTS_PROVIDER !== 'azure' && env.GROQ_API_KEY ? ['groq'] : []),
-            ...(env.GEMINI_API_KEY ? ['gemini'] : []),
-            'free'
-          ],
-          tts: !!(env.GROQ_API_KEY || env.GEMINI_API_KEY),
-          ttsModel: env.TTS_PROVIDER === 'azure' ? 'azure-neural' : (env.GROQ_API_KEY ? (env.GROQ_TTS_MODEL || GROQ_TTS_MODEL) : (env.TTS_MODEL || TTS_MODEL_DEFAULT)),
-          groqTts: !!env.GROQ_API_KEY,
-          groqQuotaBlockedUntil: groqBlocked() ? new Date(groqQuota.until).toISOString() : null,
-          chatModel: env.CHAT_MODEL || TEXT_MODEL_DEFAULT,
-          chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY),
-          chatProviders: [
-            ...openAiProviders(env).map((p) => p.id),
-            ...(env.GEMINI_API_KEY ? ['gemini:' + (env.CHAT_MODEL || TEXT_MODEL_DEFAULT), 'gemini:gemini-3.8-flash'] : [])
-          ],
-          chatCooling: [...chatCooldown.entries()].filter(([, until]) => Date.now() < until).map(([id]) => id),
-          freeTtsFallback: true,
-          screenSearch: true,
-          activityFeed: true,
-          geminiQuotaBlockedUntil: quotaBlocked() ? new Date(quota.until).toISOString() : null,
-          geminiQuotaReason: quota.reason || null,
-          cacheEntries: ttsCache.size,
-          tasks: tasks.size
-        }, 200, env);
-      } else if (url.pathname === '/activity') {
-        out = await handleActivity(request, url, env);
-      } else if (url.pathname === '/screen') {
-        out = await handleScreen(request, url, env);
-      } else if (url.pathname === '/task') {
-        out = await handleTask(request, url, env);
-      } else if (request.method !== 'POST') {
-        out = json({ error: 'method_not_allowed' }, 405, env);
-      } else if (url.pathname === '/chat') {
-        out = json(await handleChat(await request.json(), env), 200, env);
-      } else if (url.pathname === '/tts') {
-        out = await handleTts(await request.json(), env);
-      } else if (url.pathname === '/stt') {
-        out = await handleStt(request, env);
-      } else {
-        out = json({ error: 'not_found' }, 404, env);
+      const store = await storeFor(env);
+
+      // Health stays open so a monitor can see the service is up. Everything
+      // that carries data, spends quota or moves audio sits behind the token.
+      if (url.pathname === '/health') return json(healthBody(env, store), 200, env);
+
+      const denied = requireAuth(request, env);
+      if (denied) return denied;
+
+      if (url.pathname === '/bridge' || url.pathname.startsWith('/bridge/')) {
+        return await handleBridge(request, url, env, store);
       }
-      return out;
+      if (url.pathname === '/activity') return await handleActivity(request, url, env);
+      if (url.pathname === '/screen') return await handleScreen(request, url, env);
+      if (url.pathname === '/task') return await handleTask(request, url, env, store);
+      if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, env);
+      if (url.pathname === '/chat') return json(await handleChat(await request.json(), env), 200, env);
+      if (url.pathname === '/tts') return await ttsShim(await request.json(), env, store);
+      if (url.pathname === '/stt') return await handleStt(request, env);
+      return json({ error: 'not_found' }, 404, env);
     } catch (e) {
-      return json({ error: 'server_error', message: String(e && e.message || e) }, 500, env);
+      return json({ error: 'server_error', message: String((e && e.message) || e) }, 500, env);
     } finally {
       const ms = Date.now() - t0;
       if (ms > 1500) console.log(`slow ${request.method} ${url.pathname} ${ms}ms`);
