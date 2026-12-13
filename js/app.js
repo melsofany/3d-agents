@@ -271,17 +271,17 @@ async function openAgent(id) {
  * The one failure the user can fix themselves: the link token is missing, so the
  * server refuses every message. Say it plainly, once, with what to do.
  */
-function showConnectBar() {
+function showConnectBar(text) {
   let bar = document.getElementById('connectBar');
   if (!bar) {
     bar = document.createElement('button');
     bar.id = 'connectBar';
     bar.className = 'connect-bar';
     bar.type = 'button';
-    bar.textContent = 'الخادم رفض الاتصال — افتح لينك الربط تاني';
     bar.addEventListener('click', () => { bar.hidden = true; });
     document.body.appendChild(bar);
   }
+  bar.textContent = text || 'الخادم رفض الرمز — افتح لينك الربط تاني';
   bar.hidden = false;
   clearTimeout(showConnectBar._t);
   showConnectBar._t = setTimeout(() => { bar.hidden = true; }, 12000);
@@ -759,8 +759,15 @@ async function send(text) {
       answer = await awaitReply(res.messageId);
       if (answer) store.addMessage(agentId, 'agent', answer);
     }
+    // Three different failures with three different fixes. Saying 'did not answer'
+    // for all of them is what wasted an evening.
     if (!answer && res.error === 'unauthorized') {
-      showConnectBar();
+      showConnectBar('الخادم رفض الرمز — افتح لينك الربط تاني');
+      setStatus('مش متصل', 'off');
+      return;
+    }
+    if (!answer && res.error === 'no-server') {
+      showConnectBar('مفيش عنوان خادم — اظبط عنوان الخادم من الإعدادات');
       setStatus('مش متصل', 'off');
       return;
     }

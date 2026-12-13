@@ -10,7 +10,8 @@ export const DEFAULT_API = 'https://agents-backend-pz1i.onrender.com';
 export function apiBase() {
   try {
     const raw = localStorage.getItem('layla.apiBase');
-    if (raw === '') return '';
+    // An empty saved value used to switch the app off for good: apiBase() returned
+    // '' and every request became 'no-server'. An empty field means "the default".
     return (raw || DEFAULT_API).replace(/\/+$/, '');
   } catch (e) {
     return DEFAULT_API;
