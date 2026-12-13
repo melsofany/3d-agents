@@ -33,6 +33,7 @@ const el = {
   bootText: $('#bootText'),
   statusDot: $('#statusDot'),
   statusText: $('#statusText'),
+  voicePill: $('#voicePill'),
   agentName: $('#agentName'),
   subtitle: $('#subtitle'),
   quick: $('#quick'),
@@ -288,52 +289,68 @@ function goHome() {
 
 /* -------------------------------------------------------------------- voice */
 
+/**
+ * The voice is made out of band and can take minutes, so speech never holds the
+ * screen: the text is already on it, and the audio plays when it arrives, in the
+ * order the lines were spoken. A small pill shows that it is being made.
+ */
+const speech = { queue: [], running: false, waiting: 0 };
+
+function voicePill(state) {
+  if (!el.voicePill) return;
+  if (!state) { el.voicePill.hidden = true; el.voicePill.classList.remove('ready'); return; }
+  el.voicePill.hidden = false;
+  el.voicePill.classList.toggle('ready', state === 'ready');
+}
+
+function queueSpeech(job) {
+  speech.queue.push(job);
+  if (!speech.running) runSpeechQueue();
+}
+
+async function runSpeechQueue() {
+  if (speech.running) return;
+  speech.running = true;
+  try {
+    while (speech.queue.length) {
+      const job = speech.queue.shift();
+      try { await job(); } catch (e) { /* a failed line must not stop the next */ }
+    }
+  } finally {
+    speech.running = false;
+    speech.waiting = 0;
+    voicePill(null);
+    setStatus('جاهزة');
+  }
+}
+
 async function speak(text) {
   if (!store.settings.voice || !text) return;
-  setStatus('بتتكلم', 'busy');
   const agent = store.getAgent(currentAgentId) || {};
   const voiceId = agent.serverVoice || '';
   const gender = agent.voiceGender || 'female';
-
-  // Speak sentence by sentence: the first line starts while the rest of the
-  // reply is still being synthesized, so the pause before speech is short.
-  const chunks = splitSpeech(text);
-  // The voice name and its instructions travel together: the name alone speaks
-  // fusha, and the instructions are what make it Egyptian.
   const style = agent.serverVoiceStyle || '';
-  // Synthesised one at a time: each request has its own timeout, and firing them
-  // together let the later ones time out while the first was still playing.
-  const ttsFor = (t) => ttsOnServer({ text: t, voice: voiceId, style, gender, characterId: agent.character || '' });
+  const characterId = agent.character || '';
+  const chunks = splitSpeech(text);
 
-  let spokeAny = false;
-  for (let i = 0; i < chunks.length; i++) {
-    const line = chunks[i];
-    // A line this agent has said before comes from the cache: no request, no wait.
-    let buf = await audioCache.get(agent.id, line);
-    if (!buf) {
-      const r = await ttsFor(line);
-      if (!r || !r.ok) continue;
-      buf = r.buffer;
-      audioCache.put(agent.id, line, buf).catch(() => {});
-    }
-    const ok = await withTimeout(player.playArrayBuffer(buf, {
-      onLevel: (l) => stage && stage.setLip(l),
-      onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
-    }), 45000);
-    if (ok) {
-      spokeAny = true;
-      // the words are on their way out: any "voice not ready" note is stale now
-      showSubtitle('', 0);
-    }
+  for (const line of chunks) {
+    queueSpeech(async () => {
+      let buf = await audioCache.get(agent.id, line);
+      if (!buf) {
+        voicePill('waiting');
+        // six minutes: Instinct can take that long to render a line
+        const r = await ttsOnServer({ text: line, voice: voiceId, style, gender, characterId, pendingMs: 360000 });
+        if (!r || !r.ok) return;                 // silent, no message to the user
+        buf = r.buffer;
+        audioCache.put(agent.id, line, buf).catch(() => {});
+      }
+      voicePill('ready');
+      await withTimeout(player.playArrayBuffer(buf, {
+        onLevel: (l) => stage && stage.setLip(l),
+        onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
+      }), 45000);
+    });
   }
-
-  // No device voice, ever. If Instinct has not rendered the line yet the words
-  // stay on the screen and the app says so, because another voice reading the
-  // character's words is a different person talking.
-  if (!spokeAny) {
-    showSubtitle('الصوت مش جاهز دلوقتي، الكلام مكتوب قدامك.', 4200);
-  }
-  setStatus('جاهزة');
 }
 
 /**

@@ -192,6 +192,34 @@ body { overflow: hidden; }
 .subtitle.show { opacity: 1; transform: translateY(0); }
 .subtitle:empty { display: none; }
 
+/* A small mark while the voice is being made: a ring while it waits, a speaker
+   once it plays. Never a failure message. */
+.voice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 8px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: rgba(10, 14, 23, .55);
+  border: 1px solid rgba(255, 255, 255, .08);
+  color: #cfe0ff;
+  align-self: flex-end;
+  margin-bottom: 6px;
+}
+.voice-pill[hidden] { display: none; }
+.voice-pill svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: none; }
+.voice-ring {
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(207, 224, 255, .28);
+  border-top-color: #cfe0ff;
+  animation: voice-spin .9s linear infinite;
+}
+.voice-pill.ready .voice-ring { display: none; }
+.voice-pill.ready svg { display: block; }
+@keyframes voice-spin { to { transform: rotate(360deg); } }
+
 /* ---------- quick chips ---------- */
 .quick {
   position: absolute;
