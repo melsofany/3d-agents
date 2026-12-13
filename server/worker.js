@@ -22,14 +22,43 @@
  * Secrets (env vars on Render):
  *   GEMINI_API_KEY      Google AI Studio key (TTS + chat)
  *   OPENHANDS_API_KEY   optional, chat via OpenHands
+ *   GROQ_API_KEY        Groq key (Orpheus Arabic TTS) — the workhorse voice
  *   AZURE_SPEECH_KEY / AZURE_SPEECH_REGION   optional, Azure neural TTS
- *   TTS_PROVIDER        gemini | azure   (default gemini)
+ *   TTS_PROVIDER        groq | gemini | azure  (default groq; the rest stay as fallbacks)
  *   ALLOWED_ORIGIN      e.g. https://melsofany.github.io
  */
 
 const TTS_MODEL_DEFAULT = 'gemini-3.8-flash-tts';
 const TEXT_MODEL_DEFAULT = 'gemini-3.1-flash-lite';
 const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
+
+// Groq / Canopy Labs Orpheus Arabic: Gulf accent, generous free tier, ~1.2s for a
+// short reply. Six voices, so each agent keeps a stable voice of its own.
+const GROQ_TTS_URL = 'https://api.groq.com/openai/v1/audio/speech';
+const GROQ_TTS_MODEL = 'canopylabs/orpheus-arabic-saudi';
+const GROQ_VOICES = {
+  female: ['aisha', 'noura', 'lulwa'],
+  male: ['abdullah', 'fahad', 'sultan']
+};
+const groqQuota = { until: 0, reason: null };
+
+function groqBlocked() {
+  return Date.now() < groqQuota.until;
+}
+
+function blockGroq(ms, reason) {
+  groqQuota.until = Date.now() + Math.max(15000, Math.min(ms, 6 * 3600 * 1000));
+  groqQuota.reason = reason;
+}
+
+/** Same agent voice id always maps to the same Groq voice, inside its gender list. */
+function groqVoice(voice, gender) {
+  const list = GROQ_VOICES[gender] || GROQ_VOICES.female;
+  const id = String(voice || '');
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 100003;
+  return list[h % list.length];
+}
 
 // Native Egyptian Arabic voices from the Gemini extended voice library.
 const EGYPTIAN_VOICES = {
@@ -354,6 +383,27 @@ async function geminiTts(text, voice, style, env) {
   return { bytes: pcmToWav(bytes, 24000), type: 'audio/wav' };
 }
 
+/** Groq Orpheus Arabic TTS. Returns {bytes,type} or {error,status}. */
+async function groqTts(text, voice, gender, env) {
+  const res = await fetch(GROQ_TTS_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: env.GROQ_TTS_MODEL || GROQ_TTS_MODEL,
+      input: text,
+      voice: groqVoice(voice, gender),
+      response_format: 'wav'
+    })
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    return { error: 'groq_tts_' + res.status, status: res.status, detail: detail.slice(0, 300), retryMs: parseRetry(detail) };
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!bytes.length) return { error: 'groq_tts_empty', status: 502 };
+  return { bytes, type: isWav(bytes) ? 'audio/wav' : 'audio/mpeg' };
+}
+
 async function azureTts(text, gender, env) {
   const voice = AZURE_VOICES[gender] || AZURE_VOICES.female;
   const ssml = `<speak version='1.0' xml:lang='ar-EG'><voice xml:lang='ar-EG' name='${voice}'>`
@@ -443,14 +493,26 @@ async function handleTts(body, env) {
 
   const errors = [];
 
-  // 1) Azure, when the owner configured it.
+  // 1) Groq Orpheus Arabic carries the voice: real neural Arabic, free tier that
+  //    does not run out after ten replies the way the Gemini free tier does.
+  if (env.TTS_PROVIDER !== 'gemini' && env.TTS_PROVIDER !== 'azure' && env.GROQ_API_KEY && !groqBlocked()) {
+    const r = await groqTts(text, voice, gender, env);
+    if (r.bytes) {
+      cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'groq' });
+      return audioResponse(r.bytes, r.type, 'groq', false, env);
+    }
+    errors.push(r.error);
+    if (r.status === 429) blockGroq(r.retryMs || 60000, r.error);
+  }
+
+  // 2) Azure, when the owner configured it.
   if (env.TTS_PROVIDER === 'azure' && env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION) {
     const r = await azureTts(text, gender, env);
     if (r.bytes) { cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'azure' }); return audioResponse(r.bytes, r.type, 'azure', false, env); }
     errors.push(r.error);
   }
 
-  // 2) Gemini, the quality tier, while the free quota lasts.
+  // 3) Gemini, the Egyptian-accent tier, while its free quota lasts.
   if (env.GEMINI_API_KEY && !quotaBlocked()) {
     const r = await geminiTts(text, voice, style, env);
     if (r.bytes) {
@@ -461,7 +523,7 @@ async function handleTts(body, env) {
     if (r.status === 429 || r.status === 503) blockQuota(r.retryMs || 60000, r.error);
   }
 
-  // 3) Free fallback so the agent always has a server voice.
+  // 4) Free fallback so the agent always has a server voice.
   const r = await translateTts(text);
   if (r.bytes) {
     cacheSet(key, { bytes: r.bytes, type: r.type, provider: 'free' });
@@ -552,11 +614,16 @@ export default {
         out = json({
           ok: true,
           uptimeSec: Math.round((Date.now() - startedAt) / 1000),
-          ttsProvider: env.TTS_PROVIDER === 'azure' ? 'azure' : 'gemini',
-          tts: env.TTS_PROVIDER === 'azure'
-            ? !!(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)
-            : !!env.GEMINI_API_KEY,
-          ttsModel: env.TTS_MODEL || TTS_MODEL_DEFAULT,
+          ttsProvider: (env.TTS_PROVIDER === 'gemini' || env.TTS_PROVIDER === 'azure') ? env.TTS_PROVIDER : 'groq',
+          ttsChain: [
+            ...(env.TTS_PROVIDER !== 'gemini' && env.TTS_PROVIDER !== 'azure' && env.GROQ_API_KEY ? ['groq'] : []),
+            ...(env.GEMINI_API_KEY ? ['gemini'] : []),
+            'free'
+          ],
+          tts: !!(env.GROQ_API_KEY || env.GEMINI_API_KEY),
+          ttsModel: env.TTS_PROVIDER === 'azure' ? 'azure-neural' : (env.GROQ_API_KEY ? (env.GROQ_TTS_MODEL || GROQ_TTS_MODEL) : (env.TTS_MODEL || TTS_MODEL_DEFAULT)),
+          groqTts: !!env.GROQ_API_KEY,
+          groqQuotaBlockedUntil: groqBlocked() ? new Date(groqQuota.until).toISOString() : null,
           chatModel: env.CHAT_MODEL || TEXT_MODEL_DEFAULT,
           chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY),
           chatProviders: [
