@@ -107,6 +107,9 @@ export class AvatarStage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
+    // soft shadows from the key light: the figure now casts a real shadow on the floor and walls
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.05, 30);
@@ -120,7 +123,21 @@ export class AvatarStage {
 
     const key = new THREE.DirectionalLight(0xfff1e0, 2.1);
     key.position.set(1.4, 3.1, 2.6);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -1.2;
+    key.shadow.camera.right = 1.2;
+    key.shadow.camera.top = 2.2;
+    key.shadow.camera.bottom = -0.2;
+    key.shadow.camera.near = 0.5;
+    key.shadow.camera.far = 10;
+    key.shadow.bias = -0.0008;
+    key.shadow.normalBias = 0.02;
+    key.shadow.radius = 4;
+    key.target.position.set(0, 0.9, 0);
+    this.scene.add(key.target);
     this.scene.add(key);
+    this.keyLight = key;
 
     // no separate fill light: the hemisphere + environment already lift the shadow side,
     // and one fewer directional light is a cheaper fragment shader on every phone
@@ -392,10 +409,16 @@ export class AvatarStage {
     this.avatar.traverse((o) => {
       if (o.isMesh || o.isSkinnedMesh) {
         o.frustumCulled = false;
-        o.castShadow = false;
         if (o.material) {
           o.material.envMapIntensity = 0.55;
           if (o.material.map) o.material.map.anisotropy = 4;
+          // skin is not a glossy plastic: keep a soft sheen, avoid hot specular spots
+          if (/skin|body|head|face|arm|leg|hand|foot/i.test(o.material.name || '') && o.material.roughness !== undefined) {
+            o.material.roughness = Math.max(o.material.roughness, 0.5);
+            o.material.envMapIntensity = 0.45;
+          }
+          o.castShadow = true;
+          o.receiveShadow = true;
         }
         if (o.morphTargetDictionary) {
           for (const [name, index] of Object.entries(o.morphTargetDictionary)) {
@@ -415,6 +438,7 @@ export class AvatarStage {
     }
 
     this.scene.add(this.avatar);
+    this.scene.traverse((o) => { if (o.isMesh && !o.userData.isShadowDisc && o.material && !o.material.transparent) o.receiveShadow = true; });
 
     // settle the idle pose first so the feet, not the bind pose, sit on the floor
     if (this.clips && this.clips[this.baseName]) {
