@@ -7,7 +7,7 @@
   "main": "node-server.js",
   "scripts": {
     "start": "node node-server.js",
-    "test": "node --test test/relevance.test.mjs test/bridge.test.mjs test/chat.test.mjs"
+    "test": "node --test test/relevance.test.mjs test/bridge.test.mjs test/chat.test.mjs test/memory.test.mjs"
   },
   "engines": {
     "node": ">=18"

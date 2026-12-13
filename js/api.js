@@ -69,7 +69,10 @@ async function post(path, body, timeoutMs = 25000) {
       body: JSON.stringify(body),
       signal: controller.signal
     });
-    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      return { ok: false, error: (data && data.error) || `http-${res.status}`, status: res.status, data };
+    }
     return { ok: true, data: await res.json() };
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'timeout' : 'network' };
@@ -80,15 +83,60 @@ async function post(path, body, timeoutMs = 25000) {
 
 export async function chatOnServer(payload) {
   const r = await post('/chat', payload, 30000);
-  if (!r.ok || !r.data || !r.data.text) return { ok: false, error: r.error || 'empty' };
-  return { ok: true, text: r.data.text, engine: r.data.engine };
+  if (r.ok && r.data && r.data.text) return { ok: true, text: r.data.text, engine: r.data.engine };
+  // The character has the message and has not answered yet. That is a wait, not
+  // a failure, and it is never a reason to answer in someone else's words.
+  if (r.status === 504 && r.data && r.data.error === 'awaiting_instinct') {
+    return { ok: false, pending: true, messageId: r.data.messageId, character: r.data.character };
+  }
+  return { ok: false, error: r.error || 'empty', status: r.status };
+}
+
+/** The answer to a message that was still being written when the request ended. */
+export async function chatReply(messageId) {
+  const base = apiBase();
+  if (!base || !messageId) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/chat/reply?messageId=' + encodeURIComponent(messageId), {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return {
+      ok: true,
+      state: data.state || 'pending',
+      text: data.text || '',
+      character: data.character || '',
+      clipId: data.clipId || null
+    };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
+/** Is this character on duty right now? */
+export async function bridgeStatus(character) {
+  const base = apiBase();
+  if (!base || !character) return { ok: false, error: 'no-character' };
+  try {
+    const res = await fetch(base + '/bridge/status?character=' + encodeURIComponent(character), {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (!res.ok) return { ok: false, error: `http-${res.status}` };
+    const data = await res.json();
+    return { ok: true, live: !!data.live, expiresAt: data.expiresAt || null, pending: Number(data.pending) || 0 };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
 }
 
 // Server audio, cached per device: the same line never crosses the network twice.
 const audioCache = new Map();
 
-export async function ttsOnServer({ text, voice, style, gender, timeoutMs = 20000 }) {
-  const key = `${voice || ''}|${gender || ''}|${style || ''}|${text}`;
+export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000 }) {
+  const key = `${characterId || ''}|${voice || ''}|${gender || ''}|${style || ''}|${text}`;
   const hit = audioCache.get(key);
   if (hit) return { ok: true, buffer: hit.buffer, url: hit.url, provider: 'cache', cached: true };
 
@@ -100,7 +148,7 @@ export async function ttsOnServer({ text, voice, style, gender, timeoutMs = 2000
     const res = await fetch(base + '/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ text, voice, style, gender }),
+      body: JSON.stringify({ text, voice, style, gender, characterId }),
       signal: controller.signal
     });
     if (!res.ok) return { ok: false, error: `http-${res.status}` };

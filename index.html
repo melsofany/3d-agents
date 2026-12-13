@@ -187,30 +187,14 @@
         </div>
 
         <div class="group">
-          <h3>صوت الوكيل</h3>
+          <h3>الصوت</h3>
+          <p class="hint">الصوت من Instinct ومربوط بالشخصية نفسها. مفيش صوت بديل على الجهاز، ولو الصوت مش جاهز الكلام بيظهر مكتوب.</p>
           <label class="row"><span>نوع الصوت</span>
             <select id="setVoiceGender">
               <option value="female">نسائي</option>
               <option value="male">رجالي</option>
             </select>
           </label>
-          <label class="row"><span>صوت الخادم</span>
-            <select id="setServerVoice">
-              <option value="Kore">Kore (نسائي)</option>
-              <option value="Leda">Leda (نسائي)</option>
-              <option value="Aoede">Aoede (نسائي)</option>
-              <option value="Zephyr">Zephyr (نسائي)</option>
-              <option value="Puck">Puck (رجالي)</option>
-              <option value="Charon">Charon (رجالي)</option>
-              <option value="Fenrir">Fenrir (رجالي)</option>
-              <option value="Orus">Orus (رجالي)</option>
-            </select>
-          </label>
-          <label class="row"><span>صوت الجهاز (احتياطي)</span>
-            <select id="setVoiceName"><option value="">تلقائي</option></select>
-          </label>
-          <label class="row"><span>النبرة</span><input id="setPitch" type="range" min="0.7" max="1.4" step="0.02"></label>
-          <p class="hint" id="voiceHint"></p>
         </div>
 
         <div class="group">
@@ -243,19 +227,20 @@
         <div class="group">
           <label class="row"><span>اسمك</span><input id="setUserName" type="text" maxlength="24" placeholder="أحمد"></label>
           <label class="row switch"><span>الصوت</span><input id="setVoice" type="checkbox"></label>
-          <label class="row"><span>سرعة الكلام</span><input id="setRate" type="range" min="0.7" max="1.3" step="0.05"></label>
         </div>
 
         <div class="group">
-          <h3>الخادم</h3>
-          <p class="hint">عنوان السيرفر بس — من غير أي مفاتيح. لو فاضي أو وقع، التطبيق بيرجع للردود المحلية وصوت الجهاز.</p>
+          <h3>الاتصال</h3>
+          <p class="hint">عنوان السيرفر والرمز اللي بيفتحه. مفيش رد بديل: لو السيرفر مش متوصل، الشخصية بتقول إنها مش متصلة بدل ما ترد بكلام جاهز.</p>
           <label class="row"><span>عنوان الخادم</span><input id="setApiBase" type="url" placeholder="https://…workers.dev" autocomplete="off"></label>
           <p class="hint" id="serverState">مش متوصل</p>
+          <label class="row"><span>رمز الاتصال</span><input id="setBridgeToken" type="password" placeholder="الرمز اللي جالك من Instinct" autocomplete="off"></label>
+          <p class="hint" id="tokenState">رمز واحد بيفتح الاتصال. بيتحفظ على جهازك بس، ومش مكتوب في الكود.</p>
         </div>
 
         <div class="group">
           <h3>عن التطبيق</h3>
-          <p class="hint">نسخة أولى. الشخصيات ثلاثية الأبعاد من Microsoft Rocketbox بترخيص MIT. الصوت بيستخدم Web Speech API بتاع المتصفح.</p>
+          <p class="hint">نسخة أولى. الشخصيات ثلاثية الأبعاد من Microsoft Rocketbox بترخيص MIT. الكلام من عقل Instinct، والصوت من أداة الصوت بتاعته.</p>
         </div>
       </div>
     </div>

@@ -1,11 +1,16 @@
 # Wiring the app to the bridge
 
-Prepared, not applied. `js/app.js`, `js/chat.js`, `js/voice.js` and `js/memory.js`
-stay untouched until the visual pass is done and Ahmed's go-ahead lands.
+Applied on `instinct-integration`, not merged and not deployed. The roster is
+two characters (نور on the female face, سراج on the male one) until the other
+models exist; أمين and the rest are a data edit away.
 
 The shape of the change: the app stops asking a provider for an answer, and
 starts asking a character. Everything that made the app feel alive stays; what
 goes away is every path where something other than the character answers.
+
+Verified before this was written: 29 tests (`npm test`), the home screen and
+the settings sheet rendered in a real Chrome, and
+`grep -rn speechSynthesis js/ index.html` comes back empty.
 
 ## Order
 
@@ -18,19 +23,16 @@ goes away is every path where something other than the character answers.
 
 ## js/memory.js
 
-- `seedAgents()` becomes three characters, each with a `character` slug the
-  bridge knows:
+- `seedAgents()` is two characters, each with the `character` slug the bridge
+  routes by:
   | avatar | name | character | role |
   |---|---|---|---|
   | `layla` (female) | نور | `nour` | سكرتيرة |
   | `karim` (male) | سراج | `siraj` | توريد وتسعير |
-  | `hala` | أمين | `amin` | محاسب |
-- **Open question:** `hala` is a female model and أمين is a male character. The
-  three bundled avatars are two female and one male, so the third slot is either
-  a male character on a female body, or كريم's model used twice. Until the three
-  new models arrive the honest options are (a) two characters now (نور, سراج)
-  and the third when its model lands, or (b) three slots with a duplicated male
-  model. Nothing else is accurate.
+- Why not three: the bundled faces are two female and one male, and every
+  character except نور is male. A third slot would put أمين the accountant on
+  either a woman's body or a duplicate of سراج's. He waits for his model; adding
+  him later is one entry in `seedAgents()` plus a GLB.
 - `migrateRoster()`: a device still holding `a-layla/a-karim/a-hala` with empty
   facts and empty history is renamed in place to the new three. A device with
   real memory keeps its agents and gets a `character` slug from a small map, so
@@ -108,6 +110,18 @@ goes away is every path where something other than the character answers.
 4. Rollback: the frontend rolls back with a revert of its merge commit; the
    backend with `CHAT_MODE=gemini` alone. `AUDIO_MODE=disabled` is not a
    rollback, it is a mute.
+
+## What shipped, against the plan
+
+| Planned | Done |
+|---|---|
+| roster of characters with bridge slugs | yes, two |
+| outbox in the same batch | yes, `Store.outbox/queueOutbox/dropOutbox`, capped at 20 per character |
+| pending replies | yes, `awaitReply()` polls `/chat/reply` 20 times at 1.2s |
+| no device voice | yes, `speak()` fallback deleted, `voice.js` is input-only |
+| on-duty status | yes, `refreshStatus()` on the same 6s timer as the monitor |
+| token field | yes, `#setBridgeToken`, stored on the device only |
+| `setServerVoice` / `setVoiceName` / `setPitch` / `setRate` rows | removed, with their listeners |
 
 ## Check before it counts as done
 

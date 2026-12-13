@@ -2,11 +2,12 @@
 
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
-import { ChatEngine } from './chat.js';
+import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
-import { apiBase, setApiBase, ttsOnServer, health, getTask, getActivity, searchWeb, warmUp } from './api.js';
+import { apiBase, setApiBase, setBridgeToken, bridgeToken, ttsOnServer, health, getTask, getActivity,
+  searchWeb, warmUp, chatReply, bridgeStatus } from './api.js';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -237,6 +238,7 @@ async function openAgent(id) {
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
     setStatus('جاهزة');
     startTaskPolling();
+    flushOutbox();
     startLiveShot();
     pollForLiveShot();
     stage.setExpression('soft');
@@ -254,7 +256,7 @@ async function openAgent(id) {
 
 function goHome() {
   stopTaskPolling();
-  voice.cancel();
+  player.stop();
   voice.stopListening();
   el.mic.classList.remove('listening');
   if (stage) stage.setVisible(false);
@@ -276,7 +278,7 @@ async function speak(text) {
   // Speak sentence by sentence: the first line starts while the rest of the
   // reply is still being synthesized, so the pause before speech is short.
   const chunks = splitSpeech(text);
-  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, gender }));
+  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, gender, characterId: agent.character || '' }));
 
   let spokeAny = false;
   for (let i = 0; i < chunks.length; i++) {
@@ -289,16 +291,11 @@ async function speak(text) {
     if (ok) spokeAny = true;
   }
 
-  // The server voice failed: fall back to the device so the agent never goes silent.
+  // No device voice, ever. If Instinct has not rendered the line yet the words
+  // stay on the screen and the app says so, because another voice reading the
+  // character's words is a different person talking.
   if (!spokeAny) {
-    await withTimeout(voice.speak(text, {
-      lang: store.settings.lang,
-      rate: store.settings.rate,
-      pitch: agent.pitch || 1.04,
-      gender: agent.voiceGender || 'female',
-      voiceName: agent.voiceName || '',
-      onLevel: (l) => stage && stage.setLip(l)
-    }), 45000);
+    showSubtitle('الصوت مش جاهز دلوقتي، الكلام مكتوب قدامك.', 4200);
   }
   setStatus('جاهزة');
 }
@@ -375,9 +372,11 @@ function startTaskPolling() {
   stopTaskPolling();
   refreshTask();
   refreshActivity();
+  refreshStatus();
   taskTimer = setInterval(() => {
     refreshActivity();
     refreshTask();
+    refreshStatus();
   }, 6000);
 }
 
@@ -635,6 +634,8 @@ async function send(text) {
   const clean = String(text || '').trim();
   if (!clean || state.busy || !currentAgentId) return;
   state.busy = true;
+  const agentId = currentAgentId;
+  const clientId = newClientId();
   // if any single step hangs (a blocked audio play, a dead network), the app must
   // still come back to life instead of ignoring every later message
   const watchdog = setTimeout(() => {
@@ -673,11 +674,28 @@ async function send(text) {
       setStatus('جاهزة');
       return;
     }
-    const res = await chat.reply(clean);
-    showSubtitle(res.text, Math.max(4200, Math.min(11000, res.text.length * 90)));
-    addToLog('agent', res.text, res.link ? 'OpenHands' : undefined);
-    if (res.expression && stage) stage.setExpression(res.expression);
-    await speak(res.text);
+    // The message is kept until an answer arrives, so a dropped connection costs
+    // a retry and not the message. The id travels with it, so a retry is the same
+    // question and never a second one.
+    store.queueOutbox({ agentId, text: clean, clientId });
+
+    const res = await chat.reply(clean, { clientId });
+    let answer = res.text;
+    if (res.pending) {
+      answer = await awaitReply(res.messageId);
+      if (answer) store.addMessage(agentId, 'agent', answer);
+    }
+    if (!answer) {
+      showSubtitle('مش ردّت دلوقتي. الرسالة محفوظة وهجرب تاني.', 6000);
+      setStatus('مش ردّت', 'off');
+      return;
+    }
+    store.dropOutbox(clientId);
+    showSubtitle(answer, Math.max(4200, Math.min(11000, answer.length * 90)));
+    addToLog('agent', answer, res.link ? 'OpenHands' : undefined);
+    const expression = res.expression || expressionFor(answer);
+    if (expression && stage) stage.setExpression(expression);
+    await speak(answer);
     refreshTask();
     setTimeout(() => stage && stage.setExpression('neutral'), 2200);
   } catch (e) {
@@ -688,6 +706,64 @@ async function send(text) {
     state.busy = false;
     setStatus('جاهزة');
   }
+}
+
+/**
+ * Wait for an answer that was still being written when the request ended.
+ * Returns the text, or '' when the character really did not answer.
+ */
+async function awaitReply(messageId, { intervalMs = 1200, tries = 20 } = {}) {
+  if (!messageId) return '';
+  for (let i = 0; i < tries; i++) {
+    await new Promise((r) => setTimeout(r, intervalMs));
+    const r = await chatReply(messageId);
+    if (r.ok && r.state === 'ready' && r.text) return r.text;
+    if (!r.ok && r.error === 'http-404') return '';
+  }
+  return '';
+}
+
+/** Send what was queued while the phone had no connection, one at a time. */
+async function flushOutbox() {
+  if (!currentAgentId || state.busy) return;
+  const queued = store.outbox(currentAgentId);
+  if (!queued.length) return;
+  const entry = queued[0];
+  state.busy = true;
+  setStatus('بيفكر', 'busy');
+  try {
+    const res = await chat.reply(entry.text, { clientId: entry.clientId, alreadyLogged: true });
+    let answer = res.text;
+    if (res.pending) {
+      answer = await awaitReply(res.messageId);
+      // chat.js only records the answer it received itself; a late one is ours.
+      if (answer) store.addMessage(currentAgentId, 'agent', answer);
+    }
+    if (!answer) return;
+    store.dropOutbox(entry.clientId);
+    showSubtitle(answer, Math.max(4200, Math.min(11000, answer.length * 90)));
+    addToLog('agent', answer);
+    await speak(answer);
+  } finally {
+    state.busy = false;
+    setStatus('جاهزة');
+  }
+}
+
+/** Is this character on duty, or is nobody behind the screen right now? */
+async function refreshStatus() {
+  const agent = store.getAgent(currentAgentId);
+  if (!agent || !agent.character || !stage) return;
+  const r = await bridgeStatus(agent.character);
+  if (!r.ok) return;
+  state.live = r.live;
+  if (state.busy) return;
+  if (!r.live) setStatus('مش متصلة', 'off');
+  else if (el.statusText.textContent === 'مش متصلة') setStatus('جاهزة');
+}
+
+function newClientId() {
+  return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
 }
 
 /* ---------------------------------------------------------------- composer */
@@ -716,7 +792,7 @@ function renderQuick() {
     b.type = 'button';
     b.textContent = q;
     b.addEventListener('click', () => {
-      voice.unlock();
+      player.unlock();
       if (q === 'افتكري إن…') {
         openComposer();
         el.input.value = 'افتكري إن ';
@@ -733,7 +809,7 @@ function wireStageInput() {
   const canvas = $('#stage');
   let downAt = 0;
   canvas.addEventListener('pointerdown', (e) => {
-    voice.unlock();
+    player.unlock();
     downAt = performance.now();
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -763,7 +839,7 @@ function wireStageInput() {
 
 function wireVoiceInput() {
   el.mic.addEventListener('click', () => {
-    voice.unlock();
+    player.unlock();
     if (voice.listening) {
       voice.stopListening();
       el.mic.classList.remove('listening');
@@ -808,7 +884,7 @@ function wireVoiceInput() {
     const on = !store.settings.voice;
     store.setSettings({ voice: on });
     el.mute.classList.toggle('off', !on);
-    if (!on) voice.cancel();
+    if (!on) player.stop();
   });
 
   el.kb.addEventListener('click', () => {
@@ -838,39 +914,14 @@ function syncAgentSettings() {
   $('#setRole').value = agent.role;
   $('#setTone').value = agent.tone;
   $('#setVoiceGender').value = agent.voiceGender || 'female';
-  $('#setServerVoice').value = agent.serverVoice || 'Kore';
   $('#setApiBase').value = apiBase();
-  $('#setPitch').value = String(agent.pitch || 1.04);
-  fillVoiceList(agent.voiceName || '');
+  $('#setBridgeToken').value = bridgeToken();
   renderFacts();
-}
-
-// List the voices this device actually has, so the picker never promises one
-// that iOS will not speak.
-function fillVoiceList(selected) {
-  const sel = $('#setVoiceName');
-  const arabic = voice.listVoices('ar');
-  const hint = $('#voiceHint');
-  sel.innerHTML = '<option value="">تلقائي</option>';
-  const list = arabic.length ? arabic : voice.voices;
-  for (const v of list) {
-    const o = document.createElement('option');
-    o.value = v.name;
-    o.textContent = `${v.name} — ${v.lang}`;
-    sel.appendChild(o);
-  }
-  sel.value = selected || '';
-  if (hint) {
-    hint.textContent = arabic.length
-      ? `الجهاز فيه ${arabic.length} صوت عربي: ${arabic.map(v => v.name).join('، ')}`
-      : 'الجهاز مش ظاهر فيه أي صوت عربي؛ هنستخدم أفضل صوت متاح بنبرة معدّلة.';
-  }
 }
 
 function syncGlobalSettings() {
   $('#setUserName').value = store.userName;
   $('#setVoice').checked = !!store.settings.voice;
-  $('#setRate').value = String(store.settings.rate);
 
 }
 
@@ -912,21 +963,22 @@ function wireSettings() {
     if (!apiBase()) { state.textContent = 'مش متوصل'; return; }
     state.textContent = 'بفحص…';
     const h = await health();
-    state.textContent = h.ok
-      ? `متوصل — شات: ${h.data.chat ? 'شغال' : 'مش متظبط'}، صوت: ${h.data.tts ? 'شغال' : 'مش متظبط'}`
-      : `مش راضي يوصل (${h.error})`;
+    const d = h.data || {};
+    const audio = d.audio && d.audio.mode === 'disabled' ? 'مقفول' : 'من Instinct';
+    const token = d.bridge && d.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${token}` : `مش راضي يوصل (${h.error})`;
   });
-  $('#setServerVoice').addEventListener('change', (e) => {
-    store.updateAgent(currentAgentId, { serverVoice: e.target.value });
+  $('#setBridgeToken').addEventListener('change', (e) => {
+    setBridgeToken(e.target.value.trim());
+    const hint = $('#tokenState');
+    if (hint) {
+      hint.textContent = bridgeToken()
+        ? 'الرمز محفوظ على الجهاز، وهو اللي بيفتح الاتصال بـInstinct.'
+        : 'مفيش رمز محفوظ. السيرفر مش بيرد على أي طلب من غير الرمز.';
+    }
   });
   $('#setVoiceGender').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { voiceGender: e.target.value });
-  });
-  $('#setVoiceName').addEventListener('change', (e) => {
-    store.updateAgent(currentAgentId, { voiceName: e.target.value });
-  });
-  $('#setPitch').addEventListener('change', (e) => {
-    store.updateAgent(currentAgentId, { pitch: parseFloat(e.target.value) || 1 });
   });
   $('#btnClearMemory').addEventListener('click', () => {
     store.clearAgentMemory(currentAgentId);
@@ -947,10 +999,7 @@ function wireSettings() {
   $('#setVoice').addEventListener('change', (e) => {
     store.setSettings({ voice: e.target.checked });
     el.mute.classList.toggle('off', !e.target.checked);
-    if (!e.target.checked) voice.cancel();
-  });
-  $('#setRate').addEventListener('change', (e) => {
-    store.setSettings({ rate: parseFloat(e.target.value) || 0.95 });
+    if (!e.target.checked) player.stop();
   });
 
 
@@ -1000,13 +1049,13 @@ function boot() {
   wireSettings();
   wireVoiceInput();
 
-  document.addEventListener('pointerdown', () => { voice.unlock(); player.unlock(); }, { once: true });
+  document.addEventListener('pointerdown', () => { player.unlock(); }, { once: true });
   warmUp();
   loadPhrases();
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      voice.cancel();
+      player.stop();
       voice.stopListening();
       el.mic.classList.remove('listening');
     }

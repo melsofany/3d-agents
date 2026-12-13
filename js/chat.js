@@ -66,34 +66,53 @@ export class ChatEngine {
 
   get agent() { return this.store.getAgent(this.agentId) || {}; }
 
-  async reply(rawText) {
+  /**
+   * One question, one answer, and only ever from the character.
+   *
+   * A character that has not answered yet comes back as `pending` with the
+   * message id; a character that cannot answer comes back with an error. The
+   * local rule engine is reachable only when no server is configured at all,
+   * because a canned line in the character's voice is not the character.
+   */
+  async reply(rawText, { clientId = '', alreadyLogged = false } = {}) {
     const text = String(rawText || '').trim();
     if (!text) return { text: '', expression: 'neutral' };
 
-    this.store.addMessage(this.agentId, 'user', text);
+    // A message flushed from the outbox was already logged when it was typed.
+    if (!alreadyLogged) this.store.addMessage(this.agentId, 'user', text);
 
-    let out = await this.#askServer(text);
-    if (!out) out = this.#local(text);
-
-    this.store.addMessage(this.agentId, 'agent', out.text);
-    return out;
+    const out = await this.#askServer(text, clientId);
+    if (out.pending) return out;
+    if (out.text) {
+      this.store.addMessage(this.agentId, 'agent', out.text);
+      return out;
+    }
+    if (out.error === 'no-server') {
+      const local = this.#local(text);
+      this.store.addMessage(this.agentId, 'agent', local.text);
+      return local;
+    }
+    return { text: '', expression: 'apologetic', error: out.error || 'no-answer' };
   }
 
-  async #askServer(text) {
+  async #askServer(text, clientId) {
     const agent = this.agent;
     const res = await chatOnServer({
       agentId: this.agentId,
+      character: agent.character || '',
+      characterLine: agent.characterLine || '',
       agentName: agent.name,
       role: agent.role,
       tone: agent.tone,
       gender: agent.gender || agent.voiceGender || 'female',
-      character: agent.character || '',
       userName: this.store.userName,
       facts: this.store.facts(this.agentId).slice(0, 20),
       history: this.store.history(this.agentId).slice(-8),
-      message: text
+      message: text,
+      clientId: clientId || ''
     });
-    if (!res.ok) return null;
+    if (res.pending) return { pending: true, messageId: res.messageId };
+    if (!res.ok) return { error: res.error || 'no-answer' };
     return { text: res.text, expression: res.expression || expressionFor(res.text), engine: res.engine };
   }
 
