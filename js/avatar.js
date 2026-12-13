@@ -240,16 +240,72 @@ export class AvatarStage {
 
   // A simple office so the agent stands somewhere real: floor, wall, window,
   // desk, chair, lamp and a plant. All built from primitives, no downloads.
+
+  // Procedural surface textures, drawn once on a canvas: wood planks, plaster and woven fabric.
+  // They give the room the fine variation real surfaces have, which flat colour never does.
+  #surfaceTexture(kind, w = 512, h = 512) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    let seed = kind.length * 9301 + 49297;
+    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    if (kind === 'wood') {
+      g.fillStyle = '#6b5240'; g.fillRect(0, 0, w, h);
+      const plank = h / 4;
+      for (let p = 0; p < 4; p++) {
+        const base = 92 + rnd() * 26;
+        g.fillStyle = `rgb(${base + 10},${base - 14},${base - 34})`;
+        g.fillRect(0, p * plank, w, plank);
+        for (let i = 0; i < 90; i++) {
+          const y = p * plank + rnd() * plank;
+          g.strokeStyle = `rgba(40,25,15,${0.05 + rnd() * 0.12})`;
+          g.lineWidth = 0.6 + rnd() * 1.6;
+          g.beginPath();
+          g.moveTo(0, y);
+          for (let x = 0; x <= w; x += 32) g.lineTo(x, y + Math.sin(x * 0.02 + i) * (1 + rnd() * 2.5));
+          g.stroke();
+        }
+        g.fillStyle = 'rgba(20,12,8,0.7)';
+        g.fillRect(0, p * plank, w, 2);
+      }
+    } else if (kind === 'plaster') {
+      g.fillStyle = '#8a8f9b'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9000; i++) {
+        const v = 110 + rnd() * 40;
+        g.fillStyle = `rgba(${v},${v},${v + 6},${0.12 + rnd() * 0.12})`;
+        g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+    } else { // fabric weave
+      g.fillStyle = '#4a5160'; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) {
+        const v = 30 + rnd() * 26;
+        g.fillStyle = `rgba(${v},${v + 4},${v + 12},0.5)`;
+        g.fillRect(x, y, 3, 1.4 + rnd());
+        g.fillStyle = `rgba(${v + 14},${v + 18},${v + 26},0.25)`;
+        g.fillRect(x, y + 1, 1.4 + rnd(), 3);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  }
+
   #buildOffice() {
     const room = new THREE.Group();
 
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x171b24, roughness: 0.82, metalness: 0.06 });
+    const floorTex = this.#surfaceTexture('wood', 1024, 1024);
+    floorTex.repeat.set(3, 3);
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, color: 0x6c5846, roughness: 0.6, metalness: 0 });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0;
     room.add(floor);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1c2331, roughness: 0.95, metalness: 0 });
+    const wallTex = this.#surfaceTexture('plaster', 512, 512);
+    wallTex.repeat.set(3, 2);
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0x4a5160, roughness: 0.95, metalness: 0 });
     const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.2), wallMat);
     back.position.set(0, 2.1, -2.1);
     room.add(back);
@@ -279,7 +335,8 @@ export class AvatarStage {
     room.add(frameTop, frameBottom, frameSideL, frameSideR, mullion);
 
     // desk
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x584538, roughness: 0.48, metalness: 0.04 });
+    const woodTex = this.#surfaceTexture('wood', 512, 512);
+    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.45, metalness: 0.02 });
     const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.66), woodMat);
     deskTop.position.set(-0.80, 0.74, -0.95);
     room.add(deskTop);
@@ -321,15 +378,31 @@ export class AvatarStage {
     this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
     this.#redrawWhenFontsReady();
 
-    // chair
-    const chairMat = new THREE.MeshStandardMaterial({ color: 0x242a35, roughness: 0.75, metalness: 0.15 });
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), chairMat);
-    seat.position.set(-1.7, 0.46, -0.85);
-    const backRest = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.06), chairMat);
-    backRest.position.set(-1.7, 0.75, -0.6);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 10), legMat);
-    post.position.set(-1.7, 0.24, -0.85);
-    room.add(seat, backRest, post);
+    // chair: a rounded upholstered seat and back on a five-star base, not stacked boxes
+    const chairMat = new THREE.MeshStandardMaterial({ map: this.#surfaceTexture('fabric', 256, 256), roughness: 0.88, metalness: 0.02 });
+    const chair = new THREE.Group();
+    chair.position.set(-1.7, 0, -0.85);
+    chair.rotation.y = 0.12;
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.23, 0.07, 28), chairMat);
+    seat.position.y = 0.47;
+    const chairBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.34, 6, 16), chairMat);
+    chairBack.scale.set(1, 1, 0.22);
+    chairBack.position.set(0, 0.84, -0.23);
+    chairBack.rotation.x = -0.12;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 12), legMat);
+    post.position.y = 0.26;
+    chair.add(seat, chairBack, post);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), legMat);
+      arm.rotation.z = Math.PI / 2;
+      arm.rotation.y = -a;
+      arm.position.set(Math.cos(a) * 0.13, 0.05, Math.sin(a) * 0.13);
+      const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.5 }));
+      wheel.position.set(Math.cos(a) * 0.26, 0.03, Math.sin(a) * 0.26);
+      chair.add(arm, wheel);
+    }
+    room.add(chair);
 
     // desk lamp with warm glow
     const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), legMat);
@@ -370,23 +443,14 @@ export class AvatarStage {
     plant.add(foliage);
 
     // rug to ground the composition
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40), new THREE.MeshStandardMaterial({ color: 0x1f2634, roughness: 0.95 }));
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshStandardMaterial({ map: this.#surfaceTexture('fabric', 512, 512), color: 0x6a4f48, roughness: 0.98 }));
     rug.rotation.x = -Math.PI / 2;
     rug.position.set(0, 0.002, -0.3);
     room.add(rug);
 
-    // Warm acoustic slats and floating shelves give the office a layered studio feel.
-    const slatMat = new THREE.MeshStandardMaterial({ color: 0x614a38, roughness: 0.72 });
-    const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 2.25, 0.055), slatMat, 17);
+    // a floating shelf with a few objects
     const decorPose = new THREE.Object3D();
-    for (let i = 0; i < 17; i++) {
-      decorPose.position.set(0.35 + i * 0.075, 1.95, -2.04);
-      decorPose.updateMatrix();
-      slats.setMatrixAt(i, decorPose.matrix);
-    }
-    slats.instanceMatrix.needsUpdate = true;
-    room.add(slats);
-    const shelfMat = new THREE.MeshStandardMaterial({ color: 0x49382d, roughness: 0.55, metalness: 0.05 });
+    const shelfMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.5, metalness: 0.02 });
     const shelves = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, 0.045, 0.24), shelfMat, 2);
     [1.16, 1.78].forEach((y, i) => {
       decorPose.position.set(2.05, y, -1.93);
@@ -439,35 +503,6 @@ export class AvatarStage {
     mugCoffee.rotation.x = -Math.PI / 2;
     mugCoffee.position.set(-0.38, 0.902, -0.60);
     room.add(keyboard, notebook, mug, mugCoffee);
-
-    // A framed abstract print adds a deliberate graphic accent to the back wall.
-    const artCanvas = document.createElement('canvas');
-    artCanvas.width = 256; artCanvas.height = 320;
-    const artCtx = artCanvas.getContext('2d');
-    const artGradient = artCtx.createLinearGradient(0, 0, 256, 320);
-    artGradient.addColorStop(0, '#28374a'); artGradient.addColorStop(1, '#6e5948');
-    artCtx.fillStyle = artGradient; artCtx.fillRect(0, 0, 256, 320);
-    artCtx.fillStyle = '#d8ae82'; artCtx.beginPath(); artCtx.arc(166, 105, 54, 0, Math.PI * 2); artCtx.fill();
-    artCtx.fillStyle = '#87a4a9';
-    artCtx.beginPath(); artCtx.moveTo(0, 250); artCtx.lineTo(90, 150); artCtx.lineTo(154, 234);
-    artCtx.lineTo(208, 176); artCtx.lineTo(256, 228); artCtx.lineTo(256, 320); artCtx.lineTo(0, 320); artCtx.fill();
-    const artTexture = new THREE.CanvasTexture(artCanvas);
-    artTexture.colorSpace = THREE.SRGBColorSpace;
-    const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.74, 0.045), new THREE.MeshStandardMaterial({ color: 0x5b4434, roughness: 0.5 }));
-    artFrame.position.set(2.05, 2.55, -2.04);
-    const art = new THREE.Mesh(new THREE.PlaneGeometry(0.49, 0.66), new THREE.MeshStandardMaterial({ map: artTexture, roughness: 0.88 }));
-    art.position.set(2.05, 2.55, -2.012);
-    room.add(artFrame, art);
-
-    const seamMat = new THREE.MeshBasicMaterial({ color: 0x242833, transparent: true, opacity: 0.38 });
-    const seams = new THREE.InstancedMesh(new THREE.BoxGeometry(8.7, 0.004, 0.012), seamMat, 7);
-    for (let i = -3; i <= 3; i++) {
-      decorPose.position.set(0, 0.006, i * 0.62 - 0.1);
-      decorPose.updateMatrix();
-      seams.setMatrixAt(i + 3, decorPose.matrix);
-    }
-    seams.instanceMatrix.needsUpdate = true;
-    room.add(seams);
 
     this.office = room;
     this.scene.add(room);
