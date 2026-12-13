@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v4';
+const VERSION = 'layla-v5';
 const SHELL = [
   './',
   'index.html',
@@ -46,29 +46,37 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Cache first for the shell and the big 3D assets, network fallback.
+// Code (html/js/css) is network first, so a deploy lands on the next open even
+// when GitHub Pages hands out a 10-minute cached copy. Heavy media (3D models,
+// audio, images) stays cache first: it never changes under the same name and it
+// is what makes the app feel instant and work offline.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  const isAsset = /\.(glb|png|webp|css|js|webmanifest|wav|mp3|json)$/.test(url.pathname) || url.pathname.endsWith('/');
+  const isCode = /\.(js|css|webmanifest)$/.test(url.pathname)
+    || url.pathname.endsWith('/')
+    || url.pathname.endsWith('.html');
+
+  const store = (res) => {
+    const copy = res.clone();
+    caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
+    return res;
+  };
+
+  if (isCode) {
+    event.respondWith(
+      fetch(req).then(store).catch(() => caches.match(req))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(req).then((cached) => {
-      if (cached) {
-        // refresh in the background for js/css
-        if (!isAsset) return cached;
-        return cached;
-      }
-      return fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => cached);
+      if (cached) return cached;
+      return fetch(req).then(store).catch(() => cached);
     })
   );
 });
