@@ -434,7 +434,7 @@ export class AvatarStage {
 
     // bones
     this.bones = {};
-    for (const key of ['Bip01_Head', 'Bip01_Neck', 'Bip01_Spine2', 'Bip01_Spine1']) {
+    for (const key of ['Bip01_Head', 'Bip01_Neck', 'Bip01_Spine2', 'Bip01_Spine1', 'Bip01_Spine', 'Bip01_Pelvis', 'Bip01_L_Clavicle', 'Bip01_R_Clavicle']) {
       this.bones[key] = this.avatar.getObjectByName(key) || null;
     }
     for (const b of Object.values(this.bones)) {
@@ -829,7 +829,9 @@ export class AvatarStage {
     const head = this.bones['Bip01_Head'];
     const neck = this.bones['Bip01_Neck'];
     const sway = Math.sin(now * 0.00035) * 0.022;
-    const breath = Math.sin(now * 0.0011) * 0.006;
+    // breathing that drifts instead of ticking like a metronome
+    this.breathT = (this.breathT || 0) + dt * (0.20 + 0.05 * Math.sin(now * 0.00007));
+    const breath = Math.sin(this.breathT * Math.PI * 2) * 0.0068;
     const yaw = this.pointer.x * 0.42 + g.yaw + sway;
     const pitch = -this.pointer.y * 0.22;
     const roll = g.tilt + this.gesture.shake * Math.sin(now * 0.03) * 0.08;
@@ -849,6 +851,26 @@ export class AvatarStage {
     if (chest) {
       _e.set(-breath * 0.5, sway * 0.3, 0, 'YXZ');
       chest.quaternion.multiply(_q3.setFromEuler(_e));
+    }
+
+    // weight shift: hips drift one way and the shoulders follow a beat later,
+    // which is what stops a standing idle from reading as a frozen pose
+    const pelvis = this.bones['Bip01_Pelvis'];
+    const weight = Math.sin(now * 0.00021);
+    if (pelvis) {
+      _e.set(0, weight * 0.016, -weight * 0.019, 'YXZ');
+      pelvis.quaternion.multiply(_q3.setFromEuler(_e));
+    }
+    const weightLag = Math.sin(now * 0.00021 - 0.9);
+    const clavL = this.bones['Bip01_L_Clavicle'];
+    const clavR = this.bones['Bip01_R_Clavicle'];
+    if (clavL) {
+      _e.set(0, 0, breath * 0.35 + weightLag * 0.014, 'YXZ');
+      clavL.quaternion.multiply(_q3.setFromEuler(_e));
+    }
+    if (clavR) {
+      _e.set(0, 0, -breath * 0.35 + weightLag * 0.014, 'YXZ');
+      clavR.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
     // blinking
@@ -892,23 +914,35 @@ export class AvatarStage {
     const b = this.blink;
     if (b.phase === 0) {
       b.t += dt;
-      if (b.t >= b.next) { b.phase = 1; b.t = 0; }
+      if (b.t >= b.next) {
+        b.phase = 1; b.t = 0;
+        // blinks vary: sometimes slow and heavy, sometimes quick
+        b.close = 0.055 + Math.random() * 0.05;
+        b.open = 0.07 + Math.random() * 0.06;
+      }
       this.morphTargets.set(BLINK_L, 0);
       this.morphTargets.set(BLINK_R, 0);
     } else if (b.phase === 1) {
       b.t += dt;
-      const k = Math.min(1, b.t / 0.075);
+      const k = Math.min(1, b.t / (b.close || 0.075));
       this.morphTargets.set(BLINK_L, k);
       this.morphTargets.set(BLINK_R, k);
       if (k >= 1) { b.phase = 2; b.t = 0; }
     } else {
       b.t += dt;
-      const k = Math.max(0, 1 - b.t / 0.09);
+      const k = Math.max(0, 1 - b.t / (b.open || 0.09));
       this.morphTargets.set(BLINK_L, k);
       this.morphTargets.set(BLINK_R, k);
       if (k <= 0) {
         b.phase = 0; b.t = 0;
-        b.next = 2.2 + Math.random() * 3.6;
+        // people double-blink fairly often; a single fixed rhythm reads as a robot
+        if (b.second) {
+          b.second = false;
+          b.next = 0.14 + Math.random() * 0.1;
+        } else {
+          b.next = 2.0 + Math.random() * 4.0;
+          b.second = Math.random() < 0.22;
+        }
       }
     }
   }
