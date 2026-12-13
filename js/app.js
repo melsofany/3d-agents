@@ -272,23 +272,23 @@ async function speak(text) {
   for (let i = 0; i < chunks.length; i++) {
     const r = await pending[i];
     if (!r.ok) continue;
-    const ok = await player.playArrayBuffer(r.buffer, {
+    const ok = await withTimeout(player.playArrayBuffer(r.buffer, {
       onLevel: (l) => stage && stage.setLip(l),
       onViseme: (b) => stage && stage.setViseme(b)
-    });
+    }), 45000);
     if (ok) spokeAny = true;
   }
 
   // The server voice failed: fall back to the device so the agent never goes silent.
   if (!spokeAny) {
-    await voice.speak(text, {
+    await withTimeout(voice.speak(text, {
       lang: store.settings.lang,
       rate: store.settings.rate,
       pitch: agent.pitch || 1.04,
       gender: agent.voiceGender || 'female',
       voiceName: agent.voiceName || '',
       onLevel: (l) => stage && stage.setLip(l)
-    });
+    }), 45000);
   }
   setStatus('جاهزة');
 }
@@ -482,6 +482,12 @@ async function send(text) {
   const clean = String(text || '').trim();
   if (!clean || state.busy || !currentAgentId) return;
   state.busy = true;
+  // if any single step hangs (a blocked audio play, a dead network), the app must
+  // still come back to life instead of ignoring every later message
+  const watchdog = setTimeout(() => {
+    state.busy = false;
+    setStatus('جاهزة');
+  }, 90000);
   closeComposer();
   addToLog('user', clean);
   showSubtitle('…', 60000);
@@ -507,6 +513,7 @@ async function send(text) {
     console.error(e);
     showSubtitle('حصلت مشكلة عندي. جرب تاني.', 4000);
   } finally {
+    clearTimeout(watchdog);
     state.busy = false;
     setStatus('جاهزة');
   }
