@@ -258,6 +258,7 @@ export class AvatarStage {
     room.add(monGroup);
     this.monitor = monGroup;
     this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
+    this.#redrawWhenFontsReady();
 
     // chair
     const chairMat = new THREE.MeshStandardMaterial({ color: 0x242a35, roughness: 0.75, metalness: 0.15 });
@@ -575,6 +576,7 @@ export class AvatarStage {
   setScreen(task) {
     if (!this.screenCtx) return;
     const t = task || {};
+    this.lastScreenTask = t;
     const sig = [t.status, t.title, t.detail, t.progress].join('|');
     if (sig === this.screenSig) return;
     this.screenSig = sig;
@@ -582,12 +584,25 @@ export class AvatarStage {
     if (this.screenTexture) this.screenTexture.needsUpdate = true;
   }
 
+  /**
+   * The first paint happens before any font is loaded, and Arabic text drawn
+   * with no glyphs leaves an empty screen. Redraw once the fonts are ready.
+   */
+  #redrawWhenFontsReady() {
+    if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
+    document.fonts.ready.then(() => {
+      if (!this.screenCtx) return;
+      this.#drawScreen(this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 });
+      if (this.screenTexture) this.screenTexture.needsUpdate = true;
+    }).catch(() => {});
+  }
+
   #drawScreen(task) {
     const c = this.screenCtx;
     if (!c) return;
     const W = this.screenCanvas.width, H = this.screenCanvas.height;
     const status = task.status || 'ready';
-    const FONT = '"SF Arabic", "Geeza Pro", "Noto Naskh Arabic", -apple-system, system-ui, sans-serif';
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Arial, system-ui, sans-serif';
 
     const bg = c.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, '#0a1322');
