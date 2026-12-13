@@ -58,6 +58,14 @@ export function authHeaders() {
   } catch (e) { /* ignore */ }
 })();
 
+// The app's avatars are named after their faces; the bridge knows the characters
+// by their own slugs. The visible name never changes: only what leaves the phone.
+const BRIDGE_SLUG = { layla: 'nour', karim: 'siraj', hala: 'hares' };
+export function bridgeSlug(id) {
+  const key = String(id || '').trim().toLowerCase();
+  return BRIDGE_SLUG[key] || id;
+}
+
 async function post(path, body, timeoutMs = 25000) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
@@ -83,7 +91,10 @@ async function post(path, body, timeoutMs = 25000) {
 }
 
 export async function chatOnServer(payload) {
-  const r = await post('/chat', payload, 30000);
+  const body = payload && payload.character
+    ? { ...payload, character: bridgeSlug(payload.character) }
+    : payload;
+  const r = await post('/chat', body, 30000);
   if (r.ok && r.data && r.data.text) return { ok: true, text: r.data.text, engine: r.data.engine };
   // The character has the message and has not answered yet. That is a wait, not
   // a failure, and it is never a reason to answer in someone else's words.
@@ -124,7 +135,7 @@ export async function bridgeStatus(character) {
   const base = apiBase();
   if (!base || !character) return { ok: false, error: 'no-character' };
   try {
-    const res = await fetch(base + '/bridge/status?character=' + encodeURIComponent(character), {
+    const res = await fetch(base + '/bridge/status?character=' + encodeURIComponent(bridgeSlug(character)), {
       cache: 'no-store',
       headers: authHeaders()
     });
@@ -161,7 +172,7 @@ export async function ttsOnServer({ text, voice, style, gender, characterId = ''
       const res = await fetch(base + '/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ text, voice, style, gender, characterId }),
+        body: JSON.stringify({ text, voice, style, gender, characterId: bridgeSlug(characterId) }),
         signal: controller.signal
       });
       if (res.ok) {

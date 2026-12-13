@@ -798,7 +798,7 @@ async function send(text) {
  * Wait for an answer that was still being written when the request ended.
  * Returns the text, or '' when the character really did not answer.
  */
-async function awaitReply(messageId, { intervalMs = 1200, tries = 20 } = {}) {
+async function awaitReply(messageId, { intervalMs = 2000, tries = 13 } = {}) {
   if (!messageId) return '';
   for (let i = 0; i < tries; i++) {
     await new Promise((r) => setTimeout(r, intervalMs));
