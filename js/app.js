@@ -415,6 +415,27 @@ async function reactTo(region) {
   setTimeout(() => stage && stage.setExpression('neutral'), 2600);
 }
 
+async function runSit(seated) {
+  if (!stage) return false;
+  const agent = store.getAgent(currentAgentId) || {};
+  const male = (agent.gender || agent.voiceGender) === 'male';
+  const done = seated ? stage.sitOnChair() : stage.standUp();
+  const line = done
+    ? (seated
+      ? (male ? 'ماشي، قاعد على الكرسي.' : 'ماشي، قاعدة على الكرسي.')
+      : (male ? 'أهو قومت. تحت أمرك.' : 'أهو قومت. تحت أمرك.'))
+    : (seated
+      ? (male ? 'مش قادر أقعد، مفيش حركة قعود متاحة عندي.' : 'مش قادرة أقعد، مفيش حركة قعود متاحة عندي.')
+      : (male ? 'مش قادر أقوم دلوقتي.' : 'مش قادرة أقوم دلوقتي.'));
+  if (stage.setExpression) stage.setExpression(done ? 'happy' : 'apologetic');
+  showSubtitle(line, 6000);
+  addToLog('agent', line);
+  store.addMessage(currentAgentId, 'agent', line);
+  await withTimeout(speak(line), 25000);
+  setTimeout(() => stage && stage.setExpression('neutral'), 2200);
+  return true;
+}
+
 /* ------------------------------------------------------------- live browser */
 
 // The monitor shows whatever the working agent last saw in a real browser. The
@@ -475,6 +496,12 @@ function pollForLiveShot() {
 
 // "خد لفه" is not a question: the figure has to actually walk the room.
 const WALK_RE = /(?:خد|خدي|خدوا|اعمل)\s*(?:لي)?\s*لف(?:ه|ة)|اتمش(?:ى|ي)|امش(?:ي|ى)|روح\s*(?:هناك|هنا)|روحي\s*(?:هناك|هنا)|لف(?:ي|ى)?\s*(?:في|حول)\s*المكتب|اتحرك(?:ي)?\s*(?:شوية|شويه)|تعالى\s*(?:هنا|جنبي)/;
+
+const SIT_RE = /(?:اقعد|اقعدي|اجلس|اجلسي|خد\s*مكانك|استريح|استريحي|قعادي)/;
+const STAND_RE = /(?:قوم|قومي|قف|قفي|اتحرك\s*من\s*مكانك|اقفلي|اقفي)/;
+
+function sitIntent(text) { return SIT_RE.test(String(text || '')); }
+function standIntent(text) { return STAND_RE.test(String(text || '')); }
 
 function walkIntent(text) {
   return WALK_RE.test(String(text || ''));
@@ -619,6 +646,18 @@ async function send(text) {
   if (stage) stage.setExpression('curious');
 
   try {
+    if (sitIntent(clean)) {
+      await runSit(true);
+      state.busy = false;
+      setStatus('جاهزة');
+      return;
+    }
+    if (standIntent(clean) && stage && stage.sitting) {
+      await runSit(false);
+      state.busy = false;
+      setStatus('جاهزة');
+      return;
+    }
     if (walkIntent(clean)) {
       await runWalk();
       state.busy = false;

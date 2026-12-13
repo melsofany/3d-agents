@@ -774,6 +774,39 @@ export class AvatarStage {
 
   get walking() { return !!this.walk; }
 
+  /**
+   * Sit on the office chair for real: move to it, play the sit clip, then hold the
+   * seated idle. Saying "I am sitting" is only allowed when this actually ran.
+   */
+  sitOnChair({ x = -0.78, z = -1.80, yaw = 0.16 } = {}) {
+    if (!this.ready || !this.clips) return false;
+    const down = this.clips.sit_down_chair ? 'sit_down_chair' : (this.clips.sit_down_table ? 'sit_down_table' : null);
+    const idle = this.clips.sit_chair_idle ? 'sit_chair_idle' : (this.clips.sit_table_idle ? 'sit_table_idle' : null);
+    if (!down || !idle) return false;
+    this.walk = null;
+    this.seated = { x, z, yaw, idle };
+    this.rootTarget.set(x, 0, z);
+    this.rootYawTarget = yaw;
+    this.rootUntil = performance.now() + 600000;   // keep the seat position
+    this.#setBase(idle);
+    this.playOnce(down, { fade: 0.25 });
+    return true;
+  }
+
+  standUp() {
+    if (!this.seated) return false;
+    const up = this.clips.stand_up_chair ? 'stand_up_chair' : (this.clips.stand_up_table ? 'stand_up_table' : null);
+    this.seated = null;
+    if (up) this.playOnce(up, { fade: 0.25 });
+    this.#setBase('idle_breathe');
+    this.rootUntil = performance.now() + 900;
+    this.rootTarget.set(0, 0, 0);
+    this.rootYawTarget = 0;
+    return true;
+  }
+
+  get sitting() { return !!this.seated; }
+
   stepTo({ x = 0, z = 0, yaw = 0, hold = 1400 } = {}) {
     this.rootTarget.set(x, 0, z);
     this.rootYawTarget = yaw;
@@ -1493,7 +1526,7 @@ export class AvatarStage {
         if (w.phase === 'out') { w.phase = 'pause'; w.t0 = now; this.#setBase('idle_breathe'); }
         else { this.#setBase('idle_breathe'); this.walk = null; }
       }
-    } else if (now > (this.rootUntil || 0)) {
+    } else if (!this.seated && now > (this.rootUntil || 0)) {
       this.rootTarget.set(0, 0, 0);
       this.rootYawTarget = 0;
     }
