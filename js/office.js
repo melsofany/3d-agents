@@ -44,7 +44,7 @@ const LAYOUT = {
   art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
   // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
   // clear of the screen and of her.
-  flag: { x: 0.02, z: -1.00, h: 0.23 },
+  flag: { x: -0.02, z: -0.95, h: 0.25 },
   clock: { x: -1.88, y: 1.72, r: 0.21 }
 };
 
@@ -414,7 +414,7 @@ function buildDeskFlag({ x = 0, z = 0, h = 0.23 } = {}) {
   finial.position.y = h - 0.008;
   g.add(finial);
 
-  const cw = 0.135, ch = 0.10;
+  const cw = 0.15, ch = 0.11;
   const geo = new THREE.PlaneGeometry(cw, ch, 24, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -433,7 +433,7 @@ function buildDeskFlag({ x = 0, z = 0, h = 0.23 } = {}) {
   g.add(cloth);
 
   g.position.set(x, 0, z);
-  g.rotation.y = 0.30;   // angled toward the camera, like a real desk flag
+  g.rotation.y = 0.62;   // turned toward the camera, so the cloth reads and the logo shows
   return g;
 }
 
