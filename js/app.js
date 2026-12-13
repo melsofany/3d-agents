@@ -6,6 +6,7 @@ import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
+import { AudioCache } from './audiocache.js';
 import { apiBase, setApiBase, setBridgeToken, bridgeToken, ttsOnServer, health, getTask, getActivity,
   searchWeb, warmUp, chatReply, bridgeStatus } from './api.js';
 import { Player } from './audio.js';
@@ -16,6 +17,9 @@ const $ = (sel) => document.querySelector(sel);
 const store = new Store();
 const voice = new Voice();
 const player = new Player();
+// A repeated line is free and instant the second time: the reply audio is kept
+// in a cache bucket keyed by voice and exact words.
+const audioCache = new AudioCache({ name: 'agent-speech-v2' });
 let stage = null;            // created on first agent open
 let chat = null;             // ChatEngine bound to the open agent
 let currentAgentId = null;
@@ -281,13 +285,22 @@ async function speak(text) {
   // The voice name and its instructions travel together: the name alone speaks
   // fusha, and the instructions are what make it Egyptian.
   const style = agent.serverVoiceStyle || '';
-  const pending = chunks.map((t) => ttsOnServer({ text: t, voice: voiceId, style, gender, characterId: agent.character || '' }));
+  // Synthesised one at a time: each request has its own timeout, and firing them
+  // together let the later ones time out while the first was still playing.
+  const ttsFor = (t) => ttsOnServer({ text: t, voice: voiceId, style, gender, characterId: agent.character || '' });
 
   let spokeAny = false;
   for (let i = 0; i < chunks.length; i++) {
-    const r = await pending[i];
-    if (!r.ok) continue;
-    const ok = await withTimeout(player.playArrayBuffer(r.buffer, {
+    const line = chunks[i];
+    // A line this agent has said before comes from the cache: no request, no wait.
+    let buf = await audioCache.get(agent.id, line);
+    if (!buf) {
+      const r = await ttsFor(line);
+      if (!r || !r.ok) continue;
+      buf = r.buffer;
+      audioCache.put(agent.id, line, buf).catch(() => {});
+    }
+    const ok = await withTimeout(player.playArrayBuffer(buf, {
       onLevel: (l) => stage && stage.setLip(l),
       onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
     }), 45000);
@@ -647,6 +660,7 @@ async function send(text) {
   }, 90000);
   closeComposer();
   addToLog('user', clean);
+  warmUp();
   showSubtitle('…', 60000);
   setStatus('بيفكر', 'busy');
   if (stage) stage.setExpression('curious');
@@ -1054,6 +1068,10 @@ function boot() {
 
   document.addEventListener('pointerdown', () => { player.unlock(); }, { once: true });
   warmUp();
+  // Render sleeps after 15 idle minutes, and the first message after a sleep
+  // used to come back 504 while the user read it as the agent being broken.
+  setInterval(warmUp, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) warmUp(); });
   loadPhrases();
 
   document.addEventListener('visibilitychange', () => {
