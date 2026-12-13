@@ -267,6 +267,26 @@ async function openAgent(id) {
  * Which greeting belongs to this hour: morning, afternoon, evening or night.
  * A local file per voice, so it plays before any request leaves the phone.
  */
+/**
+ * The one failure the user can fix themselves: the link token is missing, so the
+ * server refuses every message. Say it plainly, once, with what to do.
+ */
+function showConnectBar() {
+  let bar = document.getElementById('connectBar');
+  if (!bar) {
+    bar = document.createElement('button');
+    bar.id = 'connectBar';
+    bar.className = 'connect-bar';
+    bar.type = 'button';
+    bar.textContent = 'الخادم رفض الاتصال — افتح لينك الربط تاني';
+    bar.addEventListener('click', () => { bar.hidden = true; });
+    document.body.appendChild(bar);
+  }
+  bar.hidden = false;
+  clearTimeout(showConnectBar._t);
+  showConnectBar._t = setTimeout(() => { bar.hidden = true; }, 12000);
+}
+
 function timeGreetingId() {
   const h = new Date().getHours();
   if (h >= 5 && h < 12) return 'greet.morning';
@@ -739,8 +759,13 @@ async function send(text) {
       answer = await awaitReply(res.messageId);
       if (answer) store.addMessage(agentId, 'agent', answer);
     }
+    if (!answer && res.error === 'unauthorized') {
+      showConnectBar();
+      setStatus('مش متصل', 'off');
+      return;
+    }
     if (!answer) {
-      showSubtitle('مش ردّت دلوقتي. الرسالة محفوظة وهجرب تاني.', 6000);
+      showSubtitle('مش ردّت دلّوقتي. الرسالة محفوظة وهجرب تاني.', 6000);
       setStatus('مش ردّت', 'off');
       return;
     }

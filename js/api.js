@@ -89,6 +89,9 @@ export async function chatOnServer(payload) {
   if (r.status === 504 && r.data && r.data.error === 'awaiting_instinct') {
     return { ok: false, pending: true, messageId: r.data.messageId, character: r.data.character };
   }
+  // The server said no before it even read the message: the link token is missing
+  // or stale. That is a setup problem, and the screen has to say so plainly.
+  if (r.status === 401) return { ok: false, error: 'unauthorized', status: 401 };
   return { ok: false, error: r.error || 'empty', status: r.status };
 }
 

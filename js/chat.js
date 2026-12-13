@@ -92,7 +92,7 @@ export class ChatEngine {
       this.store.addMessage(this.agentId, 'agent', local.text);
       return local;
     }
-    return { text: '', expression: 'apologetic', error: out.error || 'no-answer' };
+    return { text: '', expression: 'apologetic', error: out.error || 'no-answer', status: out.status };
   }
 
   async #askServer(text, clientId) {

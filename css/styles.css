@@ -220,6 +220,26 @@ body { overflow: hidden; }
 .voice-pill.ready svg { display: block; }
 @keyframes voice-spin { to { transform: rotate(360deg); } }
 
+/* The link token is missing: a small red bar, not a chat message. */
+.connect-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--safe-b) + 232px);
+  z-index: 30;
+  max-width: min(92vw, 460px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 110, 110, .45);
+  background: rgba(64, 14, 18, .92);
+  color: #ffdede;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
+}
+.connect-bar[hidden] { display: none; }
+
 /* ---------- quick chips ---------- */
 .quick {
   position: absolute;
