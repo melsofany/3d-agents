@@ -406,6 +406,36 @@ async function reactTo(region) {
   setTimeout(() => stage && stage.setExpression('neutral'), 2600);
 }
 
+/* ------------------------------------------------------------- walking about */
+
+// "خد لفه" is not a question: the figure has to actually walk the room.
+const WALK_RE = /(?:خد|خدي|خدوا|اعمل)\s*(?:لي)?\s*لف(?:ه|ة)|اتمش(?:ى|ي)|امش(?:ي|ى)|روح\s*(?:هناك|هنا)|روحي\s*(?:هناك|هنا)|لف(?:ي|ى)?\s*(?:في|حول)\s*المكتب|اتحرك(?:ي)?\s*(?:شوية|شويه)|تعالى\s*(?:هنا|جنبي)/;
+
+function walkIntent(text) {
+  return WALK_RE.test(String(text || ''));
+}
+
+async function runWalk() {
+  if (!stage) return false;
+  const agent = store.getAgent(currentAgentId) || {};
+  const male = (agent.gender || agent.voiceGender) === 'male';
+  const line = male
+    ? 'ماشي، هاخد لفة في المكتب وأرجع.'
+    : 'ماشية، هاخد لفة في المكتب وأرجع.';
+  if (stage.setExpression) stage.setExpression('happy');
+  const started = stage.walkAround({ x: 0.62, z: 0.10, pauseMs: 1800 });
+  showSubtitle(line, 6000);
+  addToLog('agent', line);
+  store.addMessage(currentAgentId, 'agent', line);
+  await withTimeout(speak(line), 30000);
+  if (!started) {
+    const sorry = male ? 'مش قادر أتحرك دلوقتي.' : 'مش قادرة أتحرك دلوقتي.';
+    showSubtitle(sorry, 4000);
+  }
+  setTimeout(() => stage && stage.setExpression('neutral'), 2200);
+  return true;
+}
+
 /* ------------------------------------------------------------- web on screen */
 
 // Ahmed asks out loud: "افتحي جوجل", "دوري على كذا". That is a real search, so the
@@ -515,6 +545,12 @@ async function send(text) {
   if (stage) stage.setExpression('curious');
 
   try {
+    if (walkIntent(clean)) {
+      await runWalk();
+      state.busy = false;
+      setStatus('جاهزة');
+      return;
+    }
     const web = webIntent(clean);
     if (web) {
       await runWebTask(web.query);
