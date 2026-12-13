@@ -259,7 +259,7 @@ function buildRoom(stage, { models, tex }) {
   const chair = stand(models.chair, LAYOUT.chair);
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
-  stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: LAYOUT.chair.ry };
+  stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: Math.PI + 0.30 };
 
   const guestChair = stand(models.chair, LAYOUT.guestChair);
   dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
