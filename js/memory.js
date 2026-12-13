@@ -225,10 +225,32 @@ export class Store {
   constructor() {
     this.data = this.#load();
     if (!this.data.agents.length) this.data.agents = seedAgents();
+    this.#addNewRoster();
     if (!this.data.agents.find(a => a.id === this.data.activeId)) {
       this.data.activeId = this.data.agents[0].id;
     }
     this.save();
+  }
+
+  /**
+   * A new character has to reach a phone that already has the app, not only a
+   * fresh install. Anything seeded after this store was made is added once; a
+   * character the user deleted is remembered as gone and never comes back.
+   */
+  #addNewRoster() {
+    const seen = Array.isArray(this.data.seededIds) ? this.data.seededIds : null;
+    const present = new Set(this.data.agents.map((a) => a.id));
+    if (!seen) {
+      // first run on this build: everyone already there counts as seeded
+      this.data.seededIds = this.data.agents.map((a) => a.id);
+      return;
+    }
+    const known = new Set(seen);
+    for (const seed of seedAgents()) {
+      if (present.has(seed.id) || known.has(seed.id)) continue;
+      this.data.agents.push(seed);
+      this.data.seededIds.push(seed.id);
+    }
   }
 
   #load() {
@@ -304,6 +326,9 @@ export class Store {
 
   removeAgent(id) {
     this.data.agents = this.data.agents.filter(a => a.id !== id);
+    // deleted on purpose: do not re-seed it on the next open
+    if (!Array.isArray(this.data.seededIds)) this.data.seededIds = [];
+    if (!this.data.seededIds.includes(id)) this.data.seededIds.push(id);
     if (this.data.activeId === id) this.data.activeId = (this.data.agents[0] || {}).id || null;
     this.save();
   }
