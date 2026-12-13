@@ -207,6 +207,8 @@ async function openAgent(id) {
 
   if (!stage) {
     stage = new AvatarStage($('#stage'));
+    // debug hook for automated checks only: ?debug exposes the stage on window
+    if (location.search.includes('debug')) window.__stage = stage;
     wireStageInput();
   }
 

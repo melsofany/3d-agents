@@ -39,6 +39,9 @@ const BONE_REGIONS = [
   ['Bip01_L_Thigh', 'leg'], ['Bip01_R_Thigh', 'leg']
 ];
 
+// the sole sits a hair above the floor so it never clips into it
+const GROUND_Y = 0.005;
+
 const normBone = (name) => String(name || '').replace(/\s+/g, '_');
 
 const EXPRESSIONS = {
@@ -84,6 +87,7 @@ export class AvatarStage {
     this.rootYaw = 0;
     this.rootYawTarget = 0;
     this.regions = new Map();
+    this.feetBones = [];
     this.pickMeshes = [];
     this.#initRenderer();
   }
@@ -368,8 +372,7 @@ export class AvatarStage {
     this.morphTargets.clear();
     this.regions.clear();
     this.pickMeshes = [];
-    this.grounded = false;
-    this.groundFrames = 0;
+    this.feetBones = [];
     this.ready = false;
   }
 
@@ -418,11 +421,13 @@ export class AvatarStage {
       a.stop();
     }
 
-    // measure, put feet on the floor
+    // measure the figure for framing; the feet are planted every frame in #update
     const box = new THREE.Box3().setFromObject(this.avatar);
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
     this.avatar.position.y -= box.min.y;
+    this.feetBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
+      .map(n => this.regions.get(n)).filter(Boolean);
     this.shadowMesh.scale.setScalar(this.height * 0.5);
     this.shadowMesh.position.y = 0.016;
     this.#frame();
@@ -771,14 +776,13 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
-    // once the animation has posed the skeleton, plant the feet on the floor
-    if (!this.grounded && this.mixer) {
-      this.groundFrames = (this.groundFrames || 0) + 1;
-      if (this.groundFrames > 12) {
-        const b = new THREE.Box3().setFromObject(this.avatar);
-        this.avatar.position.y -= b.min.y;
-        this.grounded = true;
-      }
+    // keep the soles on the floor using the posed feet, every frame. The bind-pose box
+    // used before measured the mesh, not the animated feet, so the figure hovered ~17 cm up.
+    if (this.mixer && this.avatar && this.feetBones.length) {
+      this.avatar.updateMatrixWorld(true);
+      let lowest = Infinity;
+      for (const b of this.feetBones) lowest = Math.min(lowest, b.matrixWorld.elements[13]);
+      if (Number.isFinite(lowest)) this.avatar.position.y -= (lowest - GROUND_Y);
     }
 
     // speaking: loop the talk clip under the voice, with a short hold so the body
