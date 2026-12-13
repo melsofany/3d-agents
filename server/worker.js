@@ -28,7 +28,7 @@
  */
 
 const TTS_MODEL_DEFAULT = 'gemini-3.8-flash-tts';
-const TEXT_MODEL_DEFAULT = 'gemini-3.5-flash-lite';
+const TEXT_MODEL_DEFAULT = 'gemini-3.1-flash-lite';
 const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
 
 // Native Egyptian Arabic voices from the Gemini extended voice library.
@@ -130,13 +130,20 @@ function parseRetry(text) {
 
 function personaPrompt(body) {
   const facts = (body.facts || []).map((f) => '- ' + (f.text || f)).join('\n') || '- (nothing saved yet)';
-  const now = new Date().toISOString();
+  let stamp = new Date().toISOString();
+  try {
+    stamp = new Intl.DateTimeFormat('ar-EG', {
+      timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true
+    }).format(new Date());
+  } catch (e) { /* keep the ISO fallback */ }
   return [
     `أنت ${body.agentName || 'مساعد'}، ${body.role || 'مساعد شخصي'} على موبايل ${body.userName || 'المستخدم'}.`,
     `أسلوبك: ${body.tone || 'ودود'}، بالمصري، ردود قصيرة (سطرين لثلاثة) لأنها بتتقال بصوت.`,
-    `التاريخ والوقت دلوقتي: ${now}.`,
+    `التاريخ والوقت دلوقتي (توقيت القاهرة): ${stamp}.`,
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده ارفض بلطف وارجع للمفيد.',
     'لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع.',
+    'إنت مش متوصل بالتقويم ولا الإيميل ولا ملفات أحمد. ممنوع تقول إنك بصيت فيهم أو شوفتهم. لو محتاج معلومة، اسأله عنها.',
     'متحطش إيموجي ولا رموز، ولا تكتب حاجة زي (يضحك) لأن الكلام بيتحول لصوت.',
     '',
     'حاجات متخزنة عن المستخدم:',
@@ -146,15 +153,79 @@ function personaPrompt(body) {
 
 /* --------------------------------------------------------------------- chat */
 
+// A provider that just failed is skipped for a while, so one dead free tier
+// does not add a timeout to every single message.
+const chatCooldown = new Map();
+
+function cooling(id) {
+  const until = chatCooldown.get(id) || 0;
+  return Date.now() < until;
+}
+
+function coolDown(id, ms) {
+  chatCooldown.set(id, Date.now() + Math.max(30000, Math.min(ms || 60000, 30 * 60000)));
+}
+
+/** OpenAI-shaped free providers, highest free limits first, only if a key is set. */
+function openAiProviders(env) {
+  const list = [];
+  if (env.GROQ_API_KEY) list.push({ id: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: env.GROQ_API_KEY, model: env.GROQ_MODEL || 'llama-3.3-70b-versatile' });
+  if (env.CEREBRAS_API_KEY) list.push({ id: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: env.CEREBRAS_API_KEY, model: env.CEREBRAS_MODEL || 'llama-3.3-70b' });
+  if (env.OPENROUTER_API_KEY) list.push({ id: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: env.OPENROUTER_API_KEY, model: env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free' });
+  if (env.GITHUB_MODELS_TOKEN) list.push({ id: 'github-models', url: 'https://models.github.ai/inference/chat/completions', key: env.GITHUB_MODELS_TOKEN, model: env.GITHUB_MODELS_MODEL || 'gpt-4o-mini' });
+  return list;
+}
+
+async function chatOpenAi(p, system, history, message) {
+  const res = await fetch(p.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key}` },
+    body: JSON.stringify({
+      model: p.model,
+      temperature: 0.85,
+      max_tokens: 400,
+      messages: [{ role: 'system', content: system }, ...history.map((m) => ({ role: m.role, content: m.text })), { role: 'user', content: message }]
+    })
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    return { error: p.id + '_' + res.status, retryMs: parseRetry(detail), detail: detail.slice(0, 200) };
+  }
+  const data = await res.json();
+  const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!text) return { error: p.id + '_empty' };
+  return { text: String(text).trim(), engine: p.id + ':' + p.model };
+}
+
+async function chatGemini(model, system, history, message, env) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [...history.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] })), { role: 'user', parts: [{ text: message }] }],
+      generationConfig: { temperature: 0.85, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } }
+    })
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    return { error: 'gemini_' + res.status, retryMs: parseRetry(detail), detail: detail.slice(0, 200) };
+  }
+  const data = await res.json();
+  const text = (data.candidates && data.candidates[0] && data.candidates[0].content &&
+    data.candidates[0].content.parts || []).map((p) => p.text || '').join('').trim();
+  if (!text) return { error: 'gemini_empty' };
+  return { text, engine: 'gemini:' + model };
+}
+
 async function handleChat(body, env) {
   const system = personaPrompt(body);
-  const history = (body.history || []).slice(-10).map((m) => ({
-    role: m.role === 'user' ? 'user' : 'model',
-    parts: [{ text: m.text }]
-  }));
+  const history = (body.history || []).slice(-10).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
+  const errors = [];
 
   // 1) OpenHands, when configured.
-  if (env.OPENHANDS_API_KEY) {
+  if (env.OPENHANDS_API_KEY && !cooling('openhands')) {
     try {
       const res = await fetch('https://app.all-hands.dev/api/v1/app-conversations', {
         method: 'POST',
@@ -169,39 +240,46 @@ async function handleChat(body, env) {
         if (direct) return { text: direct, engine: 'openhands' };
         const id = data.app_conversation_id || data.id;
         if (id) return { text: null, engine: 'openhands', conversationId: id, link: `https://app.all-hands.dev/conversations/${id}` };
+      } else {
+        coolDown('openhands', 60000);
       }
-    } catch (e) { /* fall through to Gemini */ }
+    } catch (e) { coolDown('openhands', 60000); }
   }
 
-  // 2) Gemini text, same key as TTS.
-  if (env.GEMINI_API_KEY) {
-    const model = env.CHAT_MODEL || TEXT_MODEL_DEFAULT;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
+  // 2) Free OpenAI-compatible providers, in the order their free tier allows.
+  for (const p of openAiProviders(env)) {
+    if (cooling(p.id)) continue;
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [...history, { role: 'user', parts: [{ text: body.message }] }],
-          generationConfig: { temperature: 0.85, maxOutputTokens: 400 }
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const text = (data.candidates && data.candidates[0] && data.candidates[0].content &&
-          data.candidates[0].content.parts || []).map((p) => p.text || '').join('').trim();
-        if (text) return { text, engine: 'gemini:' + model };
-      } else {
-        const detail = await res.text();
-        return { text: null, engine: 'none', error: 'chat_' + res.status, detail: detail.slice(0, 300) };
-      }
+      const r = await chatOpenAi(p, system, history, body.message);
+      if (r.text) return { text: r.text, engine: r.engine };
+      errors.push(r.error);
+      if (r.retryMs) coolDown(p.id, r.retryMs);
     } catch (e) {
-      return { text: null, engine: 'none', error: 'chat_network' };
+      errors.push(p.id + '_network');
+      coolDown(p.id, 60000);
     }
   }
 
-  return { text: null, engine: 'none', error: 'no_model_configured' };
+  // 3) Gemini text: flash-lite has the widest free daily allowance, then the
+  //    higher-quality model as the last resort.
+  if (env.GEMINI_API_KEY) {
+    const chain = [env.CHAT_MODEL || TEXT_MODEL_DEFAULT];
+    for (const m of ['gemini-3.1-flash-lite', 'gemini-3.8-flash']) if (!chain.includes(m)) chain.push(m);
+    for (const model of chain) {
+      if (cooling('gemini:' + model)) continue;
+      try {
+        const r = await chatGemini(model, system, history, body.message, env);
+        if (r.text) return { text: r.text, engine: r.engine };
+        errors.push(r.error);
+        if (r.retryMs) coolDown('gemini:' + model, r.retryMs);
+      } catch (e) {
+        errors.push('gemini_network');
+        coolDown('gemini:' + model, 60000);
+      }
+    }
+  }
+
+  return { text: null, engine: 'none', error: 'no_model_available', detail: errors.slice(0, 4) };
 }
 
 /* ---------------------------------------------------------------------- tts */
@@ -468,6 +546,11 @@ export default {
           ttsModel: env.TTS_MODEL || TTS_MODEL_DEFAULT,
           chatModel: env.CHAT_MODEL || TEXT_MODEL_DEFAULT,
           chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY),
+          chatProviders: [
+            ...openAiProviders(env).map((p) => p.id),
+            ...(env.GEMINI_API_KEY ? ['gemini:' + (env.CHAT_MODEL || TEXT_MODEL_DEFAULT), 'gemini:gemini-3.8-flash'] : [])
+          ],
+          chatCooling: [...chatCooldown.entries()].filter(([, until]) => Date.now() < until).map(([id]) => id),
           freeTtsFallback: true,
           geminiQuotaBlockedUntil: quotaBlocked() ? new Date(quota.until).toISOString() : null,
           geminiQuotaReason: quota.reason || null,
