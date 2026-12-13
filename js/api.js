@@ -141,12 +141,20 @@ export async function searchWeb(query) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
   try {
-    const res = await fetch(base + '/screen', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
-      cache: 'no-store'
-    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 14000);
+    let res;
+    try {
+      res = await fetch(base + '/screen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query }),
+        cache: 'no-store',
+        signal: ctrl.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) return { ok: false, error: `http-${res.status}` };
     return { ok: true, data: await res.json() };
   } catch (e) {

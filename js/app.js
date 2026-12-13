@@ -419,6 +419,11 @@ function webIntent(text) {
   return null;
 }
 
+/** Never let a blocked audio play freeze the screen: the work goes on without it. */
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((res) => setTimeout(res, ms))]);
+}
+
 async function runWebTask(query) {
   if (!stage) return false;
   const intro = query
@@ -434,10 +439,10 @@ async function runWebTask(query) {
   });
   state.webUntil = Date.now() + 180000;
 
-  // search while the intro line is still being spoken, so the wait is short
-  const pending = searchWeb(query);
-  await speak(intro);
-  const r = await pending;
+  // speak and search at the same time; the screen never waits for the audio, because
+  // a blocked autoplay would otherwise leave the monitor stuck on "loading"
+  const speaking = withTimeout(speak(intro), 20000);
+  const r = await searchWeb(query);
 
   const results = (r.ok && r.data && r.data.results) || [];
   if (results.length) {
@@ -445,10 +450,11 @@ async function runWebTask(query) {
     state.webUntil = Date.now() + 180000;
     const top = results[0];
     const line = `لاقيت ${results.length} نتيجة. أول واحدة: ${top.title}${top.domain ? ' من ' + top.domain : ''}. النتايج على الشاشة قدامك.`;
+    await speaking;
     showSubtitle(line, Math.max(6000, Math.min(12000, line.length * 90)));
     addToLog('agent', line);
     store.addMessage(currentAgentId, 'agent', line);
-    await speak(line);
+    await withTimeout(speak(line), 30000);
     setTimeout(() => stage && stage.setExpression('neutral'), 1800);
     return true;
   }
@@ -465,7 +471,7 @@ async function runWebTask(query) {
   showSubtitle(line, 7000);
   addToLog('agent', line);
   store.addMessage(currentAgentId, 'agent', line);
-  await speak(line);
+  await withTimeout(speak(line), 30000);
   setTimeout(() => stage && stage.setExpression('neutral'), 1800);
   return true;
 }
