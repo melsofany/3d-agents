@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const MODEL_URL = 'assets/models/layla.glb';
+const MODEL_URL = 'assets/models/agent-layla.glb';
 const CLIPS_URL = 'assets/animations/female-clips.glb';
 
 const BLINK_L = 'AK_09_EyeBlinkLeft';
@@ -115,9 +115,8 @@ export class AvatarStage {
     key.position.set(1.4, 3.1, 2.6);
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0x9fc0ff, 0.85);
-    fill.position.set(-2.2, 1.9, 1.4);
-    this.scene.add(fill);
+    // no separate fill light: the hemisphere + environment already lift the shadow side,
+    // and one fewer directional light is a cheaper fragment shader on every phone
 
     const rim = new THREE.DirectionalLight(0xc9d8ff, 2.0);
     rim.position.set(-0.6, 2.6, -2.6);
@@ -729,6 +728,13 @@ export class AvatarStage {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (typeof document !== 'undefined' && document.hidden) return;
     this.#update(dt);
+    // when the agent is still (idle, no speech, no reaction, no focus change) render every
+    // other frame: 30 fps is smooth for breathing and blinking and halves GPU load on phones
+    this.frameIndex = (this.frameIndex || 0) + 1;
+    const busy = !!this.oneShot || this.lipLevel > 0.01 || this.lipTarget > 0 ||
+      this.focusAmount > 0.002 || this.gesture.until > performance.now() ||
+      this.pointer.distanceToSquared(this.pointerTarget) > 1e-5;
+    if (!busy && this.frameIndex % 2 === 1) return;
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -769,9 +775,10 @@ export class AvatarStage {
     // never sits frozen; only when no reaction is playing
     if (!this.nextAmbient) this.nextAmbient = now + 6000 + Math.random() * 5000;
     if (!this.oneShot && now > this.nextAmbient) {
-      if (this.clips && this.clips.idle_look_around) {
-        this.playOnce('idle_look_around', { fade: 0.9 });
-      }
+      // a weighted pool of real ambient clips from the pack, so she doesn't repeat one motion
+      const pool = ['idle_look_around', 'idle_look_around', 'yawn', 'drink', 'phone_text', 'newspaper']
+        .filter(n => this.clips && this.clips[n]);
+      if (pool.length) this.playOnce(pool[Math.floor(Math.random() * pool.length)], { fade: 0.9 });
       this.nextAmbient = now + 9000 + Math.random() * 7000;
     }
 

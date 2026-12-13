@@ -22,6 +22,17 @@ const norm = (s) => String(s || '')
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// The server's reply is plain text, so pick a face that matches what it says.
+// Order matters: an apology or a sad word wins over a question mark.
+export function expressionFor(text) {
+  const n = norm(text);
+  if (wordRe('اسف','اسفه','معلش','غلطت','غلط').test(n)) return 'apologetic';
+  if (wordRe('تعبان','زعلان','حزين','مضايق','قلقان','صعب','للاسف').test(n)) return 'soft';
+  if (wordRe('ممتاز','رائع','جميل','مبروك','تمام','فرحت','ياسلام').test(n) || /!/.test(text)) return 'happy';
+  if (/[؟?]/.test(text) || wordRe('ليه','ازاي','امتى','فين','مين','ايه').test(n)) return 'curious';
+  return 'smile';
+}
+
 // Whole-word matcher: "جنس" must not fire inside "جنسية", "صور" not inside "صورة".
 // Words are matched only at word boundaries after normalization.
 const wordRe = (...words) =>
@@ -81,7 +92,7 @@ export class ChatEngine {
       message: text
     });
     if (!res.ok) return null;
-    return { text: res.text, expression: 'smile', engine: res.engine };
+    return { text: res.text, expression: res.expression || expressionFor(res.text), engine: res.engine };
   }
 
   #local(text) {
