@@ -866,25 +866,28 @@ export class AvatarStage {
         c.fillText(meta.status, right, H - 78);
       }
     } else if (kind === 'code') {
-      // editor: line numbers on the left, code on the right, commit underneath
+      // editor: line numbers on the left, code left-to-right, commit underneath
+      c.direction = 'ltr';
       c.font = `24px ${MONO}`;
       let n = 1;
       for (const l of lines.slice(0, 8)) {
         c.fillStyle = '#4d5f7d';
         c.textAlign = 'left';
-        c.fillText(String(n), boxX + 22, y);
-        c.textAlign = 'right';
+        c.fillText(String(n), boxX + 20, y);
         const isAdd = /^\+/.test(l);
-        c.fillStyle = isAdd ? '#7ee0a5' : '#cfe0fb';
-        c.fillText(l.slice(0, 62), right, y);
+        const isDel = /^-/.test(l);
+        c.fillStyle = isAdd ? '#7ee0a5' : (isDel ? '#f0a0a0' : '#cfe0fb');
+        c.fillText(l.slice(0, 56), boxX + 56, y);
         y += 38;
         n++;
       }
       if (meta.commit) {
         c.fillStyle = '#9a86c9';
         c.font = `24px ${MONO}`;
-        c.fillText(('commit ' + meta.commit).slice(0, 40), right, H - 78);
+        c.fillText(('commit ' + meta.commit).slice(0, 40), boxX + 20, H - 78);
       }
+      c.direction = 'rtl';
+      c.textAlign = 'right';
     } else {
       // platform: address bar plus the fields being filled in
       c.fillStyle = 'rgba(255,255,255,0.09)';
@@ -892,8 +895,10 @@ export class AvatarStage {
       c.fill();
       c.fillStyle = '#8fb6ff';
       c.font = `22px ${MONO}`;
+      c.direction = 'ltr';
       c.textAlign = 'left';
       c.fillText((meta.url || meta.site || 'portal').slice(0, 54), boxX + 40, boxY + 41);
+      c.direction = 'rtl';
       c.textAlign = 'right';
       y = boxY + 100;
       c.font = `26px ${FONT}`;
