@@ -228,7 +228,7 @@ async function openAgent(id) {
     startTaskPolling();
     stage.setExpression('soft');
     const name = store.userName ? ' يا ' + store.userName : '';
-    showSubtitle(phraseText(av.id, 'greet.hello')
+    showSubtitle(phraseText(av.id, 'greet.1')
       || `أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
   } catch (e) {
     console.error(e);
