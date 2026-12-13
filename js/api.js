@@ -4,12 +4,17 @@
 // When it is empty, or the server is down, the app falls back to the local
 // brain and the device's own speech synthesis.
 
+// Deployed backend (Render, owner ahmed.lifeendy01). Empty string in
+// localStorage disables it and forces the local fallback.
+export const DEFAULT_API_BASE = 'https://agents-backend-pz1i.onrender.com';
+
 export function apiBase() {
   try {
     const raw = localStorage.getItem('layla.apiBase');
-    return (raw || '').replace(/\/+$/, '');
+    const base = raw === null ? DEFAULT_API_BASE : raw;
+    return (base || '').replace(/\/+$/, '');
   } catch (e) {
-    return '';
+    return DEFAULT_API_BASE;
   }
 }
 
