@@ -32,7 +32,7 @@ const LAYOUT = {
   monitor: { x: -0.92, z: -1.14, ry: 0.26 },
   lamp: { x: -1.22, z: -1.44, ry: -0.30, w: 0.42 },
   // Her chair is behind the desk, on the desk's right half.
-  chair: { x: -0.34, z: -1.72, ry: 0.10, w: 0.68 },
+  chair: { x: 0.20, z: -1.54, ry: -0.32, w: 0.68 },
   guestChair: { x: 1.06, z: -1.16, ry: -0.85, w: 0.68 },
   plant: { x: -1.58, z: -1.80, ry: 0.5, w: 0.58 },
   shelf: { x: 1.50, z: -1.95, ry: 0, w: 0.94 },
@@ -41,7 +41,8 @@ const LAYOUT = {
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
   home: { x: -0.34, z: -1.62 },
-  art: { x: 0.42, y: 1.62, w: 0.62, h: 0.46 }
+  art: { x: 0.42, y: 1.62, w: 0.62, h: 0.46 },
+  clock: { x: -1.44, y: 1.74, r: 0.21 }
 };
 
 const MODELS = {
@@ -255,7 +256,7 @@ function buildRoom(stage, { models, tex }) {
   const chair = stand(models.chair, LAYOUT.chair);
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
-  stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: 0.14 };
+  stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: LAYOUT.chair.ry };
 
   const guestChair = stand(models.chair, LAYOUT.guestChair);
   dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
@@ -323,6 +324,7 @@ function buildRoom(stage, { models, tex }) {
   // costs no download.
   const art = buildFramedPrint(LAYOUT.art);
   room.add(art);
+  room.add(buildWallClock(LAYOUT.clock));
 
   return room;
 }
@@ -355,6 +357,55 @@ function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
   g.add(print);
 
   g.position.set(x, y, -2.06);
+  return g;
+}
+
+// A wall clock for the bare left wall: one object, drawn here so it costs nothing.
+function buildWallClock({ x = -1.4, y = 1.7, r = 0.21 } = {}) {
+  const g = new THREE.Group();
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(r, 0.018, 12, 48),
+    new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.4, metalness: 0.6 })
+  );
+  rim.castShadow = true;
+  g.add(rim);
+
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#f4efe6';
+  c.beginPath(); c.arc(128, 128, 124, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#2b2b2b';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const inner = i % 3 === 0 ? 92 : 104;
+    c.lineWidth = i % 3 === 0 ? 6 : 3;
+    c.beginPath();
+    c.moveTo(128 + Math.sin(a) * inner, 128 - Math.cos(a) * inner);
+    c.lineTo(128 + Math.sin(a) * 118, 128 - Math.cos(a) * 118);
+    c.stroke();
+  }
+  // ten past ten, the time every clock in every photograph shows
+  const hand = (angle, len, width) => {
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(128, 128);
+    c.lineTo(128 + Math.sin(angle) * len, 128 - Math.cos(angle) * len);
+    c.stroke();
+  };
+  hand(((10 + 50 / 60) / 12) * Math.PI * 2, 62, 7);
+  hand((10 / 60) * Math.PI * 2, 96, 5);
+  c.lineWidth = 4;
+  c.beginPath(); c.arc(128, 128, 6, 0, Math.PI * 2); c.fillStyle = '#2b2b2b'; c.fill();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(r * 0.96, 40), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
+  face.position.z = 0.006;
+  g.add(face);
+
+  g.position.set(x, y, -2.05);
   return g;
 }
 
