@@ -86,7 +86,7 @@ export class AvatarStage {
       alpha: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
@@ -114,9 +114,106 @@ export class AvatarStage {
     this.scene.add(rim);
 
     this.#addContactShadow();
+    this.#buildOffice();
     this.#resize();
     window.addEventListener('resize', () => this.#resize());
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this.#resize());
+  }
+
+  // A simple office so the agent stands somewhere real: floor, wall, window,
+  // desk, chair, lamp and a plant. All built from primitives, no downloads.
+  #buildOffice() {
+    const room = new THREE.Group();
+
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x171b24, roughness: 0.82, metalness: 0.06 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    room.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1c2331, roughness: 0.95, metalness: 0 });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.2), wallMat);
+    back.position.set(0, 2.1, -2.1);
+    room.add(back);
+
+    // window with a soft sky glow
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0x7e97bd, emissive: 0x5d7fb8, emissiveIntensity: 0.32, roughness: 1, metalness: 0
+    });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.25), winMat);
+    win.position.set(-1.55, 1.85, -2.06);
+    room.add(win);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b3240, roughness: 0.7, metalness: 0.2 });
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.07, 0.09), frameMat);
+    frameTop.position.set(-1.55, 2.51, -2.04);
+    const frameBottom = frameTop.clone(); frameBottom.position.y = 1.19;
+    const frameSideL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.36, 0.09), frameMat);
+    frameSideL.position.set(-2.57, 1.85, -2.04);
+    const frameSideR = frameSideL.clone(); frameSideR.position.x = -0.53;
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.3, 0.07), frameMat);
+    mullion.position.set(-1.55, 1.85, -2.03);
+    room.add(frameTop, frameBottom, frameSideL, frameSideR, mullion);
+
+    // desk
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.55, metalness: 0.08 });
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.6), woodMat);
+    deskTop.position.set(-0.95, 0.74, -0.95);
+    room.add(deskTop);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6, metalness: 0.3 });
+    [[-1.46, -1.2], [-0.46, -1.2], [-1.46, -0.7], [-0.46, -0.7]].forEach(([x, z]) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), legMat);
+      leg.position.set(x, 0.36, z);
+      room.add(leg);
+    });
+
+    // laptop on the desk
+    const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.015, 0.24), new THREE.MeshStandardMaterial({ color: 0x4a5160, roughness: 0.4, metalness: 0.5 }));
+    laptopBase.position.set(-0.95, 0.78, -0.92);
+    const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.012), new THREE.MeshStandardMaterial({ color: 0x10141c, emissive: 0x2b4a8a, emissiveIntensity: 0.5, roughness: 0.3 }));
+    laptopScreen.position.set(-0.95, 0.89, -1.03);
+    laptopScreen.rotation.x = -0.22;
+    room.add(laptopBase, laptopScreen);
+
+    // chair
+    const chairMat = new THREE.MeshStandardMaterial({ color: 0x242a35, roughness: 0.75, metalness: 0.15 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), chairMat);
+    seat.position.set(-1.7, 0.46, -0.85);
+    const backRest = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.06), chairMat);
+    backRest.position.set(-1.7, 0.75, -0.6);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 10), legMat);
+    post.position.set(-1.7, 0.24, -0.85);
+    room.add(seat, backRest, post);
+
+    // desk lamp with warm glow
+    const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), legMat);
+    lampArm.position.set(-0.5, 0.96, -1.1);
+    lampArm.rotation.z = 0.25;
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.13, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide }));
+    shade.position.set(-0.42, 1.14, -1.1);
+    shade.rotation.z = -0.35;
+    room.add(lampArm, shade);
+
+    const lampLight = new THREE.PointLight(0xffd9a8, 6.5, 3.2, 2);
+    lampLight.position.set(-0.42, 1.08, -1.08);
+    room.add(lampLight);
+
+    // plant
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.9 }));
+    pot.position.set(1.35, 0.11, -1.55);
+    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2c5c3d, roughness: 0.9 }));
+    leaves.position.set(1.35, 0.5, -1.55);
+    leaves.scale.set(1, 1.35, 1);
+    room.add(pot, leaves);
+
+    // rug to ground the composition
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40), new THREE.MeshStandardMaterial({ color: 0x1f2634, roughness: 0.95 }));
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(0, 0.002, -0.3);
+    room.add(rug);
+
+    this.office = room;
+    this.scene.add(room);
   }
 
   #addContactShadow() {
@@ -150,12 +247,12 @@ export class AvatarStage {
     if (!this.height) return;
     const h = this.height;
     const vFov = (this.camera.fov * Math.PI) / 180;
-    const dV = (h * 0.70) / Math.tan(vFov / 2);
+    const dV = (h * 0.98) / Math.tan(vFov / 2);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.24) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
-    this.camera.position.set(0, h * 0.50, dist);
-    this.camera.lookAt(0, h * 0.48, 0);
+    this.camera.position.set(0, h * 0.52, dist);
+    this.camera.lookAt(0, h * 0.50, 0);
     this.baseDist = dist;
   }
 
@@ -287,10 +384,10 @@ export class AvatarStage {
   get clipNames() { return Object.keys(this.clips || {}); }
 
   /** One-shot animation with a soft return to the idle loop. */
-  playOnce(name, { fade = 0.22 } = {}) {
+  playOnce(name, { fade = 0.45 } = {}) {
     if (!this.mixer || !this.clips || !this.clips[name]) return false;
     if (this.oneShot) {
-      this.oneShot.fadeOut(0.12);
+      this.oneShot.fadeOut(0.3);
     }
     const action = this.mixer.clipAction(this.clips[name]);
     action.reset();
@@ -305,11 +402,12 @@ export class AvatarStage {
 
   #endOneShot() {
     if (!this.oneShot) return;
-    this.oneShot.fadeOut(0.28);
+    this.oneShot.fadeOut(0.5);
     this.oneShot = null;
     if (this.baseAction) {
-      this.baseAction.reset().fadeIn(0.32).play();
+      this.baseAction.reset().fadeIn(0.55).play();
     }
+    this.nextAmbient = performance.now() + 7000 + Math.random() * 6000;
   }
 
   setExpression(name) {
@@ -385,6 +483,7 @@ export class AvatarStage {
   #loop = () => {
     requestAnimationFrame(this.#loop);
     const dt = Math.min(this.clock.getDelta(), 0.05);
+    if (typeof document !== 'undefined' && document.hidden) return;
     this.#update(dt);
     this.renderer.render(this.scene, this.camera);
   };
@@ -396,11 +495,21 @@ export class AvatarStage {
     // pointer easing + camera parallax
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
     this.camera.position.x = this.pointer.x * this.height * 0.035;
-    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(0, this.height * 0.48, 0);
+    this.camera.position.y = this.height * 0.52 + this.pointer.y * this.height * 0.012;
+    this.camera.lookAt(0, this.height * 0.50, 0);
 
     // idle life
     if (this.mixer) this.mixer.update(dt);
+
+    // every few seconds, let the idle breathe into a small look-around so she
+    // never sits frozen; only when no reaction is playing
+    if (!this.nextAmbient) this.nextAmbient = now + 6000 + Math.random() * 5000;
+    if (!this.oneShot && now > this.nextAmbient) {
+      if (this.clips && this.clips.idle_look_around) {
+        this.playOnce('idle_look_around', { fade: 0.9 });
+      }
+      this.nextAmbient = now + 9000 + Math.random() * 7000;
+    }
 
     // gesture easing
     const g = this.gesture;
@@ -425,7 +534,8 @@ export class AvatarStage {
     // head tracking + gesture, applied on top of the animated pose
     const head = this.bones['Bip01_Head'];
     const neck = this.bones['Bip01_Neck'];
-    const sway = Math.sin(now * 0.00042) * 0.035;
+    const sway = Math.sin(now * 0.00035) * 0.022;
+    const breath = Math.sin(now * 0.0011) * 0.006;
     const yaw = this.pointer.x * 0.42 + g.yaw + sway;
     const pitch = -this.pointer.y * 0.22;
     const roll = g.tilt + this.gesture.shake * Math.sin(now * 0.03) * 0.08;
@@ -436,7 +546,13 @@ export class AvatarStage {
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, g.lean * 0.5, 0)));
+      spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(breath, g.lean * 0.5 + sway * 0.4, sway * 0.5, 'YXZ')
+      ));
+    }
+    const chest = this.bones['Bip01_Spine2'];
+    if (chest) {
+      chest.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-breath * 0.5, sway * 0.3, 0, 'YXZ')));
     }
 
     // blinking

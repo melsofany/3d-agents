@@ -248,9 +248,13 @@ function goHome() {
 async function speak(text) {
   if (!store.settings.voice || !text) return;
   setStatus('بتتكلم', 'busy');
+  const agent = store.getAgent(currentAgentId) || {};
   await voice.speak(text, {
     lang: store.settings.lang,
     rate: store.settings.rate,
+    pitch: agent.pitch || 1.04,
+    gender: agent.voiceGender || 'female',
+    voiceName: agent.voiceName || '',
     onLevel: (l) => stage && stage.setLip(l)
   });
   setStatus('جاهزة');
@@ -454,15 +458,39 @@ function syncAgentSettings() {
   $('#setName').value = agent.name;
   $('#setRole').value = agent.role;
   $('#setTone').value = agent.tone;
+  $('#setVoiceGender').value = agent.voiceGender || 'female';
+  $('#setPitch').value = String(agent.pitch || 1.04);
+  fillVoiceList(agent.voiceName || '');
   renderFacts();
+}
+
+// List the voices this device actually has, so the picker never promises one
+// that iOS will not speak.
+function fillVoiceList(selected) {
+  const sel = $('#setVoiceName');
+  const arabic = voice.listVoices('ar');
+  const hint = $('#voiceHint');
+  sel.innerHTML = '<option value="">تلقائي</option>';
+  const list = arabic.length ? arabic : voice.voices;
+  for (const v of list) {
+    const o = document.createElement('option');
+    o.value = v.name;
+    o.textContent = `${v.name} — ${v.lang}`;
+    sel.appendChild(o);
+  }
+  sel.value = selected || '';
+  if (hint) {
+    hint.textContent = arabic.length
+      ? `الجهاز فيه ${arabic.length} صوت عربي: ${arabic.map(v => v.name).join('، ')}`
+      : 'الجهاز مش ظاهر فيه أي صوت عربي؛ هنستخدم أفضل صوت متاح بنبرة معدّلة.';
+  }
 }
 
 function syncGlobalSettings() {
   $('#setUserName').value = store.userName;
   $('#setVoice').checked = !!store.settings.voice;
   $('#setRate').value = String(store.settings.rate);
-  $('#setOhKey').value = store.openhands.key || '';
-  $('#setOhEndpoint').value = store.openhands.endpoint || 'https://app.all-hands.dev/api';
+
 }
 
 function wireSettings() {
@@ -497,6 +525,15 @@ function wireSettings() {
   $('#setTone').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { tone: e.target.value });
   });
+  $('#setVoiceGender').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { voiceGender: e.target.value });
+  });
+  $('#setVoiceName').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { voiceName: e.target.value });
+  });
+  $('#setPitch').addEventListener('change', (e) => {
+    store.updateAgent(currentAgentId, { pitch: parseFloat(e.target.value) || 1 });
+  });
   $('#btnClearMemory').addEventListener('click', () => {
     store.clearAgentMemory(currentAgentId);
     renderFacts();
@@ -521,8 +558,7 @@ function wireSettings() {
   $('#setRate').addEventListener('change', (e) => {
     store.setSettings({ rate: parseFloat(e.target.value) || 0.95 });
   });
-  $('#setOhKey').addEventListener('change', (e) => store.setOpenHands({ key: e.target.value.trim() }));
-  $('#setOhEndpoint').addEventListener('change', (e) => store.setOpenHands({ endpoint: e.target.value.trim() }));
+
 
   // add agent
   let pickedAvatar = AVATARS[0].id;

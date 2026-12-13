@@ -35,20 +35,48 @@ export class Voice {
 
   onVoices(cb) { this._onVoices = cb; if (this.voices.length) cb(this.voices); }
 
-  pickVoice(lang = 'ar-EG') {
-    if (!this.voices.length) return null;
-    const wanted = lang.toLowerCase();
-    const base = wanted.split('-')[0];
-    const exact = this.voices.find(v => (v.lang || '').toLowerCase() === wanted);
-    if (exact) return exact;
-    const sameLang = this.voices.filter(v => (v.lang || '').toLowerCase().startsWith(base));
-    if (!sameLang.length) return null;
-    // prefer Egyptian / female-sounding names when present
-    const preferred = sameLang.find(v => /maged|egypt|eg/i.test(v.name + ' ' + v.lang));
-    return preferred || sameLang[0];
+  /** Every voice the device offers for a language, for the settings picker. */
+  listVoices(lang = 'ar') {
+    const base = String(lang).toLowerCase().split('-')[0];
+    return this.voices.filter(v => (v.lang || '').toLowerCase().startsWith(base));
   }
 
-  hasArabicVoice() { return !!this.pickVoice('ar-EG') || !!this.pickVoice('ar'); }
+  /**
+   * Pick the best voice for a language and a gender.
+   * Apple ships one female and one male Arabic voice per locale (ar-EG: Salma /
+   * Shakir on recent iOS), but names and availability differ by OS version, so
+   * this scores by name first and falls back to any Arabic voice.
+   */
+  pickVoice(lang = 'ar-EG', gender = 'female', preferredName = '') {
+    if (!this.voices.length) return null;
+    const wanted = String(lang).toLowerCase();
+    const base = wanted.split('-')[0];
+
+    if (preferredName) {
+      const exact = this.voices.find(v => v.name === preferredName);
+      if (exact) return exact;
+    }
+
+    const same = this.voices.filter(v => (v.lang || '').toLowerCase().startsWith(base));
+    if (!same.length) return null;
+
+    const FEMALE = /salma|sana|hala|layla|laila|leila|zariyah|fatima|mouna|amany|amani|hoda|nour|nora|maryam|maryem|sara|sarah|zahra|aisha|yasmin|dalia|rana|shaimaa|zeina/i;
+    const MALE = /shakir|shakeer|maged|majed|hamed|hamdan|jamal|zayd|naayf|naif|tarik|tariq|omar|ali|ahmed|hassan|khalid|bassel/i;
+    const wantFemale = gender !== 'male';
+    const scored = same.map(v => {
+      const n = v.name || '';
+      let score = 0;
+      if (FEMALE.test(n)) score += wantFemale ? 3 : -3;
+      if (MALE.test(n)) score += wantFemale ? -3 : 3;
+      if ((v.lang || '').toLowerCase() === wanted) score += 2; // exact locale wins
+      if (/egypt|\beg\b/i.test(n + ' ' + v.lang)) score += 1;
+      if (v.localService) score += 0.5; // on-device voices start instantly
+      return { v, score };
+    }).sort((a, b) => b.score - a.score);
+    return scored[0].v;
+  }
+
+  hasArabicVoice() { return this.listVoices('ar').length > 0; }
 
   unlock() {
     if (!this.tts || this.unlocked) return;
@@ -71,17 +99,17 @@ export class Voice {
    * when speech is unavailable, so callers never hang).
    * onLevel(0..1) is called while speaking so the avatar can move its mouth.
    */
-  speak(text, { lang = 'ar-EG', rate = 0.95, onLevel, onEnd } = {}) {
+  speak(text, { lang = 'ar-EG', rate = 0.95, pitch = 1.0, gender = 'female', voiceName = '', onLevel, onEnd } = {}) {
     const done = () => { this.speaking = false; if (onLevel) onLevel(0); if (onEnd) onEnd(); };
     if (!this.tts || !text) { done(); return Promise.resolve(false); }
     this.cancel();
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
-      const v = this.pickVoice(lang);
+      const v = this.pickVoice(lang, gender, voiceName);
       if (v) u.voice = v;
       u.lang = v ? v.lang : lang;
       u.rate = rate;
-      u.pitch = 1.04;
+      u.pitch = pitch;
       u.volume = 1;
 
       let lvlTimer = null;

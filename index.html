@@ -181,6 +181,21 @@
         </div>
 
         <div class="group">
+          <h3>صوت الوكيل</h3>
+          <label class="row"><span>نوع الصوت</span>
+            <select id="setVoiceGender">
+              <option value="female">نسائي</option>
+              <option value="male">رجالي</option>
+            </select>
+          </label>
+          <label class="row"><span>صوت الجهاز</span>
+            <select id="setVoiceName"><option value="">تلقائي</option></select>
+          </label>
+          <label class="row"><span>النبرة</span><input id="setPitch" type="range" min="0.7" max="1.4" step="0.02"></label>
+          <p class="hint" id="voiceHint"></p>
+        </div>
+
+        <div class="group">
           <h3>ذاكرة الوكيل</h3>
           <p class="hint">اللي الوكيل فاكره عنك. مفيش حاجة بتطلع من جهازك.</p>
           <ul class="facts" id="factsList"></ul>
@@ -214,10 +229,8 @@
         </div>
 
         <div class="group">
-          <h3>OpenHands</h3>
-          <p class="hint">لو حطيت مفتاح الـAPI هنا، كل الوكلاء يردوا عن طريق OpenHands بدل المحرك المحلي. المفتاح بيتخزن على جهازك بس ومش بيروح للريبو.</p>
-          <label class="row"><span>API key</span><input id="setOhKey" type="password" placeholder="sk-…" autocomplete="off"></label>
-          <label class="row"><span>Endpoint</span><input id="setOhEndpoint" type="url" placeholder="https://app.all-hands.dev/api"></label>
+          <h3>الخادم</h3>
+          <p class="hint">الردود والصوت في النسخة دي شغالين على الجهاز نفسه. مفيش أي مفاتيح في التطبيق ولا في الريبو. لما نشغّل السيرفر الخاص، التطبيق هيكلمه من غير ما تحتاج تحط أي سر هنا.</p>
         </div>
 
         <div class="group">
