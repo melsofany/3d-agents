@@ -1,0 +1,14 @@
+{
+  "name": "agents-backend",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Chat + Gemini TTS backend for the 3D agents PWA",
+  "main": "node-server.js",
+  "scripts": {
+    "start": "node node-server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -334,6 +334,8 @@ export class AvatarStage {
     this.morphTargets.clear();
     this.regions.clear();
     this.pickMeshes = [];
+    this.grounded = false;
+    this.groundFrames = 0;
     this.ready = false;
   }
 

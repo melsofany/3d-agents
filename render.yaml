@@ -1,0 +1,24 @@
+# Render blueprint for the agents backend.
+# Secrets are set in the Render dashboard (sync: false), never in the repo.
+services:
+  - type: web
+    name: agents-backend
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: TTS_PROVIDER
+        value: gemini
+      - key: ALLOWED_ORIGIN
+        value: https://melsofany.github.io
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENHANDS_API_KEY
+        sync: false
+      - key: AZURE_SPEECH_KEY
+        sync: false
+      - key: AZURE_SPEECH_REGION
+        sync: false
