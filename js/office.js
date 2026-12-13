@@ -25,18 +25,23 @@ const BASE = 'assets/env/';
 // and whose floor is y = 0. The character stands at the origin facing +z, and
 // a phone shows roughly x -1.05..1.05 of it, so the useful props live there.
 const LAYOUT = {
-  // The desk is narrower than the character is tall, so it stops dwarfing her.
-  desk: { x: -0.82, z: -1.22, ry: 0.05, w: 1.40 },
-  monitor: { x: -0.46, z: -1.10, ry: 0.24 },
-  lamp: { x: -1.10, z: -1.44, ry: -0.30, w: 0.42 },
-  // The chair sits at the desk's left corner, so it never stands in front of the screen.
-  chair: { x: -1.16, z: -1.46, ry: 0.52, w: 0.68 },
-  guestChair: { x: 1.10, z: -1.18, ry: -0.85, w: 0.68 },
-  plant: { x: -1.52, z: -1.72, ry: 0.5, w: 0.58 },
-  shelf: { x: 1.52, z: -1.95, ry: 0, w: 0.94 },
-  plantSmall: { x: -0.22, z: -1.30, w: 0.15 },
-  books: { x: 1.52, z: -1.90, ry: 0, w: 0.88 },
-  window: { x: -0.92, y: 1.86, w: 1.34, h: 0.96 }
+  // The desk is narrower than the character is tall, so it stops dwarfing her,
+  // and it sits left of centre so she can stand behind it and still face the phone.
+  desk: { x: -0.62, z: -1.24, ry: 0.05, w: 1.44 },
+  // The monitor takes the desk's left side, so it never covers her face.
+  monitor: { x: -0.92, z: -1.14, ry: 0.26 },
+  lamp: { x: -1.22, z: -1.44, ry: -0.30, w: 0.42 },
+  // Her chair is behind the desk, on the desk's right half.
+  chair: { x: -0.34, z: -1.72, ry: 0.10, w: 0.68 },
+  guestChair: { x: 1.06, z: -1.16, ry: -0.85, w: 0.68 },
+  plant: { x: -1.58, z: -1.80, ry: 0.5, w: 0.58 },
+  shelf: { x: 1.50, z: -1.95, ry: 0, w: 0.94 },
+  plantSmall: { x: -1.10, z: -1.16, w: 0.15 },
+  books: { x: 1.50, z: -1.90, ry: 0, w: 0.88 },
+  window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
+  // She stands behind her desk, not in the middle of the room.
+  home: { x: -0.34, z: -1.62 },
+  art: { x: 0.42, y: 1.62, w: 0.62, h: 0.46 }
 };
 
 const MODELS = {
@@ -254,6 +259,14 @@ function buildRoom(stage, { models, tex }) {
 
   const guestChair = stand(models.chair, LAYOUT.guestChair);
   dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
+  // A different leather and a matte frame, so it does not read as a copy of hers.
+  guestChair.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const m = o.material.clone();
+    if (m.color) m.color.offsetHSL(0.45, -0.15, -0.12);
+    if (m.roughness !== undefined) m.roughness = Math.min(1, (m.roughness || 0.5) + 0.15);
+    o.material = m;
+  });
   room.add(guestChair);
 
   const shelf = stand(models.shelf, LAYOUT.shelf);
@@ -297,7 +310,52 @@ function buildRoom(stage, { models, tex }) {
   room.add(monitor);
   stage.monitor = monitor;
 
+  // Home position: behind her desk. avatar.js reads this for idle, walk and stand.
+  stage.home = { x: LAYOUT.home.x, z: LAYOUT.home.z };
+  if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+  if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+  if (stage.avatar) {
+    stage.avatar.position.x = LAYOUT.home.x;
+    stage.avatar.position.z = LAYOUT.home.z;
+  }
+
+  // Something on the bare wall above the desk: a framed print, built here so it
+  // costs no download.
+  const art = buildFramedPrint(LAYOUT.art);
+  room.add(art);
+
   return room;
+}
+
+// A small framed print for the wall: a wood frame and a warm abstract canvas.
+function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
+  const g = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.55, metalness: 0.05 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, h + 0.06, 0.03), frameMat);
+  frame.castShadow = true;
+  g.add(frame);
+
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 192;
+  const c = cv.getContext('2d');
+  const grad = c.createLinearGradient(0, 0, 256, 192);
+  grad.addColorStop(0, '#e8d7bd');
+  grad.addColorStop(0.55, '#c69a6a');
+  grad.addColorStop(1, '#6f5a44');
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 256, 192);
+  c.fillStyle = 'rgba(255,255,255,0.35)';
+  c.beginPath(); c.arc(78, 62, 26, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(60,45,30,0.45)';
+  c.beginPath(); c.moveTo(0, 192); c.lineTo(96, 96); c.lineTo(180, 192); c.closePath(); c.fill();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  print.position.z = 0.017;
+  g.add(print);
+
+  g.position.set(x, y, -2.06);
+  return g;
 }
 
 // A modern flat panel: anodised shell, glass, a thin neck and a low base.
@@ -307,7 +365,7 @@ function buildMonitor(stage) {
   const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
 
-  const screenW = 0.58;
+  const screenW = 0.82;
   const screenH = screenW / (1024 / 640);
   const panelW = screenW + 0.022;
   const panelH = screenH + 0.022;

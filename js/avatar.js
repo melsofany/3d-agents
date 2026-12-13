@@ -120,6 +120,9 @@ export class AvatarStage {
     this.oneShot = null;
     this.rootOffset = new THREE.Vector3();
     this.rootTarget = new THREE.Vector3();
+    // Where she belongs when nothing else is happening: the room sets this to the
+    // spot behind her desk, so she never idles in the middle of the floor.
+    this.home = { x: 0, z: 0 };
     this.rootYaw = 0;
     this.rootYawTarget = 0;
     this.regions = new Map();
@@ -767,7 +770,8 @@ export class AvatarStage {
   walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
     if (!this.ready || !this.clips) return false;
     if (this.oneShot) return false;
-    this.walk = { phase: 'out', t0: performance.now(), x, z, pauseMs };
+    // Offsets are from her home spot, so a walk keeps her in the same part of the room.
+    this.walk = { phase: 'out', t0: performance.now(), x: this.home.x + x, z: this.home.z + z, pauseMs };
     this.#setBase('walk');
     return true;
   }
@@ -805,7 +809,7 @@ export class AvatarStage {
     if (up) this.playOnce(up, { fade: 0.25 });
     this.#setBase('idle_breathe');
     this.rootUntil = performance.now() + 900;
-    this.rootTarget.set(0, 0, 0);
+    this.rootTarget.set(this.home.x, 0, this.home.z);
     this.rootYawTarget = 0;
     return true;
   }
@@ -1521,7 +1525,7 @@ export class AvatarStage {
     if (this.walk) {
       const w = this.walk;
       const px = this.avatar.position.x, pz = this.avatar.position.z;
-      const target = w.phase === 'back' ? { x: 0, z: 0 } : { x: w.x, z: w.z };
+      const target = w.phase === 'back' ? { x: this.home.x, z: this.home.z } : { x: w.x, z: w.z };
       this.rootTarget.set(target.x, 0, target.z);
       this.rootYawTarget = Math.max(-0.4, Math.min(0.4, (target.x - px) * 1.6));
       const dist = Math.hypot(target.x - px, target.z - pz);
@@ -1532,7 +1536,7 @@ export class AvatarStage {
         else { this.#setBase('idle_breathe'); this.walk = null; }
       }
     } else if (!this.seated && now > (this.rootUntil || 0)) {
-      this.rootTarget.set(0, 0, 0);
+      this.rootTarget.set(this.home.x, 0, this.home.z);
       this.rootYawTarget = 0;
     }
     this.rootOffset.lerp(this.rootTarget, 1 - Math.pow(0.002, dt));
