@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ExpressionController, EXPRESSION_NAMES } from './expressions.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 const CLIPS_URL = 'assets/animations/female-clips.glb';
@@ -13,6 +14,21 @@ const CLIPS_URL_MALE = 'assets/animations/male-clips.glb';
 // code that plays them never changes. A missing set falls back to the other one,
 // and if neither loads the built-in idle still plays.
 const clipsUrlFor = (gender) => (gender === 'male' ? CLIPS_URL_MALE : CLIPS_URL);
+
+// The male and female Rocketbox rigs do not share a pelvis height (0.8952m vs
+// 0.9233m), so a seat height measured for one sits the other too low. The index
+// that ships with the clip sets carries the real numbers.
+const CLIPS_INDEX_URL = 'assets/animations/clips-index.json';
+const PELVIS_REFERENCE = 0.9233;
+let clipsIndexPromise = null;
+function clipsIndex() {
+  if (!clipsIndexPromise) {
+    clipsIndexPromise = fetch(CLIPS_INDEX_URL)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return clipsIndexPromise;
+}
 
 const BLINK_L = 'AK_09_EyeBlinkLeft';
 const BLINK_R = 'AK_10_EyeBlinkRight';
@@ -44,6 +60,21 @@ const VISEME_SHAPES = {
 };
 // the shapes that open the jaw; the jaw follows the louder of the two sources
 const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
+
+// The app asks for these names; the six-expression set is what the face speaks.
+const EXPRESSION_ALIAS = {
+  soft: 'neutral',
+  neutral: 'neutral',
+  happy: 'happy',
+  curious: 'focus',
+  focus: 'focus',
+  surprised: 'surprise',
+  surprise: 'surprise',
+  angry: 'angry',
+  agreement: 'agreement',
+  apologetic: 'neutral',
+  sad: 'neutral'
+};
 const LOOK_MORPHS = [
   ['AK_13_EyeLookInLeft', 'AK_15_EyeLookOutLeft', 'AK_17_EyeLookUpLeft', 'AK_11_EyeLookDownLeft'],
   ['AK_14_EyeLookInRight', 'AK_16_EyeLookOutRight', 'AK_18_EyeLookUpRight', 'AK_12_EyeLookDownRight']
@@ -693,6 +724,14 @@ export class AvatarStage {
       if (b) b.userData.rest = b.quaternion.clone();
     }
 
+    // Expressions ride on the same morph weights the visemes use, but the jaw is
+    // left to the lip-sync layer, so 'surprise' cannot fight it.
+    this.face = new ExpressionController({
+      setMorph: (n, v) => this.morphTargets.set(n, v),
+      skip: ['AK_25_JawOpen'],
+      fade: 0.22
+    });
+
     // animation set (loaded once, reused across avatars)
     this.mixer = new THREE.AnimationMixer(this.avatar);
     const wantClips = clipsUrlFor(this.gender);
@@ -710,6 +749,13 @@ export class AvatarStage {
           }
         }
         this.clipsKey = wantClips;
+        try {
+          const idx = await clipsIndex();
+          const sk = idx && idx.skeletons && idx.skeletons[this.gender === 'male' ? 'male' : 'female'];
+          this.restPelvisHeight = (sk && sk.restPelvisHeight) || null;
+        } catch (e) {
+          this.restPelvisHeight = null;
+        }
         this.clips = {};
         const available = new Set();
         this.avatar.traverse(o => available.add(o.name));
@@ -784,8 +830,10 @@ export class AvatarStage {
   }
 
   setExpression(name) {
-    this.expressionName = EXPRESSIONS[name] ? name : 'neutral';
-    const target = EXPRESSIONS[this.expressionName] || EXPRESSIONS.neutral;
+    const mapped = EXPRESSION_ALIAS[name] || (EXPRESSION_NAMES.includes(name) ? name : 'neutral');
+    this.expressionName = mapped;
+    if (this.face && this.face.set(mapped)) return;
+    const target = EXPRESSIONS[mapped] || EXPRESSIONS.neutral;
     for (const key of this.morphState.keys()) {
       if (key.startsWith('AK_') || key.startsWith('AA_')) this.morphTargets.set(key, 0);
     }
@@ -1536,7 +1584,9 @@ export class AvatarStage {
         const pelvis = this.bones['Bip01_Pelvis'];
         if (pelvis) {
           const py = pelvis.matrixWorld.elements[13];
-          if (Number.isFinite(py)) this.avatar.position.y += ((this.seatY || 0.44) - py);
+          // the seat is measured for the female rig; scale it by this rig's pelvis
+          const seat = (this.seatY || 0.44) * ((this.restPelvisHeight || PELVIS_REFERENCE) / PELVIS_REFERENCE);
+          if (Number.isFinite(py)) this.avatar.position.y += (seat - py);
         }
       } else {
         let lowest = Infinity;
@@ -1716,6 +1766,9 @@ export class AvatarStage {
     this.morphTargets.set(LOOK_MORPHS[1][1], Math.max(0, lookX) * lookW);
     this.morphTargets.set(LOOK_MORPHS[1][2], Math.max(0, lookY) * lookW * 0.7);
     this.morphTargets.set(LOOK_MORPHS[1][3], Math.max(0, -lookY) * lookW * 0.7);
+
+    // expressions ease toward their target every frame; the mouth layers below
+    if (this.face) this.face.update(dt);
 
     // apply morphs
     for (const [name, bindings] of this.morphMap) {
