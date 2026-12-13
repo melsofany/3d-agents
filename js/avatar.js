@@ -92,6 +92,11 @@ export class AvatarStage {
     this.regions = new Map();
     this.feetBones = [];
     this.pickMeshes = [];
+    this.microSmile = 0;
+    this.microSmileTarget = 0;
+    this.nextMicroSmileAt = 0;
+    this.inView = true;
+    this.frameId = null;
     this.#initRenderer();
   }
 
@@ -102,11 +107,12 @@ export class AvatarStage {
       alpha: true,
       powerPreference: 'high-performance'
     });
-    // 1.5 is visually indistinguishable from 1.75 on a phone screen and costs ~25% less fill.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Keep the sharper cap on normal devices and lower fill cost on constrained phones.
+    const lowPower = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.connection?.saveData;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.2 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.08;
     // soft shadows from the key light: the figure now casts a real shadow on the floor and walls
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -118,13 +124,14 @@ export class AvatarStage {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x161c28, 0.75);
+    const hemi = new THREE.HemisphereLight(0xe8efff, 0x25202a, 0.88);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff1e0, 2.1);
-    key.position.set(1.4, 3.1, 2.6);
+    const key = new THREE.DirectionalLight(0xffe8d2, 2.4);
+    key.position.set(1.2, 3.3, 2.7);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    const shadowSize = lowPower ? 512 : 1024;
+    key.shadow.mapSize.set(shadowSize, shadowSize);
     key.shadow.camera.left = -1.2;
     key.shadow.camera.right = 1.2;
     key.shadow.camera.top = 2.2;
@@ -142,7 +149,7 @@ export class AvatarStage {
     // no separate fill light: the hemisphere + environment already lift the shadow side,
     // and one fewer directional light is a cheaper fragment shader on every phone
 
-    const rim = new THREE.DirectionalLight(0xc9d8ff, 2.0);
+    const rim = new THREE.DirectionalLight(0xc9dcff, 2.2);
     rim.position.set(-0.6, 2.6, -2.6);
     this.scene.add(rim);
 
@@ -151,6 +158,7 @@ export class AvatarStage {
     this.#resize();
     window.addEventListener('resize', () => this.#resize());
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this.#resize());
+    document.addEventListener('visibilitychange', () => this.#syncLoop());
   }
 
 
@@ -238,7 +246,7 @@ export class AvatarStage {
     room.add(frameTop, frameBottom, frameSideL, frameSideR, mullion);
 
     // desk
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.55, metalness: 0.08 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x584538, roughness: 0.48, metalness: 0.04 });
     const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.66), woodMat);
     deskTop.position.set(-0.80, 0.74, -0.95);
     room.add(deskTop);
@@ -306,16 +314,127 @@ export class AvatarStage {
     // plant
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.9 }));
     pot.position.set(1.35, 0.11, -1.55);
-    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2c5c3d, roughness: 0.9 }));
-    leaves.position.set(1.35, 0.5, -1.55);
-    leaves.scale.set(1, 1.35, 1);
-    room.add(pot, leaves);
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x376b4c, roughness: 0.82 });
+    const plant = new THREE.Group();
+    plant.position.set(1.35, 0.2, -1.55);
+    room.add(pot, plant);
+    const foliage = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 12, 10), leafMat, 8);
+    const leafPose = new THREE.Object3D();
+    for (let i = 0; i < 7; i++) {
+      const angle = i * (Math.PI * 2 / 7);
+      leafPose.position.set(Math.cos(angle) * 0.14, 0.28 + (i % 3) * 0.08, Math.sin(angle) * 0.12);
+      leafPose.rotation.set(Math.sin(angle) * 0.32, 0, -Math.cos(angle) * 0.42);
+      leafPose.scale.set(0.55, 1.7, 0.42);
+      leafPose.updateMatrix();
+      foliage.setMatrixAt(i, leafPose.matrix);
+    }
+    leafPose.position.set(0, 0.42, 0);
+    leafPose.rotation.set(0, 0, 0);
+    leafPose.scale.set(0.75, 1.55, 0.65);
+    leafPose.updateMatrix();
+    foliage.setMatrixAt(7, leafPose.matrix);
+    foliage.instanceMatrix.needsUpdate = true;
+    plant.add(foliage);
 
     // rug to ground the composition
     const rug = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40), new THREE.MeshStandardMaterial({ color: 0x1f2634, roughness: 0.95 }));
     rug.rotation.x = -Math.PI / 2;
     rug.position.set(0, 0.002, -0.3);
     room.add(rug);
+
+    // Warm acoustic slats and floating shelves give the office a layered studio feel.
+    const slatMat = new THREE.MeshStandardMaterial({ color: 0x614a38, roughness: 0.72 });
+    const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 2.25, 0.055), slatMat, 17);
+    const decorPose = new THREE.Object3D();
+    for (let i = 0; i < 17; i++) {
+      decorPose.position.set(0.35 + i * 0.075, 1.95, -2.04);
+      decorPose.updateMatrix();
+      slats.setMatrixAt(i, decorPose.matrix);
+    }
+    slats.instanceMatrix.needsUpdate = true;
+    room.add(slats);
+    const shelfMat = new THREE.MeshStandardMaterial({ color: 0x49382d, roughness: 0.55, metalness: 0.05 });
+    const shelves = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, 0.045, 0.24), shelfMat, 2);
+    [1.16, 1.78].forEach((y, i) => {
+      decorPose.position.set(2.05, y, -1.93);
+      decorPose.rotation.set(0, 0, 0);
+      decorPose.scale.set(1, 1, 1);
+      decorPose.updateMatrix();
+      shelves.setMatrixAt(i, decorPose.matrix);
+    });
+    shelves.instanceMatrix.needsUpdate = true;
+    room.add(shelves);
+    const brackets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.18, 0.035), legMat, 4);
+    let bracketIndex = 0;
+    for (const y of [1.16, 1.78]) {
+      for (const x of [1.42, 2.67]) {
+        decorPose.position.set(x, y - 0.1, -1.92);
+        decorPose.updateMatrix();
+        brackets.setMatrixAt(bracketIndex++, decorPose.matrix);
+      }
+    }
+    brackets.instanceMatrix.needsUpdate = true;
+    room.add(brackets);
+    const bookColors = [0x415366, 0x71584a, 0x334b48, 0x786844, 0x4b4962, 0x81615a];
+    const books = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.42, 0.16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 }), bookColors.length);
+    bookColors.forEach((color, i) => {
+      decorPose.position.set(1.55 + i * 0.12, 1.35 + (i % 3) * 0.02, -1.96);
+      decorPose.scale.set(1, (0.34 + (i % 3) * 0.045) / 0.42, 1);
+      decorPose.updateMatrix();
+      books.setMatrixAt(i, decorPose.matrix);
+      books.setColorAt(i, new THREE.Color(color));
+    });
+    books.instanceMatrix.needsUpdate = true;
+    if (books.instanceColor) books.instanceColor.needsUpdate = true;
+    room.add(books);
+    const shelfPlantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.075, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0xa56f52, roughness: 0.82 }));
+    shelfPlantPot.position.set(2.48, 1.28, -1.96);
+    const shelfPlant = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), leafMat);
+    shelfPlant.position.set(2.48, 1.44, -1.96);
+    shelfPlant.scale.set(1, 1.25, 0.8);
+    room.add(shelfPlantPot, shelfPlant);
+
+    // Keyboard, notebook and cup complement the live task monitor already in the scene.
+    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.018, 0.12), new THREE.MeshStandardMaterial({ color: 0x252c35, roughness: 0.62, metalness: 0.12 }));
+    keyboard.position.set(-0.67, 0.79, -0.70);
+    const notebook = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.025, 0.19), new THREE.MeshStandardMaterial({ color: 0x9a765a, roughness: 0.8 }));
+    notebook.position.set(-0.35, 0.79, -1.08);
+    notebook.rotation.y = -0.16;
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0xd0c3ad, roughness: 0.3, metalness: 0.02 }));
+    mug.position.set(-0.38, 0.84, -0.60);
+    const mugCoffee = new THREE.Mesh(new THREE.CircleGeometry(0.052, 16), new THREE.MeshStandardMaterial({ color: 0x302018, roughness: 0.2 }));
+    mugCoffee.rotation.x = -Math.PI / 2;
+    mugCoffee.position.set(-0.38, 0.902, -0.60);
+    room.add(keyboard, notebook, mug, mugCoffee);
+
+    // A framed abstract print adds a deliberate graphic accent to the back wall.
+    const artCanvas = document.createElement('canvas');
+    artCanvas.width = 256; artCanvas.height = 320;
+    const artCtx = artCanvas.getContext('2d');
+    const artGradient = artCtx.createLinearGradient(0, 0, 256, 320);
+    artGradient.addColorStop(0, '#28374a'); artGradient.addColorStop(1, '#6e5948');
+    artCtx.fillStyle = artGradient; artCtx.fillRect(0, 0, 256, 320);
+    artCtx.fillStyle = '#d8ae82'; artCtx.beginPath(); artCtx.arc(166, 105, 54, 0, Math.PI * 2); artCtx.fill();
+    artCtx.fillStyle = '#87a4a9';
+    artCtx.beginPath(); artCtx.moveTo(0, 250); artCtx.lineTo(90, 150); artCtx.lineTo(154, 234);
+    artCtx.lineTo(208, 176); artCtx.lineTo(256, 228); artCtx.lineTo(256, 320); artCtx.lineTo(0, 320); artCtx.fill();
+    const artTexture = new THREE.CanvasTexture(artCanvas);
+    artTexture.colorSpace = THREE.SRGBColorSpace;
+    const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.74, 0.045), new THREE.MeshStandardMaterial({ color: 0x5b4434, roughness: 0.5 }));
+    artFrame.position.set(2.05, 2.55, -2.04);
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(0.49, 0.66), new THREE.MeshStandardMaterial({ map: artTexture, roughness: 0.88 }));
+    art.position.set(2.05, 2.55, -2.012);
+    room.add(artFrame, art);
+
+    const seamMat = new THREE.MeshBasicMaterial({ color: 0x242833, transparent: true, opacity: 0.38 });
+    const seams = new THREE.InstancedMesh(new THREE.BoxGeometry(8.7, 0.004, 0.012), seamMat, 7);
+    for (let i = -3; i <= 3; i++) {
+      decorPose.position.set(0, 0.006, i * 0.62 - 0.1);
+      decorPose.updateMatrix();
+      seams.setMatrixAt(i + 3, decorPose.matrix);
+    }
+    seams.instanceMatrix.needsUpdate = true;
+    room.add(seams);
 
     this.office = room;
     this.scene.add(room);
@@ -410,8 +529,8 @@ export class AvatarStage {
       if (o.isMesh || o.isSkinnedMesh) {
         o.frustumCulled = false;
         if (o.material) {
-          o.material.envMapIntensity = 0.55;
-          if (o.material.map) o.material.map.anisotropy = 4;
+          o.material.envMapIntensity = 0.72;
+          if (o.material.map) o.material.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
           // skin is not a glossy plastic: keep a soft sheen, avoid hot specular spots
           if (/skin|body|head|face|arm|leg|hand|foot/i.test(o.material.name || '') && o.material.roughness !== undefined) {
             o.material.roughness = Math.max(o.material.roughness, 0.5);
@@ -501,10 +620,7 @@ export class AvatarStage {
 
     this.ready = true;
     if (onProgress) onProgress(1);
-    if (!this.started) {
-      this.started = true;
-      this.#loop();
-    }
+    this.#syncLoop();
     return this;
   }
 
@@ -551,7 +667,8 @@ export class AvatarStage {
   }
 
   setExpression(name) {
-    const target = EXPRESSIONS[name] || EXPRESSIONS.neutral;
+    this.expressionName = EXPRESSIONS[name] ? name : 'neutral';
+    const target = EXPRESSIONS[this.expressionName] || EXPRESSIONS.neutral;
     for (const key of this.morphState.keys()) {
       if (key.startsWith('AK_') || key.startsWith('AA_')) this.morphTargets.set(key, 0);
     }
@@ -574,6 +691,21 @@ export class AvatarStage {
   setPointer(nx, ny) {
     this.pointerTarget.set(nx, ny);
     this.gaze.movedAt = performance.now();
+  }
+
+  setVisible(visible) {
+    this.inView = Boolean(visible);
+    this.#syncLoop();
+  }
+
+  #syncLoop() {
+    const active = this.inView && !document.hidden && this.ready;
+    if (!active) {
+      if (this.frameId !== null) cancelAnimationFrame(this.frameId);
+      this.frameId = null;
+      return;
+    }
+    if (this.frameId === null) this.frameId = requestAnimationFrame(this.#loop);
   }
 
   setLip(level) { this.lipTarget = Math.max(0, Math.min(1, level)); }
@@ -892,12 +1024,12 @@ export class AvatarStage {
   }
 
   #loop = () => {
-    requestAnimationFrame(this.#loop);
+    this.frameId = null;
+    if (!this.inView || document.hidden || !this.ready) return;
+    this.frameId = requestAnimationFrame(this.#loop);
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    if (typeof document !== 'undefined' && document.hidden) return;
     this.#update(dt);
-    // when the agent is still (idle, no speech, no reaction, no focus change) render every
-    // other frame: 30 fps is smooth for breathing and blinking and halves GPU load on phones
+    // when the agent is still, render every other frame to halve idle GPU load on phones
     this.frameIndex = (this.frameIndex || 0) + 1;
     const busy = !!this.oneShot || this.lipLevel > 0.01 || this.lipTarget > 0 ||
       this.focusAmount > 0.002 || this.gesture.until > performance.now() ||
@@ -960,6 +1092,16 @@ export class AvatarStage {
       if (pool.length) this.playOnce(pool[Math.floor(Math.random() * pool.length)], { fade: 0.9 });
       this.nextAmbient = now + 9000 + Math.random() * 7000;
     }
+
+    // A restrained, irregular resting smile softens stillness.
+    const canSmile = ['neutral', 'soft', 'smile', 'happy'].includes(this.expressionName);
+    if (now > this.nextMicroSmileAt) {
+      this.microSmileTarget = canSmile && !this.oneShot && this.lipLevel < 0.05
+        ? 0.012 + Math.random() * 0.025 : 0;
+      this.nextMicroSmileAt = now + 5200 + Math.random() * 6200;
+    }
+    if (!canSmile) this.microSmileTarget = 0;
+    this.microSmile = damp(this.microSmile, this.microSmileTarget, 1.7, dt);
 
     // gesture easing
     const g = this.gesture;
@@ -1075,7 +1217,8 @@ export class AvatarStage {
 
     // apply morphs
     for (const [name, bindings] of this.morphMap) {
-      const target = this.morphTargets.get(name) ?? 0;
+      let target = this.morphTargets.get(name) ?? 0;
+      if (SMILE.includes(name)) target = Math.min(1, target + this.microSmile);
       const cur = this.morphState.get(name) ?? 0;
       const next = damp(cur, target, 14, dt);
       if (Math.abs(next - cur) < 0.0008 && next !== cur) {

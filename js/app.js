@@ -212,6 +212,7 @@ async function openAgent(id) {
     if (location.search.includes('debug')) window.__send = send;
     wireStageInput();
   }
+  stage.setVisible(true);
 
   const av = avatarOf(agent);
   state.loadingAvatar = true;
@@ -248,6 +249,7 @@ function goHome() {
   voice.cancel();
   voice.stopListening();
   el.mic.classList.remove('listening');
+  if (stage) stage.setVisible(false);
   el.agentView.hidden = true;
   el.home.hidden = false;
   currentAgentId = null;

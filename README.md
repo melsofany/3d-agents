@@ -9,9 +9,9 @@ Built for iPhone Safari and installed to the home screen.
 ## What works in this first version
 
 - **Agent roster** — cards for each agent (avatar, name, role). Add an agent, delete one, or edit its name/role/tone. Everything is stored on the device.
-- **Realistic 3D character** — full-body human avatars (Microsoft Rocketbox), idle breathing, blinking, eye movement, head tracking toward your finger, and lip movement while it speaks.
+- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in a layered, warm-lit studio office with a skyline window, acoustic wood wall, shelves, desk props and an interactive monitor showing the agent's live task. The renderer uses a mobile-aware pixel-ratio cap, soft key/ambient/rim lighting, contact shadows, natural micro-gaze, blinking, head tracking, expressions and audio-reactive mouth motion; rendering pauses when the character screen is closed.
 - **Touch reactions** — raycasting against the real skeleton, so a tap is classified as head, hair, face, shoulder, arm, hand, chest, waist or leg, and each region plays its own animation, facial expression and spoken line. Sensitive regions get a calm, respectful refusal. Per-region cooldowns stop accidental repeats.
-- **Chat + voice** — chat with subtitles; speech out through `speechSynthesis` (Arabic voice when the device has one), speech in through `SpeechRecognition` where the browser supports it, with a text fallback everywhere.
+- **Chat + voice** — recorded Arabic phrases when available, server-generated speech with device speech as a fallback, and speech recognition where the browser supports it (text entry remains available). Audio-driven lip-sync uses the speaking level and vowel visemes.
 - **Memory** — a configurable persona plus persistent facts and conversation history per agent, stored in `localStorage`. You can read and delete what an agent remembers.
 - **OpenHands hook** — a clearly marked integration point (`js/openhands.js`). Add your API key in Settings and every agent answers through OpenHands instead of the local engine. The key stays on the device and is never committed.
 
@@ -51,7 +51,9 @@ js/reactions.js       per-region reactions and spoken lines
 js/chat.js            local Egyptian-Arabic intent engine (+ OpenHands handoff)
 js/persona.js         tones, system prompt, capability list
 js/memory.js          local store: agents, facts, history
-js/voice.js           speech out / speech in, iOS-aware
+js/voice.js           browser speech out / speech in, iOS-aware
+js/audio.js            server speech playback and audio-driven mouth cues
+js/phrases.js          bundled phrase library and manifest loading
 js/openhands.js       OpenHands Cloud API integration point
 sw.js                 offline shell
 vendor/               three.js r160 + loaders (no CDN, no build step)
@@ -60,7 +62,7 @@ vendor/               three.js r160 + loaders (no CDN, no build step)
 ## Known limits (v1)
 
 - Not a native Android/iOS build: this is a PWA. Device automation (alarms, calls, opening apps) needs a native shell and is not in this version.
-- The faces are research-grade human scans, not MetaHuman/photo-real. Swapping in a better GLB is a drop-in change.
+- The bundled faces are Rocketbox scans, not MetaHuman/photo-real. Lighting, materials and motion improve their presentation, but true MetaHuman-level skin, hair and facial deformation requires replacing the GLBs with appropriately licensed high-detail models and compatible rigs.
 - Local replies are a rule-based Egyptian-Arabic engine, not an LLM. The OpenHands hook is the path to real reasoning.
 - `readConversation()` in `js/openhands.js` is best-effort: starting a conversation is verified against the documented V1 endpoint, polling the reply is not. Confirm the polling contract against the API reference before relying on it.
 
