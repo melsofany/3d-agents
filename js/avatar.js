@@ -859,6 +859,8 @@ export class AvatarStage {
     }
     const sig = [act.at, act.kind, act.title, act.subtitle, act.detail, (act.lines || []).join('~')].join('|');
     if (sig === this.activitySig) return;
+    // a live browser frame owns the screen while it is up
+    if (this.shotUrl) { this.activitySig = sig; this.lastActivity = act; return; }
     this.activitySig = sig;
     this.lastActivity = act;
     this.#drawActivity(act);
