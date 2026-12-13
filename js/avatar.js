@@ -584,11 +584,116 @@ export class AvatarStage {
     if (!this.screenCtx) return;
     const t = task || {};
     this.lastScreenTask = t;
-    const sig = [t.status, t.title, t.detail, t.progress].join('|');
+    const w = t.web || null;
+    const sig = [
+      t.status, t.title, t.detail, t.progress,
+      w ? [w.state, w.query, (w.results || []).length, (w.results && w.results[0] && w.results[0].title) || '', w.line || ''].join('~') : ''
+    ].join('|');
     if (sig === this.screenSig) return;
     this.screenSig = sig;
-    this.#drawScreen(t);
+    if (w) this.#drawWeb(w);
+    else this.#drawScreen(t);
     if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  /** The monitor as a real screen: live search results, drawn to be read on a phone. */
+  #drawWeb(web) {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const state = web.state || 'loading';
+    const results = web.results || [];
+
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0b1526');
+    bg.addColorStop(1, '#12233c');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // browser-ish bar
+    c.fillStyle = 'rgba(255,255,255,0.08)';
+    c.fillRect(0, 0, W, 96);
+    c.fillStyle = '#7aa2ff';
+    c.fillRect(0, 0, W, 7);
+
+    const pill = { loading: ['بيدور', '#43d18f'], ok: ['نتائج', '#5aa0e0'], error: ['خطأ', '#e0876a'] }[state] || ['بيدور', '#43d18f'];
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.font = `bold 40px ${FONT}`;
+    c.fillStyle = '#dfe8fb';
+    c.fillText('جوجل', W - 330, 50);
+
+    c.font = `bold 28px ${FONT}`;
+    const tw = c.measureText(pill[0]).width;
+    const pillW = tw + 44, pillH = 50;
+    c.fillStyle = pill[1];
+    this.#roundRect(c, 44, 24, pillW, pillH, 25);
+    c.fill();
+    c.fillStyle = '#08111f';
+    c.textAlign = 'center';
+    c.fillText(pill[0], 44 + pillW / 2, 24 + pillH / 2 + 1);
+    c.textAlign = 'right';
+
+    // the question
+    const qText = web.query || '';
+    if (qText) {
+      c.fillStyle = '#8fa3c4';
+      c.font = `24px ${FONT}`;
+      c.fillText('بتدوّر على', W - 330, 128);
+      c.fillStyle = '#ffffff';
+      c.font = `bold 42px ${FONT}`;
+      const qLines = this.#wrap(c, qText, W - 330 - 44, 1);
+      c.fillText(qLines[0] || qText, W - 330, 178);
+    }
+
+    if (state === 'loading') {
+      c.fillStyle = '#cfe0fb';
+      c.font = `bold 44px ${FONT}`;
+      c.fillText(web.line || 'بجيب النتائج…', W - 330, 330);
+      c.fillStyle = '#7f93b4';
+      c.font = `26px ${FONT}`;
+      c.fillText('استنى ثانية واحدة', W - 330, 396);
+      return;
+    }
+
+    if (state === 'error' || !results.length) {
+      c.fillStyle = '#ffd9cc';
+      c.font = `bold 38px ${FONT}`;
+      const lines = this.#wrap(c, web.line || 'مش قادر أوصل', W - 330 - 44, 2);
+      let y = 300;
+      for (const l of lines) { c.fillText(l, W - 330, y); y += 54; }
+      return;
+    }
+
+    // results, four rows that fit the screen
+    let y = 232;
+    const maxRows = 4;
+    for (let i = 0; i < Math.min(results.length, maxRows); i++) {
+      const r = results[i];
+      c.fillStyle = 'rgba(255,255,255,0.05)';
+      this.#roundRect(c, 44, y - 34, W - 88, 104, 18);
+      c.fill();
+
+      c.fillStyle = i === 0 ? '#a8c6ff' : '#dfe8fb';
+      c.font = `bold 30px ${FONT}`;
+      const tLines = this.#wrap(c, r.title || r.url || '', W - 330 - 24, 1);
+      c.fillText(tLines[0] || '', W - 330, y);
+
+      c.fillStyle = '#7f93b4';
+      c.font = `22px ${FONT}`;
+      const meta = (r.domain || '') + (r.snippet ? ' · ' + r.snippet : '');
+      const mLines = this.#wrap(c, meta, W - 330 - 24, 1);
+      c.fillText(mLines[0] || '', W - 330, y + 40);
+      y += 108;
+    }
+
+    c.fillStyle = '#6b7f9e';
+    c.font = `22px ${FONT}`;
+    c.textAlign = 'left';
+    c.fillText('اضغط على الشاشة للتكبير', 44, H - 34);
+    c.textAlign = 'right';
   }
 
   /**
@@ -599,7 +704,9 @@ export class AvatarStage {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
       if (!this.screenCtx) return;
-      this.#drawScreen(this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 });
+      const last = this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 };
+      if (last.web) this.#drawWeb(last.web);
+      else this.#drawScreen(last);
       if (this.screenTexture) this.screenTexture.needsUpdate = true;
     }).catch(() => {});
   }

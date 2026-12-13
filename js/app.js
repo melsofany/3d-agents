@@ -5,7 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine } from './chat.js';
 import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { apiBase, setApiBase, ttsOnServer, health, getTask, warmUp } from './api.js';
+import { apiBase, setApiBase, ttsOnServer, health, getTask, searchWeb, warmUp } from './api.js';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -209,6 +209,7 @@ async function openAgent(id) {
     stage = new AvatarStage($('#stage'));
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
+    if (location.search.includes('debug')) window.__send = send;
     wireStageInput();
   }
 
@@ -314,7 +315,10 @@ async function speakPhrase(id, fallbackText) {
 }
 
 /** Break a reply into speakable chunks at sentence boundaries. */
-function splitSpeech(text, max = 130) {
+// The Gemini voice quota is tiny (a handful of clips a day), so a reply is sent
+// as one request when it fits. Only long replies are split, and then the first
+// piece is already being spoken while the rest is still being synthesized.
+function splitSpeech(text, max = 320) {
   const parts = String(text).replace(/\s+/g, ' ').trim().match(/[^.!؟?…\n]+[.!؟?…]*/g) || [String(text)];
   const out = [];
   let cur = '';
@@ -334,6 +338,8 @@ let taskTimer = null;
 
 async function refreshTask() {
   if (!currentAgentId || !stage) return;
+  // the search results stay up until the person is done looking at them
+  if (state.webUntil && Date.now() < state.webUntil) return;
   const r = await getTask(currentAgentId);
   if (r.ok && r.task) stage.setScreen(r.task);
 }
@@ -380,6 +386,90 @@ async function reactTo(region) {
   setTimeout(() => stage && stage.setExpression('neutral'), 2600);
 }
 
+/* ------------------------------------------------------------- web on screen */
+
+// Ahmed asks out loud: "افتحي جوجل", "دوري على كذا". That is a real search, so the
+// monitor has to show the actual results instead of the agent saying it cannot.
+const WEB_VERBS = '(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فتشي|فتش|هاتي|جيبلي|جيب)';
+const WEB_SITES = '(?:جوجل|قوقل|جوجو|جوجل كروم|جوجل دوت كوم|النت|الإنترنت|الانترنت|المتصفح|google)';
+
+function webIntent(text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  const clean = (q) => String(q || '')
+    .replace(/^(?:لي|ليا|بسرعة|كده|دلوقتي|النهاردة|النهارده)\s+/g, '')
+    .replace(/\s+(?:على|في|ف)\s*(?:جوجل|قوقل|النت|الإنترنت|الانترنت|google)\s*$/i, '')
+    .replace(/[.؟!،,]+$/g, '')
+    .trim();
+
+  // "افتحي جوجل ودوري على كذا" / "افتحي جوجل"
+  let m = new RegExp(`(?:افتحي|افتح|شغلي|شغل|وريني|روحي)\\s+(?:لي\\s+)?${WEB_SITES}(?:\\s+(?:و)?\\s*${WEB_VERBS}\\s+(?:عن|على|ف)?\\s*(.+))?`, 'i').exec(t);
+  if (m) return { query: clean(m[1] || '') };
+
+  // "دوري على أسعار الذهب"
+  m = new RegExp(`${WEB_VERBS}\\s+(?:لي\\s+)?(?:عن|على|ف)\\s+(.+)`, 'i').exec(t);
+  if (m) return { query: clean(m[1]) };
+
+  // "جوجل أسعار الذهب" / "search gold price"
+  m = new RegExp(`^\\s*${WEB_SITES}\\s+(.+)`, 'i').exec(t);
+  if (m) return { query: clean(m[1]) };
+  m = /^\s*(?:search|google)\s+(?:for\s+)?(.+)/i.exec(t);
+  if (m) return { query: clean(m[1]) };
+
+  return null;
+}
+
+async function runWebTask(query) {
+  if (!stage) return false;
+  const intro = query
+    ? `بفتح جوجل وببحث عن ${query}`
+    : 'بفتح جوجل دلوقتي';
+  showSubtitle(intro, 6000);
+  addToLog('agent', intro);
+  store.addMessage(currentAgentId, 'agent', intro);
+  if (stage) stage.setExpression('curious');
+  stage.setScreen({
+    status: 'working',
+    web: { state: 'loading', query, line: 'بجيب النتائج…', results: [] }
+  });
+  state.webUntil = Date.now() + 180000;
+
+  // search while the intro line is still being spoken, so the wait is short
+  const pending = searchWeb(query);
+  await speak(intro);
+  const r = await pending;
+
+  const results = (r.ok && r.data && r.data.results) || [];
+  if (results.length) {
+    stage.setScreen({ status: 'done', web: { state: 'ok', query, results } });
+    state.webUntil = Date.now() + 180000;
+    const top = results[0];
+    const line = `لاقيت ${results.length} نتيجة. أول واحدة: ${top.title}${top.domain ? ' من ' + top.domain : ''}. النتايج على الشاشة قدامك.`;
+    showSubtitle(line, Math.max(6000, Math.min(12000, line.length * 90)));
+    addToLog('agent', line);
+    store.addMessage(currentAgentId, 'agent', line);
+    await speak(line);
+    setTimeout(() => stage && stage.setExpression('neutral'), 1800);
+    return true;
+  }
+
+  const failed = !r.ok || (r.data && r.data.state === 'error');
+  const line = failed
+    ? 'جوجل مردّش عليّ دلوقتي. جرب تاني بعد شوية.'
+    : `جوجل مجابش نتيجة عن ${query}. جرب كلام تاني.`;
+  stage.setScreen({
+    status: 'blocked',
+    web: { state: 'error', query, line, results: [] }
+  });
+  state.webUntil = Date.now() + 60000;
+  showSubtitle(line, 7000);
+  addToLog('agent', line);
+  store.addMessage(currentAgentId, 'agent', line);
+  await speak(line);
+  setTimeout(() => stage && stage.setExpression('neutral'), 1800);
+  return true;
+}
+
 /* --------------------------------------------------------------------- chat */
 
 async function send(text) {
@@ -393,6 +483,13 @@ async function send(text) {
   if (stage) stage.setExpression('curious');
 
   try {
+    const web = webIntent(clean);
+    if (web) {
+      await runWebTask(web.query);
+      state.busy = false;
+      setStatus('جاهزة');
+      return;
+    }
     const res = await chat.reply(clean);
     showSubtitle(res.text, Math.max(4200, Math.min(11000, res.text.length * 90)));
     addToLog('agent', res.text, res.link ? 'OpenHands' : undefined);

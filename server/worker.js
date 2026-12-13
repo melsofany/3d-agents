@@ -566,6 +566,131 @@ async function handleStt(request, env) {
   return json({ text }, 200, env);
 }
 
+/* ------------------------------------------------------------------- screen */
+
+// The monitor in the scene is a real screen, not a picture: a question goes to
+// the server, the server searches the web and hands back what to draw on it.
+const screenCache = new Map();          // query -> {at, payload}
+const SCREEN_TTL = 10 * 60 * 1000;
+
+function unescapeHtml(html) {
+  return String(html)
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
+    .replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ').replace(/&#x2F;/g, '/');
+}
+
+function stripTags(html) {
+  return unescapeHtml(String(html).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+/** DuckDuckGo's plain HTML endpoint: no key, no quota, real results. */
+async function ddgHtml(query, env) {
+  const res = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&kl=eg-ar', {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+      'Accept-Language': 'ar,en;q=0.8'
+    }
+  });
+  if (!res.ok) return { error: 'ddg_' + res.status };
+  const html = await res.text();
+  const results = [];
+  const linkRe = /<a[^>]+class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  const snipRe = /<a[^>]+class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+  const snippets = [];
+  let m;
+  while ((m = snipRe.exec(html)) && snippets.length < 12) snippets.push(stripTags(m[1]));
+  let i = 0;
+  while ((m = linkRe.exec(html)) && results.length < 6) {
+    let href = unescapeHtml(m[1]);
+    const wrapped = /uddg=([^&]+)/.exec(href);
+    if (wrapped) href = decodeURIComponent(wrapped[1]);
+    if (href.startsWith('//')) href = 'https:' + href;
+    const title = stripTags(m[2]);
+    if (!title || !/^https?:/.test(href)) continue;
+    let domain = '';
+    try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    results.push({ title, url: href, domain, snippet: snippets[i] || '' });
+    i++;
+  }
+  return results.length ? { results, engine: 'duckduckgo' } : { error: 'ddg_empty' };
+}
+
+/** Lite endpoint as a second shot when the HTML page comes back empty. */
+async function ddgLite(query) {
+  const res = await fetch('https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(query), {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+      'Accept-Language': 'ar,en;q=0.8'
+    }
+  });
+  if (!res.ok) return { error: 'ddg_lite_' + res.status };
+  const html = await res.text();
+  const results = [];
+  const linkRe = /<a[^>]+class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  const snipRe = /<td[^>]+class="result-snippet"[^>]*>([\s\S]*?)<\/td>/g;
+  const snippets = [];
+  let m;
+  while ((m = snipRe.exec(html)) && snippets.length < 12) snippets.push(stripTags(m[1]));
+  let i = 0;
+  while ((m = linkRe.exec(html)) && results.length < 6) {
+    let href = unescapeHtml(m[1]);
+    const wrapped = /uddg=([^&]+)/.exec(href);
+    if (wrapped) href = decodeURIComponent(wrapped[1]);
+    if (href.startsWith('//')) href = 'https:' + href;
+    const title = stripTags(m[2]);
+    if (!title || !/^https?:/.test(href)) continue;
+    let domain = '';
+    try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch (e) { domain = ''; }
+    results.push({ title, url: href, domain, snippet: snippets[i] || '' });
+    i++;
+  }
+  return results.length ? { results, engine: 'duckduckgo-lite' } : { error: 'ddg_lite_empty' };
+}
+
+async function handleScreen(request, url, env) {
+  const t0 = Date.now();
+  let query = '';
+  if (request.method === 'GET') query = url.searchParams.get('q') || '';
+  else {
+    const body = await request.json().catch(() => ({}));
+    query = body.query || '';
+  }
+  query = String(query).replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!query) {
+    return json({ state: 'ok', query: '', engine: 'none', results: [], note: 'قوللي أدور على إيه', ms: 0 }, 200, env);
+  }
+  const cached = screenCache.get(query.toLowerCase());
+  if (cached && Date.now() - cached.at < SCREEN_TTL) {
+    return json({ ...cached.payload, cached: true, ms: Date.now() - t0 }, 200, env);
+  }
+
+  let out = await ddgHtml(query, env);
+  if (out.error) out = await ddgLite(query);
+  if (out.error) {
+    return json({ state: 'error', query, engine: 'duckduckgo', error: out.error, results: [], ms: Date.now() - t0 }, 200, env);
+  }
+  const payload = {
+    state: 'ok',
+    query,
+    engine: out.engine,
+    count: out.results.length,
+    results: out.results.map((r) => ({
+      title: r.title.slice(0, 140),
+      url: r.url.slice(0, 300),
+      domain: r.domain,
+      snippet: r.snippet.slice(0, 220)
+    })),
+    fetchedAt: new Date().toISOString()
+  };
+  screenCache.set(query.toLowerCase(), { at: Date.now(), payload });
+  if (screenCache.size > 200) {
+    const oldest = [...screenCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 50);
+    for (const [k] of oldest) screenCache.delete(k);
+  }
+  return json({ ...payload, ms: Date.now() - t0 }, 200, env);
+}
+
 /* --------------------------------------------------------------------- task */
 
 // What each agent is working on right now. The 3D monitor reads this.
@@ -632,11 +757,14 @@ export default {
           ],
           chatCooling: [...chatCooldown.entries()].filter(([, until]) => Date.now() < until).map(([id]) => id),
           freeTtsFallback: true,
+          screenSearch: true,
           geminiQuotaBlockedUntil: quotaBlocked() ? new Date(quota.until).toISOString() : null,
           geminiQuotaReason: quota.reason || null,
           cacheEntries: ttsCache.size,
           tasks: tasks.size
         }, 200, env);
+      } else if (url.pathname === '/screen') {
+        out = await handleScreen(request, url, env);
       } else if (url.pathname === '/task') {
         out = await handleTask(request, url, env);
       } else if (request.method !== 'POST') {
