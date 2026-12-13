@@ -42,6 +42,39 @@ const BONE_REGIONS = [
 // the sole sits a hair above the floor so it never clips into it
 const GROUND_Y = 0.005;
 
+// Build a physical skin material from the model's standard one, keeping its textures,
+// skinning and morph-target flags so the animation and lip sync still work.
+function skinMaterialFrom(src) {
+  const m = new THREE.MeshPhysicalMaterial({
+    name: src.name,
+    color: src.color,
+    map: src.map,
+    normalMap: src.normalMap,
+    normalScale: src.normalScale,
+    roughnessMap: src.roughnessMap,
+    aoMap: src.aoMap,
+    aoMapIntensity: src.aoMapIntensity,
+    emissive: src.emissive,
+    emissiveMap: src.emissiveMap,
+    alphaMap: src.alphaMap,
+    alphaTest: src.alphaTest,
+    transparent: src.transparent,
+    opacity: src.opacity,
+    side: src.side,
+    roughness: Math.max(src.roughness ?? 0.6, 0.5),
+    metalness: 0,
+    specularIntensity: 0.4,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.45,
+    envMapIntensity: 0.45,
+  });
+  m.skinning = src.skinning;
+  m.morphTargets = src.morphTargets;
+  m.morphNormals = src.morphNormals;
+  m.vertexColors = src.vertexColors;
+  return m;
+}
+
 const normBone = (name) => String(name || '').replace(/\s+/g, '_');
 
 const EXPRESSIONS = {
@@ -531,10 +564,10 @@ export class AvatarStage {
         if (o.material) {
           o.material.envMapIntensity = 0.72;
           if (o.material.map) o.material.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-          // skin is not a glossy plastic: keep a soft sheen, avoid hot specular spots
-          if (/skin|body|head|face|arm|leg|hand|foot/i.test(o.material.name || '') && o.material.roughness !== undefined) {
-            o.material.roughness = Math.max(o.material.roughness, 0.5);
-            o.material.envMapIntensity = 0.45;
+          // skin: a physical material gives a faint oily sheen (clearcoat) and a softer
+          // specular, which reads as skin rather than plastic
+          if (/skin|body|head|face|arm|leg|hand|foot/i.test(o.material.name || '') && o.material.isMeshStandardMaterial && !o.material.isMeshPhysicalMaterial) {
+            o.material = skinMaterialFrom(o.material);
           }
           o.castShadow = true;
           o.receiveShadow = true;
