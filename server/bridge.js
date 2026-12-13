@@ -360,6 +360,43 @@ function base64ToBytes(b64) {
   return out;
 }
 
+// Groq's Arabic speech model answers in about a second, which is what the app
+// needs. Voices are fixed by the provider: three women, three men.
+const GROQ_TTS_MODEL = 'canopylabs/orpheus-arabic-saudi';
+const GROQ_VOICES = {
+  female: ['noura', 'aisha', 'lulwa'],
+  male: ['fahad', 'sultan', 'abdullah']
+};
+const GROQ_ALL = new Set([...GROQ_VOICES.female, ...GROQ_VOICES.male]);
+
+export async function groqSpeech({ text, voice, gender, env }) {
+  if (!env.GROQ_API_KEY) {
+    return { error: 'groq_key_missing', status: 501, body: { error: 'groq_key_missing', hint: 'set GROQ_API_KEY on the service' } };
+  }
+  const wanted = String(voice || '').trim().toLowerCase();
+  const pick = GROQ_ALL.has(wanted)
+    ? wanted
+    : (String(gender || '').toLowerCase() === 'male' ? GROQ_VOICES.male[0] : GROQ_VOICES.female[0]);
+
+  let res;
+  try {
+    res = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.GROQ_API_KEY },
+      body: JSON.stringify({ model: env.GROQ_TTS_MODEL || GROQ_TTS_MODEL, input: text, voice: pick, response_format: 'wav' })
+    });
+  } catch (e) {
+    return { error: 'groq_network', status: 502, body: { error: 'groq_network' } };
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    return { error: 'groq_' + res.status, status: res.status === 429 ? 503 : 502, body: { error: 'groq_' + res.status, voice: pick, detail: String(detail).slice(0, 200) } };
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 1000) return { error: 'groq_empty_audio', status: 502, body: { error: 'groq_empty_audio', voice: pick } };
+  return { bytes, voice: pick };
+}
+
 /**
  * Ask Gemini for speech and hand back WAV bytes. No fallback of any kind: a key
  * that cannot use the model is a 501 with the model's own words, so nobody sits
@@ -450,6 +487,12 @@ export async function ttsShim(body, env, store) {
 
   // The same Gemini voice the assistant speaks with, called from here instead of
   // waiting for a round trip: one to three seconds instead of half a minute.
+  if (mode === 'groq') {
+    const out = await groqSpeech({ text, voice: body.voice, gender: body.gender, env });
+    if (out.error) return json(out.body || { error: out.error }, out.status || 502, env);
+    return binary(out.bytes, 'audio/wav', { 'X-TTS-Provider': 'groq', 'X-TTS-Voice': out.voice }, env);
+  }
+
   if (mode === 'gemini') {
     const out = await geminiSpeech({ text, voice: body.voice, style: body.style, env });
     if (out.error) return json(out.body || { error: out.error }, out.status || 502, env);
