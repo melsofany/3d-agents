@@ -219,21 +219,21 @@ export class AvatarStage {
 
     // desk
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.55, metalness: 0.08 });
-    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.6), woodMat);
-    deskTop.position.set(-0.95, 0.74, -0.95);
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.66), woodMat);
+    deskTop.position.set(-0.80, 0.74, -0.95);
     room.add(deskTop);
     const legMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6, metalness: 0.3 });
-    [[-1.46, -1.2], [-0.46, -1.2], [-1.46, -0.7], [-0.46, -0.7]].forEach(([x, z]) => {
+    [[-1.50, -1.24], [-0.12, -1.24], [-1.50, -0.68], [-0.12, -0.68]].forEach(([x, z]) => {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), legMat);
       leg.position.set(x, 0.36, z);
       room.add(leg);
     });
 
     // monitor on the desk: a real screen that shows what the agent is doing
-    const monW = 0.58, monH = 0.35;
+    const monW = 0.92, monH = 0.55;
     const monGroup = new THREE.Group();
-    monGroup.position.set(-0.62, 0.77, -0.82);
-    monGroup.rotation.y = 0.44;
+    monGroup.position.set(-0.72, 0.77, -0.80);
+    monGroup.rotation.y = 0.40;
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.02, 18), new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.6, metalness: 0.4 }));
     stand.position.y = 0.01;
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.03), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.6, metalness: 0.4 }));
@@ -271,15 +271,15 @@ export class AvatarStage {
 
     // desk lamp with warm glow
     const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), legMat);
-    lampArm.position.set(-0.5, 0.96, -1.1);
+    lampArm.position.set(-1.42, 0.96, -1.12);
     lampArm.rotation.z = 0.25;
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.13, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide }));
-    shade.position.set(-0.42, 1.14, -1.1);
+    shade.position.set(-1.34, 1.14, -1.12);
     shade.rotation.z = -0.35;
     room.add(lampArm, shade);
 
     const lampLight = new THREE.PointLight(0xffd9a8, 6.5, 3.2, 2);
-    lampLight.position.set(-0.42, 1.08, -1.08);
+    lampLight.position.set(-1.34, 1.08, -1.10);
     room.add(lampLight);
 
     // plant
