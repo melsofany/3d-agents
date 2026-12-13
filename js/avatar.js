@@ -947,6 +947,100 @@ export class AvatarStage {
     c.textAlign = 'right';
   }
 
+  /**
+   * Put a real browser frame on the monitor: the server screenshots the page the
+   * agent is working on and this shows it, refreshed while the page is live.
+   */
+  setShot(url, { label = '' } = {}) {
+    if (!this.screenCtx || !url) return false;
+    this.shotUrl = url;
+    this.shotLabel = label;
+    this.shotState = 'loading';
+    this.#drawShotFrame();
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { this.shotImage = img; this.shotState = 'ok'; this.#drawShotFrame(); };
+    img.onerror = () => { this.shotState = 'error'; this.#drawShotFrame(); };
+    img.src = url;
+    return true;
+  }
+
+  /** Keep the monitor following the real page. */
+  startShotLoop(url, everyMs = 1500, label = '') {
+    this.stopShotLoop();
+    if (!url) return;
+    this.shotUrl = url;
+    if (label) this.shotLabel = label;
+    const grab = () => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        this.shotImage = img;
+        this.shotState = 'ok';
+        this.#drawShotFrame();
+      };
+      img.onerror = () => {
+        if (!this.shotImage) { this.shotState = 'error'; this.#drawShotFrame(); }
+      };
+      img.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+    };
+    grab();
+    this.shotTimer = setInterval(grab, Math.max(700, everyMs));
+  }
+
+  stopShotLoop() {
+    if (this.shotTimer) clearInterval(this.shotTimer);
+    this.shotTimer = null;
+  }
+
+  get showingShot() { return !!this.shotUrl; }
+
+  #drawShotFrame() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+
+    c.fillStyle = '#0a1322';
+    c.fillRect(0, 0, W, H);
+
+    if (this.shotImage && this.shotState === 'ok') {
+      const img = this.shotImage;
+      const barH = 54;
+      const availH = H - barH;
+      const scale = Math.max(W / img.width, availH / img.height);
+      const dw = img.width * scale, dh = img.height * scale;
+      c.drawImage(img, (W - dw) / 2, barH + (availH - dh) / 2, dw, dh);
+    }
+
+    c.fillStyle = 'rgba(8,17,31,0.92)';
+    c.fillRect(0, 0, W, 54);
+    const live = this.shotState === 'ok';
+    c.beginPath();
+    c.arc(34, 27, 9, 0, Math.PI * 2);
+    c.fillStyle = live ? '#43d18f' : (this.shotState === 'error' ? '#e0876a' : '#e0c86a');
+    c.fill();
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.fillStyle = '#dfe8fb';
+    c.font = `bold 24px ${FONT}`;
+    c.fillText(this.shotLabel || 'متصفح حقيقي', W - 24, 28);
+
+    if (this.shotState === 'loading' && !this.shotImage) {
+      c.textAlign = 'center';
+      c.fillStyle = '#9fb3d1';
+      c.font = `bold 34px ${FONT}`;
+      c.fillText('بفتح الصفحة…', W / 2, H / 2);
+    } else if (this.shotState === 'error') {
+      c.textAlign = 'center';
+      c.fillStyle = '#ffd9cc';
+      c.font = `bold 32px ${FONT}`;
+      c.fillText('مش قادر أجيب صورة الصفحة', W / 2, H / 2);
+    }
+    c.textAlign = 'right';
+  }
+
   /** The monitor as a real screen: live search results, drawn to be read on a phone. */
   #drawWeb(web) {
     const c = this.screenCtx;
@@ -1055,7 +1149,8 @@ export class AvatarStage {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
       if (!this.screenCtx) return;
-      if (this.lastActivity) this.#drawActivity(this.lastActivity);
+      if (this.shotUrl) this.#drawShotFrame();
+      else if (this.lastActivity) this.#drawActivity(this.lastActivity);
       else {
         const last = this.lastScreenTask || { status: 'ready', title: '', detail: '', progress: 0 };
         if (last.web) this.#drawWeb(last.web);
