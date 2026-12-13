@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "format": "wav",
+  "format": "m4a",
   "sampleRate": 24000,
   "channels": 1,
-  "path": "assets/audio/{voice}/{id}.wav",
+  "path": "assets/audio/{voice}/{id}.m4a",
   "note": "Fixed lines recorded per agent. The app plays these locally before it calls the server.",
   "folders": {
     "layla": "layla",

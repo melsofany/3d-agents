@@ -502,7 +502,10 @@ export class AvatarStage {
 
   #endOneShot() {
     if (!this.oneShot) return;
-    this.oneShot.fadeOut(0.5);
+    const done = this.oneShot;
+    done.fadeOut(0.5);
+    // release the clamped last frame, otherwise its pose keeps bleeding in
+    setTimeout(() => { try { done.stop(); } catch (e) { /* already stopped */ } }, 600);
     this.oneShot = null;
     if (this.baseAction) {
       this.baseAction.reset().fadeIn(0.55).play();
@@ -812,10 +815,13 @@ export class AvatarStage {
     // every few seconds, let the idle breathe into a small look-around so she
     // never sits frozen; only when no reaction is playing
     if (!this.nextAmbient) this.nextAmbient = now + 6000 + Math.random() * 5000;
+    // safety: a one-shot that never reported finished must not hold the pose
+    if (this.oneShot && this.oneShotUntil && now > this.oneShotUntil + 800) this.#endOneShot();
     if (!this.oneShot && now > this.nextAmbient) {
       // a weighted pool of real ambient clips from the pack, so she doesn't repeat one motion
-      const pool = ['idle_look_around', 'idle_look_around', 'yawn', 'drink', 'phone_text', 'newspaper']
-        .filter(n => this.clips && this.clips[n]);
+      // Only clips that keep the standing idle pose. Prop and phone clips bend
+      // the spine and twist an arm across the chest, which reads as broken.
+      const pool = ['idle_look_around'].filter(n => this.clips && this.clips[n]);
       if (pool.length) this.playOnce(pool[Math.floor(Math.random() * pool.length)], { fade: 0.9 });
       this.nextAmbient = now + 9000 + Math.random() * 7000;
     }

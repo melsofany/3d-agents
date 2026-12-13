@@ -2,7 +2,7 @@
 // acknowledgements, status lines. Playing a local file is instant, works
 // offline and costs nothing, so the server is only used for free-form replies.
 //
-// Files live at assets/audio/{voice}/{id}.wav and are described by
+// Files live at assets/audio/{voice}/{id}.m4a (AAC, 48 kbps mono) and are described by
 // assets/audio/manifest.json. A line with no file listed falls back to the
 // server, so a missing clip never breaks anything.
 
@@ -30,7 +30,7 @@ export function phraseUrl(avatar, id) {
   const v = voiceOf(avatar);
   const own = manifest.agents && manifest.agents[v] && manifest.agents[v].phrases;
   if ((own && own[id]) || (manifest.common && manifest.common[id])) {
-    return `assets/audio/${v}/${id}.wav`;
+    return `assets/audio/${v}/${id}.m4a`;
   }
   return null;
 }
