@@ -230,7 +230,7 @@ async function openAgent(id) {
   try {
     await loadPhrases();
     // The clip set is chosen by gender, so it has to be known before the model loads.
-    stage.gender = agent.gender || agent.voiceGender || 'female';
+    stage.gender = agent.gender || agent.voiceGender || av.gender || 'female';
     await stage.load(av.file, (p) => {
       el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
     });
