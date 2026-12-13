@@ -24,19 +24,40 @@ export function toneOf(name) {
 
 export function systemPrompt(profile, facts) {
   const tone = toneOf(profile.tone);
+  const male = profile.gender === 'male' || profile.voiceGender === 'male';
   const factsBlock = facts.length
     ? facts.map(f => '- ' + f.text).join('\n')
     : '- (لا يوجد شيء محفوظ بعد)';
+  const self = male ? 'مساعد شخصي' : 'مساعدة شخصية';
+  const genderLine = male
+    ? 'أنت راجل. اتكلم بصيغة المذكر في كل الأفعال والصفات (أنا واقف، مش قادر، جاهز، عرفت). ممنوع صيغة المؤنث.'
+    : 'أنت بنت. اتكلم بصيغة المؤنث في كل الأفعال والصفات (أنا واقفة، مش قادرة، جاهزة، عرفت). ممنوع صيغة المذكر.';
   return [
-    `أنت ${profile.agentName}، مساعدة شخصية على موبايل ${profile.userName || 'المستخدم'}.`,
+    `أنت ${profile.agentName}، ${self} على موبايل ${profile.userName || 'المستخدم'}.`,
+    genderLine,
+    profile.character ? `شخصيتك ثابتة: ${profile.character}. متغيرهاش من رد لرد.` : '',
     `اتكلم بالمصري، أسلوبك ${tone.style}`,
     'ردودك قصيرة (سطرين لثلاثة كحد أقصى) لأنها بتتقال بصوت وبتظهر كترجمة على الشاشة.',
-    'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده، ارفضي بلطف وارجعي للحاجة المفيدة.',
-    'لو مش متأكدة من معلومة، قولي إنك مش متأكدة بدل ما تخترعي.',
+    'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده، ارفض بلطف وارجع للحاجة المفيدة.',
+    male
+      ? 'لو مش متأكد من معلومة، قول إنك مش متأكد بدل ما تخترع.'
+      : 'لو مش متأكدة من معلومة، قولي إنك مش متأكدة بدل ما تخترعي.',
     '',
     'حاجات متخزنة عن المستخدم:',
     factsBlock
-  ].join('\n');
+  ].filter(Boolean).join('\n');
+}
+
+/** Fixed opener lines, in the agent's own gender. */
+export function openersFor(profile) {
+  const male = profile && (profile.gender === 'male' || profile.voiceGender === 'male');
+  if (!male) return (TONES[profile && profile.tone] || TONES.warm).opener;
+  const map = {
+    warm: ['تحت أمرك', 'أنا معاك', 'قول محتاج إيه'],
+    direct: ['اتفضل', 'قول', 'إيه المطلوب'],
+    playful: ['أهلاً بيك', 'نورت', 'قول بقى']
+  };
+  return map[profile.tone] || map.warm;
 }
 
 export const CAPABILITIES = [
