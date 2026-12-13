@@ -1501,9 +1501,20 @@ export class AvatarStage {
     // used before measured the mesh, not the animated feet, so the figure hovered ~17 cm up.
     if (this.mixer && this.avatar && this.feetBones.length) {
       this.avatar.updateMatrixWorld(true);
-      let lowest = Infinity;
-      for (const b of this.feetBones) lowest = Math.min(lowest, b.matrixWorld.elements[13]);
-      if (Number.isFinite(lowest)) this.avatar.position.y -= (lowest - GROUND_Y);
+      if (this.seated) {
+        // Seated: the soles are not on the floor, so planting them would push the
+        // whole body up and she would read as standing. Anchor the pelvis on the
+        // seat instead, which is what makes a sit look like a sit.
+        const pelvis = this.bones['Bip01_Pelvis'];
+        if (pelvis) {
+          const py = pelvis.matrixWorld.elements[13];
+          if (Number.isFinite(py)) this.avatar.position.y += ((this.seatY || 0.44) - py);
+        }
+      } else {
+        let lowest = Infinity;
+        for (const b of this.feetBones) lowest = Math.min(lowest, b.matrixWorld.elements[13]);
+        if (Number.isFinite(lowest)) this.avatar.position.y -= (lowest - GROUND_Y);
+      }
     }
 
     // speaking: loop the talk clip under the voice, with a short hold so the body

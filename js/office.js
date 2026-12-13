@@ -260,6 +260,9 @@ function buildRoom(stage, { models, tex }) {
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
   stage.chairSpot = { x: LAYOUT.chair.x, z: LAYOUT.chair.z, yaw: Math.PI + 0.30 };
+  // Seat height, so a seated pose puts the pelvis on the chair instead of the floor.
+  const chairBox = new THREE.Box3().setFromObject(chair);
+  stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
   const guestChair = stand(models.chair, LAYOUT.guestChair);
   dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
