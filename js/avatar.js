@@ -77,6 +77,9 @@ export class AvatarStage {
     this.morphState = new Map();
     this.morphTargets = new Map();
     this.blink = { next: 1.5, phase: 0, t: 0 };
+    // eyes need a life of their own: a gaze that only follows a finger freezes
+    // into a doll stare the moment nobody touches the screen
+    this.gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 0, movedAt: -1e9 };
     this.lipLevel = 0;
     this.lipTarget = 0;
     this.gesture = { tilt: 0, yaw: 0, lean: 0, shake: 0, target: { tilt: 0, yaw: 0, lean: 0, shake: 0 }, until: 0 };
@@ -546,6 +549,7 @@ export class AvatarStage {
 
   setPointer(nx, ny) {
     this.pointerTarget.set(nx, ny);
+    this.gaze.movedAt = performance.now();
   }
 
   setLip(level) { this.lipTarget = Math.max(0, Math.min(1, level)); }
@@ -846,6 +850,25 @@ export class AvatarStage {
     this.avatar.position.z = this.rootOffset.z;
     this.avatar.rotation.y = this.rootYaw;
 
+    // gaze: when the user is not moving a finger the eyes run their own small
+    // saccades, and while she talks they keep coming back to the person
+    const gaze = this.gaze;
+    const speaking = this.lipLevel > 0.06;
+    if (now - gaze.movedAt < 2200) {
+      gaze.tx = this.pointer.x;
+      gaze.ty = -this.pointer.y;
+    } else if (now > gaze.next) {
+      const spreadX = speaking ? 0.34 : 0.62;
+      const spreadY = speaking ? 0.15 : 0.30;
+      gaze.tx = (Math.random() * 2 - 1) * spreadX + (speaking ? 0 : -0.10);
+      gaze.ty = (Math.random() * 2 - 1) * spreadY;
+      // a glance holds for a beat or two, and about a quarter are quick darts
+      gaze.next = now + (Math.random() < 0.25 ? 520 + Math.random() * 420 : 1500 + Math.random() * 2600);
+    }
+    // real saccades land in ~80ms, so the eyes get there much faster than the head
+    gaze.x = damp(gaze.x, gaze.tx, 17, dt);
+    gaze.y = damp(gaze.y, gaze.ty, 17, dt);
+
     // head tracking + gesture, applied on top of the animated pose
     const head = this.bones['Bip01_Head'];
     const neck = this.bones['Bip01_Neck'];
@@ -853,8 +876,10 @@ export class AvatarStage {
     // breathing that drifts instead of ticking like a metronome
     this.breathT = (this.breathT || 0) + dt * (0.20 + 0.05 * Math.sin(now * 0.00007));
     const breath = Math.sin(this.breathT * Math.PI * 2) * 0.0068;
-    const yaw = this.pointer.x * 0.42 + g.yaw + sway;
-    const pitch = -this.pointer.y * 0.22;
+    const yaw = this.pointer.x * 0.42 + gaze.x * 0.10 + g.yaw + sway;
+    // while she speaks the head makes the small nods that carry emphasis
+    const nod = speaking ? (Math.sin(now * 0.0042) * 0.013 + Math.sin(now * 0.0011) * 0.007) * Math.min(1, this.lipLevel * 1.6) : 0;
+    const pitch = -this.pointer.y * 0.22 + gaze.y * 0.05 + nod;
     const roll = g.tilt + this.gesture.shake * Math.sin(now * 0.03) * 0.08;
     _e.set(pitch * 0.45, yaw * 0.45, roll * 0.45, 'YXZ');
     const q = _q.setFromEuler(_e);
@@ -901,9 +926,9 @@ export class AvatarStage {
     this.lipLevel = damp(this.lipLevel, this.lipTarget, 12, dt);
     this.#updateLips(now);
 
-    // eye look toward the camera when idle
-    const lookX = this.pointer.x;
-    const lookY = -this.pointer.y;
+    // eye look: the gaze value above, not the raw finger position
+    const lookX = gaze.x;
+    const lookY = -gaze.y;
     const lookW = 0.35;
     this.morphTargets.set(LOOK_MORPHS[0][0], Math.max(0, -lookX) * lookW);
     this.morphTargets.set(LOOK_MORPHS[0][1], Math.max(0, lookX) * lookW);
