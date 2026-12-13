@@ -41,8 +41,10 @@ const LAYOUT = {
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
   home: { x: -0.34, z: -1.62 },
-  // The company sign on the wall behind the desk, big enough to read from the camera.
-  art: { x: 0.44, y: 1.60, w: 0.92, h: 0.74 },
+  art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
+  // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
+  // clear of the screen and of her.
+  flag: { x: 0.02, z: -1.00, h: 0.23 },
   clock: { x: -1.88, y: 1.72, r: 0.21 }
 };
 
@@ -310,6 +312,12 @@ function buildRoom(stage, { models, tex }) {
   monitor.position.set(LAYOUT.monitor.x, deskTop, LAYOUT.monitor.z);
   monitor.rotation.y = LAYOUT.monitor.ry;
   room.add(monitor);
+
+  // The company flag, on the desk's right corner where it clears both the screen
+  // and her.
+  const flag = buildDeskFlag(LAYOUT.flag);
+  flag.position.y = deskTop;
+  room.add(flag);
   stage.monitor = monitor;
 
   // Home position: behind her desk. avatar.js reads this for idle, walk and stand.
@@ -323,49 +331,109 @@ function buildRoom(stage, { models, tex }) {
 
   // Something on the bare wall above the desk: a framed print, built here so it
   // costs no download.
-  const art = buildBrandPlate(LAYOUT.art);
+  const art = buildFramedPrint(LAYOUT.art);
   room.add(art);
   room.add(buildWallClock(LAYOUT.clock));
 
   return room;
 }
 
-// The company sign: the real logo printed on a warm card inside a wood frame.
-// The logo art itself is transparent, so the card gives it something light to sit
-// on against the dark wall without a stark white rectangle.
-function buildBrandPlate({ x = 0, y = 1.6, w = 0.9, h = 0.72 } = {}) {
+// A small framed print for the wall: a wood frame and a warm abstract canvas.
+function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
   const g = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x5d4029, roughness: 0.6, metalness: 0.05 });
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.07, h + 0.07, 0.035), frameMat);
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.55, metalness: 0.05 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, h + 0.06, 0.03), frameMat);
   frame.castShadow = true;
   g.add(frame);
 
-  const card = new THREE.Mesh(
-    new THREE.PlaneGeometry(w, h),
-    new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.9 })
-  );
-  card.position.z = 0.019;
-  g.add(card);
-
-  new THREE.TextureLoader().load('assets/brand/alkhedivi-logo.png', (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const img = tex.image || {};
-    const aspect = (img.width && img.height) ? img.width / img.height : 1.25;
-    const maxW = w * 0.82;
-    const maxH = h * 0.82;
-    let lw = maxW;
-    let lh = lw / aspect;
-    if (lh > maxH) { lh = maxH; lw = lh * aspect; }
-    const logo = new THREE.Mesh(
-      new THREE.PlaneGeometry(lw, lh),
-      new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.8 })
-    );
-    logo.position.z = 0.022;
-    g.add(logo);
-  });
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 192;
+  const c = cv.getContext('2d');
+  const grad = c.createLinearGradient(0, 0, 256, 192);
+  grad.addColorStop(0, '#e8d7bd');
+  grad.addColorStop(0.55, '#c69a6a');
+  grad.addColorStop(1, '#6f5a44');
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 256, 192);
+  c.fillStyle = 'rgba(255,255,255,0.35)';
+  c.beginPath(); c.arc(78, 62, 26, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(60,45,30,0.45)';
+  c.beginPath(); c.moveTo(0, 192); c.lineTo(96, 96); c.lineTo(180, 192); c.closePath(); c.fill();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  print.position.z = 0.017;
+  g.add(print);
 
   g.position.set(x, y, -2.06);
+  return g;
+}
+
+// The cloth: white, a thin gold border, the company logo in the middle.
+function flagTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 384;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fbf8f3';
+  c.fillRect(0, 0, 512, 384);
+  c.strokeStyle = '#d8a441';
+  c.lineWidth = 10;
+  c.strokeRect(5, 5, 502, 374);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const img = new Image();
+  img.onload = () => {
+    const maxW = 300, maxH = 220;
+    const k = Math.min(maxW / img.width, maxH / img.height);
+    const w = img.width * k, h = img.height * k;
+    c.drawImage(img, (512 - w) / 2, (384 - h) / 2, w, h);
+    tex.needsUpdate = true;
+  };
+  img.src = 'assets/brand/alkhedivi-logo.png';
+  return tex;
+}
+
+// A table flag on a metal stand: base, pole, finial, and cloth that hangs with a
+// slight curve so it reads as fabric instead of a flat card.
+function buildDeskFlag({ x = 0, z = 0, h = 0.23 } = {}) {
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0xd9d9d9, metalness: 0.95, roughness: 0.2 });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.037, 0.012, 28), metal);
+  base.position.y = 0.006;
+  base.castShadow = true;
+  g.add(base);
+
+  const poleH = h - 0.03;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, poleH, 12), metal);
+  pole.position.y = poleH / 2 + 0.012;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 10), metal);
+  finial.position.y = h - 0.008;
+  g.add(finial);
+
+  const cw = 0.135, ch = 0.10;
+  const geo = new THREE.PlaneGeometry(cw, ch, 24, 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) / cw + 0.5;   // 0 at the pole, 1 at the free edge
+    const v = pos.getY(i) / ch + 0.5;
+    pos.setZ(i, Math.sin(u * Math.PI * 1.9 + 0.5) * 0.013 * u + Math.sin(v * Math.PI) * 0.004 * u);
+    pos.setY(i, pos.getY(i) - Math.pow(u, 1.7) * ch * 0.6);   // the free edge droops
+  }
+  geo.computeVertexNormals();
+
+  const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    map: flagTexture(), side: THREE.DoubleSide, roughness: 0.88
+  }));
+  cloth.castShadow = true;
+  cloth.position.set(0.004 + cw / 2, h - 0.022 - ch / 2, 0);
+  g.add(cloth);
+
+  g.position.set(x, 0, z);
+  g.rotation.y = 0.30;   // angled toward the camera, like a real desk flag
   return g;
 }
 
