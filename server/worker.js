@@ -20,7 +20,9 @@
  *
  * Secrets (env vars, never in the repo):
  *   BRIDGE_TOKEN        shared token required on every data route
- *   AUDIO_MODE          instinct (default) | disabled
+ *   AUDIO_MODE          instinct (default) | gemini | disabled
+ *                       gemini renders speech here in 1-3s with GEMINI_API_KEY
+ *   GEMINI_TTS_MODEL    override the speech model (default gemini-2.5-flash-preview-tts)
  *   GEMINI_API_KEY      chat + speech-to-text
  *   OPENHANDS_API_KEY   optional, chat via OpenHands
  *   ALLOWED_ORIGIN      e.g. https://melsofany.github.io

@@ -320,6 +320,100 @@ export async function handleBridge(request, url, env, store) {
 
 /* --------------------------------------------------------------- audio shim */
 
+const GEMINI_TTS_DEFAULT = 'gemini-2.5-flash-preview-tts';
+const GEMINI_VOICES = new Set([
+  'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
+  'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
+  'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima',
+  'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
+  'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'
+]);
+
+/** Wrap raw 16-bit mono PCM in a WAV header, which is what the app plays. */
+export function pcmToWav(pcm, sampleRate = 24000, channels = 1, bits = 16) {
+  const bytes = pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm);
+  const blockAlign = channels * (bits / 8);
+  const out = new Uint8Array(44 + bytes.length);
+  const view = new DataView(out.buffer);
+  const ascii = (off, str) => { for (let i = 0; i < str.length; i++) out[off + i] = str.charCodeAt(i); };
+  ascii(0, 'RIFF');
+  view.setUint32(4, 36 + bytes.length, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  view.setUint32(16, 16, true);            // PCM chunk size
+  view.setUint16(20, 1, true);             // PCM
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bits, true);
+  ascii(36, 'data');
+  view.setUint32(40, bytes.length, true);
+  out.set(bytes, 44);
+  return out;
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Ask Gemini for speech and hand back WAV bytes. No fallback of any kind: a key
+ * that cannot use the model is a 501 with the model's own words, so nobody sits
+ * waiting for audio that is never coming.
+ */
+export async function geminiSpeech({ text, voice, style, env }) {
+  if (!env.GEMINI_API_KEY) {
+    return { error: 'gemini_key_missing', status: 501, body: { error: 'gemini_key_missing', hint: 'set GEMINI_API_KEY on the service' } };
+  }
+  const model = env.GEMINI_TTS_MODEL || GEMINI_TTS_DEFAULT;
+  const wanted = String(voice || '').trim();
+  const voiceName = GEMINI_VOICES.has(wanted) ? wanted : 'Kore';
+  const spoken = style ? `${String(style).slice(0, 160)}: ${text}` : text;
+
+  let res;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: spoken }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } }
+        }
+      })
+    });
+  } catch (e) {
+    return { error: 'gemini_network', status: 502, body: { error: 'gemini_network' } };
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    // 404 means this key cannot use that model. Say it, do not hide it.
+    return {
+      error: 'gemini_' + res.status,
+      status: res.status === 404 ? 501 : 502,
+      body: { error: 'gemini_' + res.status, model, detail: String(detail).slice(0, 240) }
+    };
+  }
+
+  const data = await res.json();
+  const part = ((data.candidates && data.candidates[0] && data.candidates[0].content &&
+    data.candidates[0].content.parts) || []).find((p) => p.inlineData && p.inlineData.data);
+  if (!part) return { error: 'gemini_empty_audio', status: 502, body: { error: 'gemini_empty_audio' } };
+
+  const mime = String(part.inlineData.mimeType || '');
+  const rateMatch = /rate=(\d+)/.exec(mime);
+  const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+  const pcm = base64ToBytes(part.inlineData.data);
+  const bytes = mime.includes('wav') ? pcm : pcmToWav(pcm, rate, 1, 16);
+  return { bytes, model, voice: voiceName };
+}
+
 /**
  * POST /tts keeps its old contract (the app posts text and gets a WAV back),
  * but the bytes now come from Instinct's own voice. No provider is called
@@ -327,11 +421,24 @@ export async function handleBridge(request, url, env, store) {
  * answer is an explicit error with the clip id to fetch later.
  */
 export async function ttsShim(body, env, store) {
-  if ((env.AUDIO_MODE || 'instinct') === 'disabled') {
+  const mode = env.AUDIO_MODE || 'instinct';
+  if (mode === 'disabled') {
     return json({ error: 'audio_disabled' }, 503, env);
   }
   const text = speechText(body.text).slice(0, 1200);
   if (!text) return json({ error: 'empty_text' }, 400, env);
+
+  // The same Gemini voice the assistant speaks with, called from here instead of
+  // waiting for a round trip: one to three seconds instead of half a minute.
+  if (mode === 'gemini') {
+    const out = await geminiSpeech({ text, voice: body.voice, style: body.style, env });
+    if (out.error) return json(out.body || { error: out.error }, out.status || 502, env);
+    return binary(out.bytes, 'audio/wav', {
+      'X-TTS-Provider': 'gemini',
+      'X-TTS-Model': out.model,
+      'X-TTS-Voice': out.voice
+    }, env);
+  }
 
   const character = String(body.characterId || body.character || 'default').slice(0, 32);
   const voice = String(body.voice || '').slice(0, 60);
