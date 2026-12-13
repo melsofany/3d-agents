@@ -47,8 +47,7 @@ The room is built from real scanned/photographed assets, not primitives. Everyth
 | Asset | File | Source | License |
 | --- | --- | --- | --- |
 | Metal Office Desk | `assets/env/desk.glb` | [Poly Haven — metal_office_desk](https://polyhaven.com/a/metal_office_desk) | CC0 |
-| Mid Century Lounge Chair (swivel desk chair) | `assets/env/chair.glb` | [Poly Haven — mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) | CC0 |
-| Television 02 (the live monitor) | `assets/env/monitor.glb` | [Poly Haven — television_02](https://polyhaven.com/a/television_02) | CC0 |
+| Swivel desk chair | `assets/env/chair.glb` | [Poly Haven — mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) | CC0 |
 | Desk Lamp Arm 01 | `assets/env/lamp.glb` | [Poly Haven — desk_lamp_arm_01](https://polyhaven.com/a/desk_lamp_arm_01) | CC0 |
 | Potted Plant 01 (monstera) | `assets/env/plant.glb` | [Poly Haven — potted_plant_01](https://polyhaven.com/a/potted_plant_01) | CC0 |
 | Potted Plant 04 (succulent) | `assets/env/plant-small.glb` | [Poly Haven — potted_plant_04](https://polyhaven.com/a/potted_plant_04) | CC0 |
@@ -61,6 +60,8 @@ The room is built from real scanned/photographed assets, not primitives. Everyth
 | Window view | `assets/env/tex/window.webp` | crop of the same HDRI | CC0 |
 
 The GLBs are 1k-texture Poly Haven downloads, then optimised with glTF-Transform: meshopt geometry compression, WebP textures, and mesh simplification on the plant and the book set. Together they are ~2.6 MB and ~80k triangles, down from ~22 MB / ~300k. `js/office.js` builds the room; the character, its animation and the live monitor stay in `js/avatar.js`.
+
+The one piece that is not a scan is the display: Poly Haven has no CC0 flat screen (both of its TVs are CRT), so the slim panel is built in `buildMonitor()` in `js/office.js` from anodised shell, glass and a low base, sized so the 1024x640 live canvas fills it without distortion. Its screen plane is `stage.screenMesh`, so tap-to-focus and the live task view keep working exactly as before.
 
 ## Project layout
 

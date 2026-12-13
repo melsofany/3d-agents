@@ -39,7 +39,6 @@ const LAYOUT = {
 const MODELS = {
   desk: 'desk.glb',
   chair: 'chair.glb',
-  monitor: 'monitor.glb',
   lamp: 'lamp.glb',
   plant: 'plant.glb',
   plantSmall: 'plant-small.glb',
@@ -277,27 +276,70 @@ function buildRoom(stage, { models, tex }) {
   bulb.position.set(LAYOUT.lamp.x + 0.14, LAYOUT.desk.h + 0.34, LAYOUT.lamp.z + 0.06);
   room.add(bulb);
 
-  // The live monitor: keep avatar.js's canvas texture and its tap target, and
-  // sit that screen on the real display instead of the old flat plane.
-  const monitor = stand(models.monitor, LAYOUT.monitor);
-  dressMaterials(monitor, { cast: true, receive: true, env: 0.9 });
-  monitor.position.y = LAYOUT.desk.h - 0.005;
+  // The live monitor: a slim modern panel, because Poly Haven has no CC0 flat
+  // screen (its only TVs are CRT). The screen plane is avatar.js's canvas
+  // texture and the tap target, so the live UI and tap-to-focus keep working.
+  const monitor = buildMonitor(stage);
+  monitor.position.set(LAYOUT.monitor.x, LAYOUT.desk.h - 0.004, LAYOUT.monitor.z);
+  monitor.rotation.y = LAYOUT.monitor.ry;
   room.add(monitor);
+  stage.monitor = monitor;
 
-  const ms = monitor.userData.size;
-  const screenH = ms.y * 0.44;
-  const screenW = Math.min(ms.x * 0.74, screenH * (1024 / 640));
+  return room;
+}
+
+// A modern flat panel: anodised shell, glass, a thin neck and a low base.
+// Sized so the 1024x640 live canvas fills it without distortion.
+function buildMonitor(stage) {
+  const g = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
+
+  const screenW = 0.58;
+  const screenH = screenW / (1024 / 640);
+  const panelW = screenW + 0.022;
+  const panelH = screenH + 0.022;
+  const lift = 0.155;                       // top of the neck
+
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(panelW, panelH, 0.014), shell);
+  panel.position.set(0, lift + panelH / 2, 0);
+  panel.castShadow = true;
+  panel.receiveShadow = true;
+  g.add(panel);
+
+  const bezel = new THREE.Mesh(new THREE.PlaneGeometry(panelW - 0.004, panelH - 0.004), dark);
+  bezel.position.set(0, lift + panelH / 2, 0.0075);
+  g.add(bezel);
+
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(screenW, screenH),
     new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false })
   );
-  screen.position.set(0, ms.y * 0.55, ms.z / 2 + 0.006);
+  screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
-  monitor.add(screen);
+  g.add(screen);
   stage.screenMesh = screen;
-  stage.monitor = monitor;
 
-  return room;
+  const led = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0035, 10),
+    new THREE.MeshBasicMaterial({ color: 0x6fe3b0, toneMapped: false })
+  );
+  led.position.set(panelW / 2 - 0.014, lift + 0.008, 0.0076);
+  g.add(led);
+
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.075, lift, 0.022), shell);
+  neck.position.set(0, lift / 2, -0.008);
+  neck.castShadow = true;
+  g.add(neck);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.125, 0.011, 30), shell);
+  base.position.set(0, 0.006, -0.008);
+  base.scale.z = 0.72;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+
+  return g;
 }
 
 /* --------------------------------------------------------------- lights */
