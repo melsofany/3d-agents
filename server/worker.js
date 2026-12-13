@@ -18,6 +18,9 @@
  */
 
 const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+// Azure AI Speech has real ar-EG voices (one female, one male) and 0.5M free
+// neural characters a month on F0. Set TTS_PROVIDER=azure to use it.
+const AZURE_VOICES = { female: 'ar-EG-SalmaNeural', male: 'ar-EG-ShakirNeural' };
 const GEMINI_TEXT_MODEL = 'gemini-2.5-flash';
 const OPENHANDS_BASE = 'https://app.all-hands.dev/api';
 
@@ -146,7 +149,31 @@ function base64ToBytes(b64) {
   return out;
 }
 
+async function azureTts(body, env) {
+  const voice = AZURE_VOICES[body.gender] || body.voice || AZURE_VOICES.female;
+  const ssml = `<speak version='1.0' xml:lang='ar-EG'><voice xml:lang='ar-EG' name='${voice}'>`
+    + String(body.text).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
+    + `</voice></speak>`;
+  const res = await fetch(`https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY,
+      'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3'
+    },
+    body: ssml
+  });
+  if (!res.ok) return json({ error: 'azure_tts_failed', status: res.status }, 502, env);
+  return new Response(await res.arrayBuffer(), {
+    headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', ...cors(env) }
+  });
+}
+
 async function handleTts(body, env) {
+  if (env.TTS_PROVIDER === 'azure') {
+    if (!env.AZURE_SPEECH_KEY || !env.AZURE_SPEECH_REGION) return json({ error: 'tts_not_configured' }, 503, env);
+    return azureTts(body, env);
+  }
   if (!env.GEMINI_API_KEY) return json({ error: 'tts_not_configured' }, 503, env);
   const voice = body.voice || DEFAULT_VOICES.female[0];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
@@ -217,7 +244,12 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(env) });
     const url = new URL(request.url);
     try {
-      if (url.pathname === '/health') return json({ ok: true, tts: !!env.GEMINI_API_KEY, chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY) }, 200, env);
+      if (url.pathname === '/health') return json({
+        ok: true,
+        ttsProvider: env.TTS_PROVIDER === 'azure' ? 'azure' : 'gemini',
+        tts: env.TTS_PROVIDER === 'azure' ? !!(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION) : !!env.GEMINI_API_KEY,
+        chat: !!(env.GEMINI_API_KEY || env.OPENHANDS_API_KEY)
+      }, 200, env);
       if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, env);
       if (url.pathname === '/chat') return json(await handleChat(await request.json(), env), 200, env);
       if (url.pathname === '/tts') return handleTts(await request.json(), env);

@@ -120,6 +120,50 @@ export class AvatarStage {
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this.#resize());
   }
 
+
+  // A painted dusk skyline for the window, so the room reads as a real place.
+  #windowTexture() {
+    if (this._winTex) return this._winTex;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 340;
+    const ctx = c.getContext('2d');
+    const sky = ctx.createLinearGradient(0, 0, 0, 340);
+    sky.addColorStop(0, '#243a5e');
+    sky.addColorStop(0.45, '#3f5f8f');
+    sky.addColorStop(0.75, '#8fa7c4');
+    sky.addColorStop(1, '#c9b79a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 512, 340);
+
+    // sun glow low on the horizon
+    const glow = ctx.createRadialGradient(370, 250, 10, 370, 250, 190);
+    glow.addColorStop(0, 'rgba(255, 214, 160, .55)');
+    glow.addColorStop(1, 'rgba(255, 214, 160, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 512, 340);
+
+    // distant buildings
+    let x = 0;
+    let seed = 7;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    while (x < 512) {
+      const w = 26 + rnd() * 44;
+      const h = 40 + rnd() * 120;
+      ctx.fillStyle = 'rgba(22, 32, 48, .82)';
+      ctx.fillRect(x, 340 - h, w, h);
+      ctx.fillStyle = 'rgba(255, 226, 170, .35)';
+      for (let wy = 340 - h + 10; wy < 330; wy += 16) {
+        for (let wx = x + 6; wx < x + w - 6; wx += 12) {
+          if (rnd() > 0.55) ctx.fillRect(wx, wy, 4, 6);
+        }
+      }
+      x += w + 6 + rnd() * 14;
+    }
+    this._winTex = new THREE.CanvasTexture(c);
+    this._winTex.colorSpace = THREE.SRGBColorSpace;
+    return this._winTex;
+  }
+
   // A simple office so the agent stands somewhere real: floor, wall, window,
   // desk, chair, lamp and a plant. All built from primitives, no downloads.
   #buildOffice() {
@@ -138,7 +182,12 @@ export class AvatarStage {
 
     // window with a soft sky glow
     const winMat = new THREE.MeshStandardMaterial({
-      color: 0x7e97bd, emissive: 0x5d7fb8, emissiveIntensity: 0.32, roughness: 1, metalness: 0
+      map: this.#windowTexture(),
+      emissive: 0xffffff,
+      emissiveMap: this.#windowTexture(),
+      emissiveIntensity: 0.55,
+      roughness: 1,
+      metalness: 0
     });
     const win = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.25), winMat);
     win.position.set(-1.55, 1.85, -2.06);
@@ -247,12 +296,12 @@ export class AvatarStage {
     if (!this.height) return;
     const h = this.height;
     const vFov = (this.camera.fov * Math.PI) / 180;
-    const dV = (h * 0.98) / Math.tan(vFov / 2);
+    const dV = (h * 1.16) / Math.tan(vFov / 2);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.24) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
-    this.camera.position.set(0, h * 0.52, dist);
-    this.camera.lookAt(0, h * 0.50, 0);
+    this.camera.position.set(0, h * 0.50, dist);
+    this.camera.lookAt(0, h * 0.47, 0);
     this.baseDist = dist;
   }
 
@@ -324,13 +373,22 @@ export class AvatarStage {
 
     this.scene.add(this.avatar);
 
+    // settle the idle pose first so the feet, not the bind pose, sit on the floor
+    if (this.clips && this.clips[this.baseName]) {
+      const settle = new THREE.AnimationMixer(this.avatar);
+      const a = settle.clipAction(this.clips[this.baseName]);
+      a.play();
+      settle.update(0.7);
+      a.stop();
+    }
+
     // measure, put feet on the floor
     const box = new THREE.Box3().setFromObject(this.avatar);
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
     this.avatar.position.y -= box.min.y;
-    this.shadowMesh.scale.setScalar(this.height * 0.42);
-    this.shadowMesh.position.y = 0.004;
+    this.shadowMesh.scale.setScalar(this.height * 0.5);
+    this.shadowMesh.position.y = 0.016;
     this.#frame();
 
     // bones
@@ -495,11 +553,21 @@ export class AvatarStage {
     // pointer easing + camera parallax
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
     this.camera.position.x = this.pointer.x * this.height * 0.035;
-    this.camera.position.y = this.height * 0.52 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(0, this.height * 0.50, 0);
+    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
+    this.camera.lookAt(0, this.height * 0.47, 0);
 
     // idle life
     if (this.mixer) this.mixer.update(dt);
+
+    // once the animation has posed the skeleton, plant the feet on the floor
+    if (!this.grounded && this.mixer) {
+      this.groundFrames = (this.groundFrames || 0) + 1;
+      if (this.groundFrames > 12) {
+        const b = new THREE.Box3().setFromObject(this.avatar);
+        this.avatar.position.y -= b.min.y;
+        this.grounded = true;
+      }
+    }
 
     // every few seconds, let the idle breathe into a small look-around so she
     // never sits frozen; only when no reaction is playing
