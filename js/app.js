@@ -541,9 +541,23 @@ function withTimeout(promise, ms) {
 
 async function runWebTask(query) {
   if (!stage) return false;
-  const intro = query
-    ? `بفتح جوجل وببحث عن ${query}`
-    : 'بفتح جوجل دلوقتي';
+
+  // No question means nothing to search. Ask for it instead of announcing a search
+  // that cannot happen, and never let an empty query reach the failure sentence.
+  if (!query) {
+    const agent = store.getAgent(currentAgentId) || {};
+    const male = (agent.gender || agent.voiceGender) === 'male';
+    const ask = male ? 'أدور على إيه بالظبط؟' : 'أدور على إيه بالظبط؟';
+    showSubtitle(ask, 6000);
+    addToLog('agent', ask);
+    store.addMessage(currentAgentId, 'agent', ask);
+    stage.setScreen({ status: 'ready', web: { state: 'loading', query: '', line: 'اكتب أو قول اللي أدور عليه', results: [] } });
+    state.webUntil = Date.now() + 20000;
+    await withTimeout(speak(ask), 20000);
+    return true;
+  }
+
+  const intro = `بفتح جوجل وببحث عن ${query}`;
   showSubtitle(intro, 6000);
   addToLog('agent', intro);
   store.addMessage(currentAgentId, 'agent', intro);
@@ -577,7 +591,7 @@ async function runWebTask(query) {
   const failed = !r.ok || (r.data && r.data.state === 'error');
   const line = failed
     ? 'جوجل مردّش عليّ دلوقتي. جرب تاني بعد شوية.'
-    : `جوجل مجابش نتيجة عن ${query}. جرب كلام تاني.`;
+    : `مفيش نتيجة واضحة عن ${query}. جرب صيغة تانية.`;
   stage.setScreen({
     status: 'blocked',
     web: { state: 'error', query, line, results: [] }
