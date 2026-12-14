@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=4';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=5';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -897,18 +897,31 @@ export class AvatarStage {
         }
       }
       // The standing pose, built here rather than taken from the clip, which is a game
-      // idle with the elbows flared out. Each arm was solved once against the world: the
-      // upper arm turned until the shoulder-to-hand line points down and a little out,
-      // then the forearm until it hangs straight with a hint of forward. What is stored
-      // is the resulting local quaternion per bone, measured on this rig, not guessed.
-      const stand = (name, xyzw) => {
-        const b = this.regions.get(name);
-        if (b) b.quaternion.set(xyzw[0], xyzw[1], xyzw[2], xyzw[3]);
+      // idle whose elbows flare out. Each arm is solved against the world after the clip
+      // has posed the spine: turn the upper arm until the shoulder-to-hand line points
+      // down and a touch out, then turn the forearm until it hangs straight. Solving at
+      // load is what makes it land: the spine's pose changes the frame the arm lives in,
+      // so a number baked from another moment points the arm somewhere else.
+      const solveArm = (side, out, fore) => {
+        const ua = this.regions.get('Bip01_' + side + '_UpperArm');
+        const fa = this.regions.get('Bip01_' + side + '_ForeArm');
+        const hand = this.regions.get('Bip01_' + side + '_Hand');
+        if (!ua || !fa || !hand) return;
+        const aim = (bone, tip, want) => {
+          const from = bone.getWorldPosition(new THREE.Vector3());
+          const to = tip.getWorldPosition(new THREE.Vector3());
+          const dirNow = to.sub(from).normalize();
+          const qDelta = new THREE.Quaternion().setFromUnitVectors(dirNow, want);
+          const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+          const worldQ = bone.getWorldQuaternion(new THREE.Quaternion());
+          bone.quaternion.copy(parentQ.invert().multiply(qDelta.multiply(worldQ)));
+          this.avatar.updateMatrixWorld(true);
+        };
+        aim(ua, hand, new THREE.Vector3(out, -1, 0.02).normalize());
+        aim(fa, hand, new THREE.Vector3(fore, -1, 0.06).normalize());
       };
-      stand('Bip01_L_UpperArm', [0.3802, 0.8509, -0.0260, 0.3616]);
-      stand('Bip01_L_ForeArm', [0.0351, 0.7047, 0.1648, 0.6892]);
-      stand('Bip01_R_UpperArm', [-0.2391, 0.2632, 0.4597, 0.8138]);
-      stand('Bip01_R_ForeArm', [0.1393, -0.7244, 0.0597, 0.6725]);
+      solveArm('L', 0.13, 0.02);
+      solveArm('R', -0.13, -0.02);
 
       this.feetBones = feet;
       this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
