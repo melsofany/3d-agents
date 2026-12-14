@@ -51,7 +51,8 @@ const el = {
   agentName: $('#agentName'),
   subtitle: $('#subtitle'),
   quick: $('#quick'),
-  dock: $('.dock'),
+  dock: $('.bottom-shell'),
+  tabs: $('#tabs'),
   mic: $('#btnMic'),
   mute: $('#btnMute'),
   kb: $('#btnKeyboard'),
@@ -964,18 +965,16 @@ function newClientId() {
 
 /* ---------------------------------------------------------------- composer */
 
+/* The composer now lives in the bottom shell and is always on screen, so
+   "opening" it only means putting the cursor in it. Nothing is hidden. */
 function openComposer() {
   el.composer.hidden = false;
-  el.dock.style.opacity = '0';
-  el.dock.style.pointerEvents = 'none';
   setTimeout(() => el.input.focus(), 60);
 }
 
 function closeComposer() {
-  el.composer.hidden = true;
   el.input.value = '';
-  el.dock.style.opacity = '1';
-  el.dock.style.pointerEvents = 'auto';
+  el.input.blur();
 }
 
 /* ------------------------------------------------------------------- wiring */
@@ -1087,10 +1086,26 @@ function wireVoiceInput() {
     if (!on) player.stop();
   });
 
-  el.kb.addEventListener('click', () => {
-    if (el.composer.hidden) openComposer();
-    else closeComposer();
-  });
+  el.kb.addEventListener('click', () => openComposer());
+
+  /* the five sections: four open an empty page with its title, the assistant
+     tab comes back to this screen. No content is created here. */
+  const PANELS = { tasks: 'panel-tasks', projects: 'panel-projects', reports: 'panel-reports', purchases: 'panel-purchases' };
+  const tabs = document.querySelectorAll('.tab');
+  const setTab = (name) => {
+    for (const t of tabs) t.classList.toggle('is-active', t.dataset.tab === name);
+    for (const key of Object.keys(PANELS)) {
+      const view = document.getElementById(PANELS[key]);
+      if (view) view.hidden = name !== key;
+    }
+    el.agentView.hidden = name !== 'assistant';
+  };
+  for (const t of tabs) {
+    t.addEventListener('click', () => setTab(t.dataset.tab));
+  }
+  for (const b of document.querySelectorAll('[data-panel-back]')) {
+    b.addEventListener('click', () => setTab('assistant'));
+  }
 
   el.send.addEventListener('click', () => {
     const v = el.input.value;
