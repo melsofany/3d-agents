@@ -9,10 +9,16 @@ export const DEFAULT_API = 'https://agents-backend-pz1i.onrender.com';
 
 export function apiBase() {
   try {
-    const raw = localStorage.getItem('layla.apiBase');
+    const raw = String(localStorage.getItem('layla.apiBase') || '').trim();
     // An empty saved value used to switch the app off for good: apiBase() returned
     // '' and every request became 'no-server'. An empty field means "the default".
-    return (raw || DEFAULT_API).replace(/\/+$/, '');
+    if (!raw) return DEFAULT_API;
+    const clean = raw.replace(/\/+$/, '');
+    // A half-typed address saved on the device used to win over the default, and
+    // every request went to a host that does not exist ("agents-backend-pz").
+    // Only a complete http(s) address is accepted; anything else is the default.
+    if (!/^https?:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/i.test(clean)) return DEFAULT_API;
+    return clean;
   } catch (e) {
     return DEFAULT_API;
   }
@@ -49,14 +55,23 @@ export function authHeaders() {
   return token ? { Authorization: 'Bearer ' + token } : {};
 }
 
-(function adoptTokenFromUrl() {
+function adoptTokenFromUrl() {
   try {
     const m = /[#&]token=([A-Za-z0-9._~-]{8,200})/.exec(location.hash || '');
-    if (!m) return;
-    setBridgeToken(m[1]);
+    if (!m) return false;
+    setBridgeToken(m[1]);          // a pairing link always wins over what was saved
     history.replaceState(null, '', location.pathname + location.search);
-  } catch (e) { /* ignore */ }
-})();
+    return true;
+  } catch (e) { return false; }
+}
+
+adoptTokenFromUrl();
+// Tapping a pairing link while the app is already open only changes the hash, and
+// a hash change does not reload the page: the new token would sit in the address
+// bar while the old one stayed in use. Adopt it and reload.
+window.addEventListener('hashchange', () => {
+  if (adoptTokenFromUrl()) location.reload();
+});
 
 // The app's avatars are named after their faces; the bridge knows the characters
 // by their own slugs. The visible name never changes: only what leaves the phone.

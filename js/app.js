@@ -1112,6 +1112,15 @@ function wireSettings() {
   $('#setTone').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { tone: e.target.value });
   });
+  const defaultBase = $('#setApiBaseDefault');
+  if (defaultBase) {
+    defaultBase.addEventListener('click', async () => {
+      setApiBase('');
+      $('#setApiBase').value = apiBase();
+      const state = $('#setApiState');
+      if (state) state.textContent = 'رجعت للعنوان الافتراضي';
+    });
+  }
   $('#setApiBase').addEventListener('change', async (e) => {
     setApiBase(e.target.value.trim());
     const state = $('#serverState');
