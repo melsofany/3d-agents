@@ -1794,12 +1794,18 @@ export class AvatarStage {
       // and a little forward: shoulder adduction plus a small forward swing, no
       // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
       const stance = !this.walk && !this.oneShot;
+      // Measured per rig: the pack's arms hang 37cm out from the shoulder line, so the
+      // Rocketbox numbers leave them crossed in front; 0.70 rad brings each hand to
+      // 12cm, which is where an arm hangs. Their bones are mirrored, hence the sign.
+      const armZ = this.swappedBody ? 0.70 : 0.10;
+      const armY = this.swappedBody ? 0 : 0.22;
       for (const side of ['L', 'R']) {
         const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
+        const sign = side === 'L' ? -1 : 1;
         this.#lifeTurn('arm' + side, ua, {
-          rz: stance ? -0.10 : 0,
-          ry: stance ? (side === 'L' ? 0.22 : -0.22) : 0,
+          rz: stance ? sign * armZ : 0,
+          ry: stance ? (side === 'L' ? armY : -armY) : 0,
           rx: breath * 0.007
         });
       }
