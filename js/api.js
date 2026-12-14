@@ -231,11 +231,18 @@ export async function ttsOnServer({ text, voice, style, gender, characterId = ''
 export async function ttsStreamOnServer({ text, voice, style, gender, characterId = '' }) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
+  // A server that takes the connection and then says nothing looks exactly like
+  // a frozen spinner. Past twenty seconds the line is given up on, so the app
+  // says the voice is not coming instead of waiting forever. The timer stops as
+  // soon as the headers arrive: the stream itself is not on a clock.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const res = await fetch(base + '/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ text, voice, style, gender, characterId: bridgeSlug(characterId) })
+      body: JSON.stringify({ text, voice, style, gender, characterId: bridgeSlug(characterId) }),
+      signal: ctrl.signal
     });
     if (!res.ok || !res.body) return { ok: false, error: `http-${res.status}`, status: res.status };
     return {
@@ -245,7 +252,9 @@ export async function ttsStreamOnServer({ text, voice, style, gender, characterI
       reader: res.body.getReader()
     };
   } catch (e) {
-    return { ok: false, error: 'network' };
+    return { ok: false, error: e && e.name === 'AbortError' ? 'timeout' : 'network' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -258,13 +267,21 @@ export function serverAudioMode() {
   audioModePromise = (async () => {
     const base = apiBase();
     if (!base) return '';
+    // The same rule as the speech call: an answer that never comes is not an
+    // answer. After eight seconds the default voice is assumed, and the answer
+    // is not remembered, so one slow line does not pin the whole session.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const res = await fetch(base + '/health', { cache: 'no-store' });
+      const res = await fetch(base + '/health', { cache: 'no-store', signal: ctrl.signal });
       if (!res.ok) return '';
       const data = await res.json();
       return String((data && data.audio && data.audio.mode) || '');
     } catch (e) {
-      return '';
+      audioModePromise = null;
+      return 'instinct';
+    } finally {
+      clearTimeout(timer);
     }
   })();
   return audioModePromise;
