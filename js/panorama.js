@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 
-export const PANORAMA_URL = 'assets/panorama/office-360.jpg?v=2026-12-16r1';
+export const PANORAMA_URL = 'assets/panorama/office-360.jpg?v=2026-12-16r2';
 // The old portrait, shown only if the panorama picture cannot be loaded.
 const FALLBACK_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
 

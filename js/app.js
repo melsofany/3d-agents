@@ -5,7 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js?v=2026-12-14cam1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
-import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q7';
+import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
