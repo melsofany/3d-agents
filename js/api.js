@@ -167,7 +167,7 @@ export async function bridgeStatus(character) {
 // Server audio, cached per device: the same line never crosses the network twice.
 const audioCache = new Map();
 
-export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000, pendingMs = 40000 }) {
+export async function ttsOnServer({ text, voice, style, gender, characterId = '', timeoutMs = 20000, pendingMs = 360000 }) {
   const key = `${characterId || ''}|${voice || ''}|${gender || ''}|${style || ''}|${text}`;
   const hit = audioCache.get(key);
   if (hit) return { ok: true, buffer: hit.buffer, url: hit.url, provider: 'cache', cached: true };
