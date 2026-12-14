@@ -1,13 +1,15 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v39';
+const VERSION = 'layla-v44';
 const SHELL = [
   './',
   'index.html',
   'css/styles.css',
   'js/app.js',
   'js/avatar.js',
+  'js/portrait.js?v=2026-12-14p2',
+  'assets/portrait/noor.webp?v=2026-12-14p1',
   'js/chat.js',
   'js/memory.js',
   'js/persona.js',
@@ -57,6 +59,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // the /preview/ build is a separate app: never serve it from the live site's cache
+  if (url.pathname.includes('/preview/')) return;
 
   const isCode = /\.(js|css|webmanifest)$/.test(url.pathname)
     || url.pathname.endsWith('/')
