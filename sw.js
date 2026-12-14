@@ -1,13 +1,15 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v41';
+const VERSION = 'layla-v43';
 const SHELL = [
   './',
   'index.html',
   'css/styles.css',
   'js/app.js',
   'js/avatar.js',
+  'js/portrait.js?v=2026-12-14p2',
+  'assets/portrait/noor.webp?v=2026-12-14p1',
   'js/chat.js',
   'js/memory.js',
   'js/persona.js',

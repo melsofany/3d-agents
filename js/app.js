@@ -4,6 +4,7 @@ import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js?v=2026-12-14cam1';
+import { PortraitStage } from './portrait.js?v=2026-12-14p2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
@@ -218,7 +219,8 @@ async function openAgent(id) {
   el.subtitle.textContent = '';
 
   if (!stage) {
-    stage = new AvatarStage($('#stage'));
+    // photoreal portrait by default; ?3d keeps the old 3D character for comparison
+    stage = location.search.includes('3d') ? new AvatarStage($('#stage')) : new PortraitStage($('#stage'));
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
@@ -247,7 +249,7 @@ async function openAgent(id) {
     // The furniture comes after the character, not beside her: on a phone the two
     // downloads used to race and the figure arrived late. The built-in room holds
     // the scene until the real one is ready, so nothing flashes empty.
-    mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
+    if (stage.scene) mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
     startTaskPolling();
     flushOutbox();
     startLiveShot();
