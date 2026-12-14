@@ -18,9 +18,10 @@ const LIP_W = 60;
 const LIP_H = 18;
 // the character's centre in image pixels: the picture is placed around this point
 const ANCHOR_X = 1010;
-// The phone screen is much taller than the 3:2 scene, so the picture fills the
-// stage and the sides are cropped. One picture, no second copy behind it.
-const SHOW_WHOLE = false;
+// The whole frame is shown: nothing of the scene is cropped, and the space the
+// tall phone screen leaves over is the app's own night gradient, never a second
+// copy of the picture.
+const SHOW_WHOLE = true;
 // wall clock on the empty back wall, in image pixels (shows the device's real time)
 // the wall clock in the scene: its white face is repainted and the live hands drawn on it
 const CLOCK_X = 910;
@@ -144,13 +145,16 @@ export class PortraitStage {
     if (this.ready) this.#draw(performance.now());
   }
 
-  // fill the stage and keep the character in the middle of it
   #layout() {
+    if (SHOW_WHOLE) {
+      // fit the whole frame inside the screen: no cropping on any side
+      const s = Math.min(this.cw / IMG_W, this.ch / IMG_H);
+      return { s, dx: (this.cw - IMG_W * s) / 2, dy: (this.ch - IMG_H * s) / 2 };
+    }
     const s = Math.max(this.cw / IMG_W, this.ch / IMG_H);
     // never show past an edge of the picture: clamp the offset to the crop window
     const dx = Math.min(0, Math.max(this.cw - IMG_W * s, this.cw / 2 - ANCHOR_X * s));
-    const dy = (this.ch - IMG_H * s) / 2;
-    return { s, dx, dy };
+    return { s, dx, dy: (this.ch - IMG_H * s) / 2 };
   }
 
   #start() {
@@ -179,12 +183,22 @@ export class PortraitStage {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (SHOW_WHOLE) {
-      // blurred backdrop: the scene filling the screen behind the whole frame
-      const cs = Math.max(this.cw / IMG_W, this.ch / IMG_H);
-      ctx.save();
-      ctx.filter = 'blur(24px) brightness(0.7)';
-      ctx.drawImage(this.img, (this.cw - IMG_W * cs) / 2, (this.ch - IMG_H * cs) / 2, IMG_W * cs, IMG_H * cs);
-      ctx.restore();
+      // The space above and below the frame is the app's own night gradient, so
+      // there is one picture on screen and nothing that looks like a second one.
+      const g = ctx.createLinearGradient(0, 0, 0, this.ch);
+      g.addColorStop(0, '#0b1020');
+      g.addColorStop(0.55, '#141029');
+      g.addColorStop(1, '#1b1136');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.cw, this.ch);
+      const glow = ctx.createRadialGradient(
+        this.cw / 2, this.ch * 0.46, 0,
+        this.cw / 2, this.ch * 0.46, Math.max(this.cw, this.ch) * 0.75
+      );
+      glow.addColorStop(0, 'rgba(122, 92, 220, 0.18)');
+      glow.addColorStop(1, 'rgba(122, 92, 220, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, this.cw, this.ch);
     }
     ctx.save();
     ctx.translate(this.cw / 2, this.ch / 2);
