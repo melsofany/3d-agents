@@ -2,13 +2,13 @@
 // use either one. The mouth opens from the audio level that app.js already passes in
 // through setLip(); js/audio.js and js/api.js are not touched.
 
-const IMG_URL = 'assets/portrait/noor-full.webp?v=2026-12-14p4';
+const IMG_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
 const LOGO_URL = 'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6';
 // The mouth-open effect smears the lower lip on a still photo, so it is off for now.
 // The mouth stays as the photo shows it until a proper talking-head method is in place.
 const LIP_SYNC = false;
-const IMG_W = 1080;
-const IMG_H = 1920;
+const IMG_W = 1920;
+const IMG_H = 1280;
 // mouth in image pixels, measured on the source portrait
 const MOUTH_X = 576;
 const MOUTH_Y = 352;
@@ -17,11 +17,12 @@ const LIP_Y = 350;
 const LIP_W = 60;
 const LIP_H = 18;
 // face centre used to place the picture in the viewport
-const ANCHOR_X = 540;
+const ANCHOR_X = 1250;
 // wall clock on the empty back wall, in image pixels (shows the device's real time)
-const CLOCK_X = 812;
-const CLOCK_Y = 230;
-const CLOCK_R = 40;
+// the wall clock in the scene: its white face is repainted and the live hands drawn on it
+const CLOCK_X = 910;
+const CLOCK_Y = 225;
+const CLOCK_R = 54;
 // desk flag with the company logo, in image pixels
 const FLAG_X = 866;
 const FLAG_Y = 700;
@@ -117,7 +118,7 @@ export class PortraitStage {
     const ix = (clientX - rect.left - dx) / s;
     const iy = (clientY - rect.top - dy) / s;
     if (ix < 0 || ix > IMG_W || iy < 0 || iy > IMG_H) return null;
-    const region = iy < 520 ? 'head' : iy < 900 ? 'chest' : 'body';
+    const region = iy < 480 ? 'head' : iy < 800 ? 'chest' : 'body';
     return { region };
   }
 
@@ -181,7 +182,6 @@ export class PortraitStage {
     ctx.scale(s, s);
     ctx.drawImage(this.img, 0, 0, IMG_W, IMG_H);
 
-    this.#drawFlag();
     const lip = this.lip;
     if (LIP_SYNC && lip > 0.03) {
       // drop the jaw: dark mouth interior, then slide the lower lip down over it
@@ -239,11 +239,8 @@ export class PortraitStage {
     ctx.save();
     ctx.beginPath();
     ctx.arc(CLOCK_X, CLOCK_Y, R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgb(20,18,26)';
+    ctx.fillStyle = 'rgb(246,244,238)';
     ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgb(212,176,108)';
-    ctx.stroke();
     for (let i = 0; i < 12; i++) {
       const a = (i * 30) * Math.PI / 180 - Math.PI / 2;
       const r1 = R * 0.8, r2 = R * 0.92;
@@ -251,7 +248,7 @@ export class PortraitStage {
       ctx.moveTo(CLOCK_X + Math.cos(a) * r1, CLOCK_Y + Math.sin(a) * r1);
       ctx.lineTo(CLOCK_X + Math.cos(a) * r2, CLOCK_Y + Math.sin(a) * r2);
       ctx.lineWidth = i % 3 === 0 ? 4 : 2;
-      ctx.strokeStyle = 'rgb(232,226,240)';
+      ctx.strokeStyle = 'rgb(30,28,36)';
       ctx.stroke();
     }
     const hand = (angle, len, width, color) => {
@@ -264,12 +261,12 @@ export class PortraitStage {
       ctx.strokeStyle = color;
       ctx.stroke();
     };
-    hand(hr * 30, R * 0.5, 6, 'rgb(240,240,244)');
-    hand(min * 6, R * 0.76, 4, 'rgb(240,240,244)');
-    hand(sec * 6, R * 0.84, 1.8, 'rgb(168,128,255)');
+    hand(hr * 30, R * 0.5, 5, 'rgb(30,28,36)');
+    hand(min * 6, R * 0.76, 3.2, 'rgb(30,28,36)');
+    hand(sec * 6, R * 0.84, 1.4, 'rgb(150,110,230)');
     ctx.beginPath();
     ctx.arc(CLOCK_X, CLOCK_Y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgb(212,176,108)';
+    ctx.fillStyle = 'rgb(30,28,36)';
     ctx.fill();
     ctx.restore();
   }
