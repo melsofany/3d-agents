@@ -214,6 +214,7 @@ async function openAgent(id) {
 
   if (!stage) {
     stage = new AvatarStage($('#stage'));
+    window.__stage = stage;   // TEMP preview diagnostic
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
