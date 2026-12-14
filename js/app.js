@@ -360,14 +360,16 @@ function fetchSpeechBuf(agent, text) {
   const p = (async () => {
     const cached = await audioCache.get(agent.id, text);
     if (cached) return cached;
-    // six minutes: Instinct can take that long to render a line
+    // two and a half minutes: Gemini answers in seconds and Instinct is the
+    // fallback, so a line that is still not here by then is not coming soon
+    // enough to hold the queue behind it.
     const r = await ttsOnServer({
       text,
       voice: agent.serverVoice || '',
       style: agent.serverVoiceStyle || '',
       gender: agent.voiceGender || 'female',
       characterId: agent.character || '',
-      pendingMs: 360000
+      pendingMs: 150000
     });
     if (!r || !r.ok || !r.buffer) return null;
     audioCache.put(agent.id, text, r.buffer).catch(() => {});
@@ -401,8 +403,28 @@ async function speak(text) {
   chunks.forEach((line, i) => {
     queueSpeech(async () => {
       voicePill('waiting');
-      const buf = await fetchSpeechBuf(agent, line);
-      if (!buf) return;                        // silent, no message to the user
+      // A clip that is still being rendered looks exactly like a frozen spinner.
+      // Past fifteen seconds the pill stops being the only sign of life, and a
+      // line that never arrives is said out loud instead of swallowed.
+      const startedAt = performance.now();
+      let toldSlow = false;
+      const tick = setInterval(() => {
+        if (toldSlow) return;
+        if (performance.now() - startedAt < 15000) return;
+        toldSlow = true;
+        showSubtitle('الصوت بيتحضّر، ممكن ياخد دقيقة.', 6000);
+      }, 1000);
+      let buf = null;
+      try {
+        buf = await fetchSpeechBuf(agent, line);
+      } finally {
+        clearInterval(tick);
+      }
+      if (!buf) {
+        voicePill(null);
+        showSubtitle('الصوت مش جاي دلوقتي — الكلام مكتوب قدامك.', 7000);
+        return;
+      }
       if (chunks[i + 2]) fetchSpeechBuf(agent, chunks[i + 2]);
       voicePill('ready');
       await withTimeout(player.playArrayBuffer(buf, {

@@ -499,14 +499,27 @@ export async function ttsShim(body, env, store) {
 
   if (mode === 'gemini') {
     const out = await geminiSpeech({ text, voice: body.voice, style: body.style, env });
-    if (out.error) return json(out.body || { error: out.error }, out.status || 502, env);
-    return binary(out.bytes, 'audio/wav', {
-      'X-TTS-Provider': 'gemini',
-      'X-TTS-Model': out.model,
-      'X-TTS-Voice': out.voice
-    }, env);
+    if (!out.error) {
+      return binary(out.bytes, 'audio/wav', {
+        'X-TTS-Provider': 'gemini',
+        'X-TTS-Model': out.model,
+        'X-TTS-Voice': out.voice
+      }, env);
+    }
+    // A free key runs out (ten lines a day on some models) and a model can be
+    // closed to a key, and neither is a reason for the person to hear nothing.
+    // The same line goes to Instinct, and the header says which path answered
+    // so a run of slow lines can be traced to the key rather than guessed at.
+    const slow = await instinctTts({ body, env, store, text });
+    try { slow.headers.set('X-TTS-Fallback', 'gemini:' + out.error); } catch (e) { /* headers already sent */ }
+    return slow;
   }
 
+  return instinctTts({ body, env, store, text });
+}
+
+/** The Instinct path: register the clip, wait a moment, hand back the WAV or say pending. */
+async function instinctTts({ body, env, store, text }) {
   const character = String(body.characterId || body.character || 'default').slice(0, 32);
   const voice = String(body.voice || '').slice(0, 60);
   const style = String(body.style || '').slice(0, 200);
