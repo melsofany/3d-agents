@@ -339,6 +339,7 @@ function buildRoom(stage, { models, tex }) {
 
   // Home position: behind her desk. avatar.js reads this for idle, walk and stand.
   stage.home = { x: LAYOUT.home.x, z: LAYOUT.home.z };
+  if (stage.reframe) stage.reframe();
   if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
   if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);
   if (stage.avatar) {
