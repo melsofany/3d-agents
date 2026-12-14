@@ -1726,7 +1726,10 @@ export class AvatarStage {
     // millimetres, which reads as a statue at phone size. A slow weight shift from
     // one leg to the other, a breath and a drifting gaze cost three sines and no
     // animation, and the figure reads alive while it stands there.
-    if (this.mixer && this.avatar && !this.seated) {
+    // OFF for a swapped body until the drift is understood: the figure was sliding
+    // and then dropping to the floor on a phone, and a still figure is usable while
+    // a sliding one is not.
+    if (this.mixer && this.avatar && !this.seated && !this.swappedBody) {
       // wall-clock, not accumulated dt: a slow phone must not slow the body down
       const t = performance.now() / 1000;
       // two sines that never line up, so the shift drifts instead of repeating
