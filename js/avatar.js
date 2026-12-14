@@ -151,6 +151,19 @@ function skinMaterialFrom(src) {
 
 const normBone = (name) => String(name || '').replace(/\s+/g, '_');
 
+// The procedural life layer drives a few bones by role rather than by name, so it
+// survives a rig swap: Rocketbox names first, then the Mixamo-style names most new
+// models ship with. A rig missing a role simply gets no motion for that role.
+const LIFE_BONES = {
+  pelvis: ['Bip01_Pelvis', 'Hips', 'mixamorigHips', 'Pelvis', 'pelvis'],
+  spine: ['Bip01_Spine1', 'Spine1', 'mixamorigSpine1', 'spine_01', 'Spine'],
+  chest: ['Bip01_Spine2', 'Spine2', 'mixamorigSpine2', 'spine_02', 'Chest'],
+  neck: ['Bip01_Neck', 'Neck', 'mixamorigNeck', 'neck'],
+  head: ['Bip01_Head', 'Head', 'mixamorigHead', 'head'],
+  armL: ['Bip01_L_UpperArm', 'LeftArm', 'mixamorigLeftArm', 'upperarm_l', 'Left_UpperArm'],
+  armR: ['Bip01_R_UpperArm', 'RightArm', 'mixamorigRightArm', 'upperarm_r', 'Right_UpperArm']
+};
+
 const EXPRESSIONS = {
   neutral: {},
   smile: { [SMILE[0]]: 0.55, [SMILE[1]]: 0.55, [BROW_UP[0]]: 0.1, [BROW_UP[1]]: 0.1 },
@@ -1559,6 +1572,35 @@ export class AvatarStage {
     return { region: this.#classify(point), point };
   }
 
+  // One bone per role, resolved once per loaded model.
+  #lifeBone(role) {
+    if (this._lifeFor !== this.avatar) { this._lifeFor = this.avatar; this._lifeMap = {}; this._lifeOff = {}; }
+    const map = this._lifeMap;
+    if (role in map) return map[role];
+    let bone = null;
+    for (const name of LIFE_BONES[role] || []) {
+      bone = this.regions.get(name) || this.regions.get(normBone(name)) || null;
+      if (bone) break;
+    }
+    map[role] = bone;
+    return bone;
+  }
+
+  // Offset a bone on top of whatever the clip did to it, without drifting: last
+  // frame's offset is taken back before this frame's is added, so a bone the clip
+  // never touches still returns to its own value instead of creeping.
+  #lifeOffset(key, bone, o) {
+    const off = this._lifeOff || (this._lifeOff = {});
+    const prev = off[key] || { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 };
+    bone.position.x += (o.px || 0) - prev.px;
+    bone.position.y += (o.py || 0) - prev.py;
+    bone.position.z += (o.pz || 0) - prev.pz;
+    bone.rotation.x += (o.rx || 0) - prev.rx;
+    bone.rotation.y += (o.ry || 0) - prev.ry;
+    bone.rotation.z += (o.rz || 0) - prev.rz;
+    off[key] = { px: o.px || 0, py: o.py || 0, pz: o.pz || 0, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 };
+  }
+
   #classify(point) {
     const h = this.height || 1.7;
     const tmp = new THREE.Vector3();
@@ -1665,64 +1707,42 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
-    // Life on top of the clip. The Rocketbox idle moves the head and hands a few
+    // Life on top of the clip. A baked idle moves the head and hands a few
     // millimetres, which reads as a statue at phone size. A slow weight shift from
-    // one leg to the other plus a slightly deeper breath costs two sines and no
+    // one leg to the other, a breath and a drifting gaze cost three sines and no
     // animation, and the figure reads alive while it stands there.
-    if (this.mixer && this.avatar && this.regions && !this.seated) {
-      // wall-clock, not accumulated dt: a slow phone must not slow the sway down
+    if (this.mixer && this.avatar && !this.seated) {
+      // wall-clock, not accumulated dt: a slow phone must not slow the body down
       const t = performance.now() / 1000;
-      const sway = Math.sin(t * 0.55);      // ~11 s: lean left, then right
-      const breath = Math.sin(t * 1.35);    // ~4.6 s: in, out
-      const pel = this.regions.get('Bip01_Pelvis');
-      const sp1 = this.regions.get('Bip01_Spine1');
-      const head = this.regions.get('Bip01_Head');
-      // Undo last frame's offset before adding this one: the mixer rewrites the
-      // bones the clip drives, but a bone it does not drive would otherwise drift
-      // a little further every frame.
-      const prev = this.idleLifeOffset || { px: 0, py: 0, pz: 0, psc: 1, spz: 0, sps: 1, hz: 0 };
-      if (pel) {
-        pel.position.x -= prev.px;
-        pel.position.y -= prev.py;
-        pel.rotation.z -= prev.pz;
-        pel.scale.y /= prev.psc;
-      }
-      if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
-      if (head) head.rotation.z -= prev.hz;
+      // two sines that never line up, so the shift drifts instead of repeating
+      const sway = Math.sin(t * 0.47) * 0.62 + Math.sin(t * 0.29 + 1.7) * 0.38;
+      const br = Math.sin(t * 1.27);
+      const breath = br > 0 ? br : br * 0.72;      // in a touch faster than out
+      const pel = this.#lifeBone('pelvis');
+      const sp1 = this.#lifeBone('spine');
+      const ch = this.#lifeBone('chest');
+      const neck = this.#lifeBone('neck');
+      const head = this.#lifeBone('head');
+      if (pel) this.#lifeOffset('pel', pel, { px: sway * 0.022, py: breath * 0.0018, rz: sway * 0.030 });
+      if (sp1) this.#lifeOffset('sp1', sp1, { rz: -sway * 0.034, rx: breath * 0.008 });
+      if (ch) this.#lifeOffset('chest', ch, { rz: -sway * 0.016, rx: breath * 0.012 });
+      if (neck) this.#lifeOffset('neck', neck, { rz: sway * 0.008 });
+      if (head) this.#lifeOffset('head', head, { rz: sway * 0.016, ry: Math.sin(t * 0.19 + 0.6) * 0.040, rx: -breath * 0.006 });
 
-      const px = sway * 0.022;
-      const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
-      const pz = sway * 0.032;
-      const psc = 1;
-      const spz = -sway * 0.038;
-      const sps = 1 + breath * 0.009;
-      const hz = sway * 0.018;
-      if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
-      if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
-      if (head) head.rotation.z += hz;
-      this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
-    }
-
-    // Desk stance: the idle clip holds the arms out about half a metre from the
-    // spine, which reads as a mannequin behind a desk. Bring them in to the sides
-    // and a little forward: shoulder adduction plus a small forward swing, no elbow
-    // IK (a solved elbow bends backwards and looks broken). Standing still only.
-    if (this.mixer && this.regions && !this.seated && !this.walk && !this.oneShot) {
-      const prevArms = this.stanceOffset || {};
+      // Desk stance: the idle clip holds the arms out about half a metre from the
+      // spine, which reads as a mannequin behind a desk. Bring them in to the sides
+      // and a little forward: shoulder adduction plus a small forward swing, no
+      // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
+      const stance = !this.walk && !this.oneShot;
       for (const side of ['L', 'R']) {
-        const ua = this.regions.get(`Bip01_${side}_UpperArm`);
+        const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
-        const prev = prevArms[side] || { z: 0, y: 0 };
-        // undo last frame first, so a bone the clip does not drive cannot drift
-        ua.rotation.z -= prev.z;
-        ua.rotation.y -= prev.y;
-        const dz = -0.10;
-        const dy = side === 'L' ? 0.22 : -0.22;
-        ua.rotation.z += dz;
-        ua.rotation.y += dy;
-        prevArms[side] = { z: dz, y: dy };
+        this.#lifeOffset('arm' + side, ua, {
+          rz: stance ? -0.10 : 0,
+          ry: stance ? (side === 'L' ? 0.22 : -0.22) : 0,
+          rx: breath * 0.007
+        });
       }
-      this.stanceOffset = prevArms;
     }
 
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
