@@ -1584,6 +1584,44 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
+    // Life on top of the clip. The Rocketbox idle moves the head and hands a few
+    // millimetres, which reads as a statue at phone size. A slow weight shift from
+    // one leg to the other plus a slightly deeper breath costs two sines and no
+    // animation, and the figure reads alive while it stands there.
+    if (this.mixer && this.avatar && this.regions && !this.seated) {
+      // wall-clock, not accumulated dt: a slow phone must not slow the sway down
+      const t = performance.now() / 1000;
+      const sway = Math.sin(t * 0.55);      // ~11 s: lean left, then right
+      const breath = Math.sin(t * 1.35);    // ~4.6 s: in, out
+      const pel = this.regions.get('Bip01_Pelvis');
+      const sp1 = this.regions.get('Bip01_Spine1');
+      const head = this.regions.get('Bip01_Head');
+      // Undo last frame's offset before adding this one: the mixer rewrites the
+      // bones the clip drives, but a bone it does not drive would otherwise drift
+      // a little further every frame.
+      const prev = this.idleLifeOffset || { px: 0, py: 0, pz: 0, psc: 1, spz: 0, sps: 1, hz: 0 };
+      if (pel) {
+        pel.position.x -= prev.px;
+        pel.position.y -= prev.py;
+        pel.rotation.z -= prev.pz;
+        pel.scale.y /= prev.psc;
+      }
+      if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
+      if (head) head.rotation.z -= prev.hz;
+
+      const px = sway * 0.022;
+      const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
+      const pz = sway * 0.032;
+      const psc = 1;
+      const spz = -sway * 0.038;
+      const sps = 1 + breath * 0.009;
+      const hz = sway * 0.018;
+      if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
+      if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
+      if (head) head.rotation.z += hz;
+      this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
+    }
+
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
     // used before measured the mesh, not the animated feet, so the figure hovered ~17 cm up.
     if (this.mixer && this.avatar && this.feetBones.length) {
