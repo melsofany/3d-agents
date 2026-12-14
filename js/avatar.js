@@ -1843,13 +1843,13 @@ export class AvatarStage {
             // on the pose the clip left behind, so nothing carries between frames.
             const wantY = hips.y - 0.06;
             const target = new THREE.Vector3(hips.x + sgn * 0.19, wantY, hips.z + 0.02);
-            for (let pass = 0; pass < 6; pass++) {
+            for (let pass = 0; pass < 10; pass++) {
               aimAt(ua, hand, target);
               aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
               const handY = hand.getWorldPosition(new THREE.Vector3()).y;
               const err = wantY - handY;
-              if (!Number.isFinite(err)) break;
-              target.y = Math.max(hips.y - 0.75, Math.min(hips.y + 0.10, target.y + err * 0.7));
+              if (!Number.isFinite(err) || Math.abs(err) < 0.004) break;
+              target.y = Math.max(hips.y - 0.75, Math.min(hips.y + 0.10, target.y + err * 0.6));
             }
           }
         }
