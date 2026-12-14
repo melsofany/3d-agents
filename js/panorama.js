@@ -14,14 +14,14 @@ const FALLBACK_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
 
 const HFOV = 84;
 const MIN_PITCH = -0.61;        // about -35 degrees
-const MAX_PITCH = -0.05;        // about -3 degrees: the curved ceiling never comes into frame
+const MAX_PITCH = -0.09;        // about -5 degrees: the curved ceiling never comes into frame
 const DRAG_TO_TURN = Math.PI * 2;   // one screen width of dragging = one full turn
 const INERTIA = 0.94;           // how quickly a throw slows down
 const IDLE_BEFORE_SPIN_MS = 6000;
 const AUTO_SPIN = 0.035;        // radians per second, barely moving
 // where the room starts: the wall logo on the left, the agent sitting to its right
-const START_YAW = 1.50;
-const START_PITCH = -0.14;
+const START_YAW = 1.46;
+const START_PITCH = -0.10;
 
 export class PanoramaStage {
   constructor(canvas) {
