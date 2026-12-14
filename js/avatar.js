@@ -1753,7 +1753,7 @@ export class AvatarStage {
     // follow the figure when it walks, so it never leaves the frame
     this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
     this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
-    this.camera.position.y = this.height * 0.50 + 0.10 + this.pointer.y * this.height * 0.012;
+    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
     this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
