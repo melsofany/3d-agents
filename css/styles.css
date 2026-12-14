@@ -666,3 +666,209 @@ body { overflow: hidden; }
 
 /* hidden must always win over the flex/grid display above */
 [hidden] { display: none !important; }
+
+/* ============================================================
+   UI shell (2026-12-15): five sections, a big mic, a glass bubble.
+   Look only. The character, the scene and the audio path are untouched.
+   ============================================================ */
+
+.agent-view {
+  --shell-h: calc(var(--safe-b) + 208px);
+}
+
+/* the bottom shell replaces the old floating dock */
+.bottom-shell {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: 0;
+  z-index: 8;
+  padding: 0 14px calc(var(--safe-b) + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, rgba(9, 7, 22, 0) 0%, rgba(9, 7, 22, .72) 38%, rgba(8, 6, 20, .94) 100%);
+  transition: opacity .25s ease;
+}
+
+/* --- the five sections --- */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 7px 6px;
+  border-radius: 20px;
+  background: rgba(24, 18, 46, .58);
+  border: 1px solid rgba(160, 130, 255, .16);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px 4px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: #9d94bd;
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  transition: color .18s ease, background .18s ease, transform .12s ease;
+}
+.tab svg {
+  width: 21px; height: 21px;
+  fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.tab:active { transform: scale(.94); }
+.tab.is-active {
+  color: #f0e9ff;
+  background: linear-gradient(180deg, rgba(150, 106, 255, .38), rgba(120, 80, 230, .16));
+  box-shadow: inset 0 0 0 1px rgba(186, 156, 255, .34), 0 6px 18px rgba(112, 70, 220, .28);
+}
+.tab.is-active svg { stroke: #d9c8ff; }
+
+/* --- the mic --- */
+.mic-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 2px 0 0;
+}
+.mic-btn {
+  position: relative;
+  width: 62px; height: 62px;
+  border-radius: 50%;
+  border: 1px solid rgba(196, 168, 255, .5);
+  padding: 0;
+  display: grid; place-items: center;
+  color: #f3ecff;
+  background: radial-gradient(120% 120% at 50% 0%, #8b5cf6 0%, #6d3fd6 55%, #4c2a9c 100%);
+  box-shadow: 0 0 0 7px rgba(139, 92, 246, .16), 0 0 34px 6px rgba(139, 92, 246, .42), inset 0 1px 0 rgba(255, 255, 255, .28);
+  transition: transform .14s ease, box-shadow .2s ease;
+}
+.mic-btn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mic-btn:active { transform: scale(.94); }
+.mic-btn.listening {
+  animation: shellMicPulse 1.5s ease-out infinite;
+}
+@keyframes shellMicPulse {
+  0%   { box-shadow: 0 0 0 7px rgba(139, 92, 246, .22), 0 0 0 0 rgba(160, 120, 255, .55), 0 0 34px 6px rgba(139, 92, 246, .5); }
+  100% { box-shadow: 0 0 0 7px rgba(139, 92, 246, .1), 0 0 0 22px rgba(160, 120, 255, 0), 0 0 34px 6px rgba(139, 92, 246, .5); }
+}
+.mic-btn .pulse { position: absolute; inset: -6px; border-radius: 50%; border: 1.5px solid rgba(186, 156, 255, .45); opacity: 0; }
+.mic-btn.listening .pulse { animation: ring 1.5s ease-out infinite; }
+
+/* the mute button and the bars ride along with the mic, they are not new controls */
+.wave-deco {
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(160, 130, 255, .18);
+  background: rgba(24, 18, 46, .5);
+  color: #b9a9e8;
+  display: grid; place-items: center;
+  padding: 0;
+}
+.wave-deco svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.wave-deco.off { color: #5d5378; }
+.wave-bars { display: inline-flex; align-items: center; gap: 3px; height: 22px; width: 38px; justify-content: center; opacity: .75; }
+.wave-bars i {
+  width: 2.5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #c9b3ff, #7c4fe0);
+  height: 8px;
+  animation: shellWave 1.1s ease-in-out infinite;
+}
+.wave-bars i:nth-child(2) { animation-delay: .12s; }
+.wave-bars i:nth-child(3) { animation-delay: .24s; }
+.wave-bars i:nth-child(4) { animation-delay: .36s; }
+.wave-bars i:nth-child(5) { animation-delay: .24s; }
+.wave-bars i:nth-child(6) { animation-delay: .12s; }
+.wave-bars i:nth-child(7) { animation-delay: .3s; }
+@keyframes shellWave { 0%, 100% { height: 6px } 50% { height: 18px } }
+
+/* --- the line you type in, always under the mic --- */
+.bottom-shell .composer {
+  position: static;
+  left: auto; right: auto; bottom: auto;
+  padding: 5px 5px 5px 6px;
+  border-radius: 20px;
+  gap: 6px;
+  background: rgba(28, 21, 52, .78);
+  border: 1px solid rgba(160, 130, 255, .22);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
+  animation: none;
+}
+.bottom-shell .composer[hidden] { display: none; }
+.bottom-shell .composer .ghost-btn { width: 34px; height: 34px; color: #a99bd0; }
+.bottom-shell .composer .ghost-btn svg { width: 19px; height: 19px; }
+.bottom-shell .composer input { padding: 9px 2px; color: #efe9ff; }
+.bottom-shell .composer input::placeholder { color: #8b80ad; }
+.bottom-shell .send-btn {
+  width: 38px; height: 38px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #a78bfa, #7c4fe0);
+  color: #fff;
+}
+.bottom-shell .send-btn svg { width: 18px; height: 18px; }
+
+/* --- the glass bubble above the character --- */
+.subtitle-wrap { bottom: calc(var(--safe-b) + 266px); z-index: 5; }
+.quick { bottom: calc(var(--safe-b) + 214px); }
+.subtitle {
+  max-width: 320px;
+  font-size: 15px;
+  padding: 12px 15px 14px;
+  border-radius: 20px;
+  background: rgba(38, 26, 68, .42);
+  border: 1px solid rgba(168, 128, 255, .55);
+  box-shadow: 0 10px 34px rgba(60, 30, 130, .35), inset 0 1px 0 rgba(255, 255, 255, .09);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  color: #f2ecff;
+  text-align: right;
+  direction: rtl;
+}
+.subtitle.show { opacity: 1; transform: translateY(0); }
+.subtitle:empty { display: none; }
+/* the little audio mark inside the bubble, next to the voice pill */
+.subtitle-wrap .voice-pill {
+  background: rgba(52, 36, 92, .55);
+  border: 1px solid rgba(168, 128, 255, .4);
+  color: #d9c8ff;
+}
+
+/* --- the five sections open an empty page with only its title --- */
+.panel-view {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(120% 90% at 50% 0%, #1b1136 0%, #0c0818 60%, #08050f 100%);
+  color: #efe9ff;
+  direction: rtl;
+}
+.panel-view[hidden] { display: none; }
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(var(--safe-t) + 14px) 16px 14px;
+  border-bottom: 1px solid rgba(160, 130, 255, .14);
+}
+.panel-head h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: 0; }
+.panel-head .icon-btn {
+  width: 36px; height: 36px;
+  border-radius: 12px;
+  border: 1px solid rgba(160, 130, 255, .2);
+  background: rgba(30, 22, 56, .7);
+  color: #d3c5f6;
+  display: grid; place-items: center;
+  padding: 0;
+}
+.panel-head .icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
