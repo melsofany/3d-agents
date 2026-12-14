@@ -1577,6 +1577,78 @@ export class AvatarStage {
     return home === 0 ? -0.16 : home;
   }
 
+  enableRoomNavigation({ center, bounds, minDistance = 2.7, maxDistance = 7.2 } = {}) {
+    const c = center || { x: 0, y: 0.88, z: -1.6 };
+    const target = new THREE.Vector3(c.x || 0, c.y ?? 0.88, c.z || 0);
+    const offset = this.camera.position.clone().sub(target);
+    const distance = Math.max(0.1, offset.length());
+    this.roomNav = {
+      enabled: true,
+      active: false,
+      target,
+      yaw: Math.atan2(offset.x, offset.z),
+      pitch: Math.asin(THREE.MathUtils.clamp(offset.y / distance, -1, 1)),
+      distance: THREE.MathUtils.clamp(distance, minDistance, maxDistance),
+      minDistance,
+      maxDistance,
+      bounds: bounds || { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
+      cameraBounds: { minX: -3.25, maxX: 3.25, minY: 0.16, maxY: 4.16, minZ: -1.84, maxZ: 5.55 }
+    };
+    this.canvas.style.touchAction = 'none';
+    this.canvas.tabIndex = 0;
+  }
+
+  #applyRoomCamera() {
+    const nav = this.roomNav;
+    if (!nav?.enabled || !nav.active) return;
+    const c = Math.cos(nav.pitch);
+    const b = nav.cameraBounds;
+    this.camera.position.set(
+      THREE.MathUtils.clamp(nav.target.x + nav.distance * Math.sin(nav.yaw) * c, b.minX, b.maxX),
+      THREE.MathUtils.clamp(nav.target.y + nav.distance * Math.sin(nav.pitch), b.minY, b.maxY),
+      THREE.MathUtils.clamp(nav.target.z + nav.distance * Math.cos(nav.yaw) * c, b.minZ, b.maxZ)
+    );
+    this.camera.lookAt(nav.target);
+  }
+
+  orbitRoom(dx, dy) {
+    const nav = this.roomNav;
+    if (!nav?.enabled) return;
+    nav.active = true;
+    this.screenFocus = false;
+    this.focusAmount = 0;
+    this.screenFocusTarget = null;
+    nav.yaw -= dx * 0.0055;
+    nav.pitch = THREE.MathUtils.clamp(nav.pitch - dy * 0.005, -0.62, 0.62);
+    this.#applyRoomCamera();
+  }
+
+  zoomRoom(delta) {
+    const nav = this.roomNav;
+    if (!nav?.enabled) return;
+    nav.active = true;
+    this.screenFocus = false;
+    this.focusAmount = 0;
+    this.screenFocusTarget = null;
+    nav.distance = THREE.MathUtils.clamp(nav.distance * Math.exp(delta * 0.001), nav.minDistance, nav.maxDistance);
+    this.#applyRoomCamera();
+  }
+
+  moveRoomTarget(dx, dz) {
+    const nav = this.roomNav;
+    if (!nav?.enabled) return;
+    nav.active = true;
+    nav.target.x = THREE.MathUtils.clamp(nav.target.x + dx, nav.bounds.minX, nav.bounds.maxX);
+    nav.target.z = THREE.MathUtils.clamp(nav.target.z + dz, nav.bounds.minZ, nav.bounds.maxZ);
+    this.#applyRoomCamera();
+  }
+
+  panRoomByPixels(dx, dy) {
+    if (!this.roomNav?.enabled) return;
+    const scale = this.roomNav.distance / Math.max(1, this.canvas.clientWidth) * 1.8;
+    this.moveRoomTarget(-dx * scale, dy * scale);
+  }
+
   #loop = () => {
     this.frameId = null;
     if (!this.inView || document.hidden || !this.ready) return;
@@ -1627,11 +1699,15 @@ export class AvatarStage {
 
     // pointer easing + camera parallax
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
-    // follow the figure when it walks, so it never leaves the frame
-    this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
-    this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
-    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
+    if (this.roomNav?.active) {
+      this.#applyRoomCamera();
+    } else {
+      // follow the figure when it walks, so it never leaves the frame
+      this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
+      this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
+      this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
+      this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
+    }
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
@@ -1731,7 +1807,7 @@ export class AvatarStage {
     // Seated, the camera swings to a three-quarter view: from straight on, the desk
     // hides the chair and the pose cannot be read.
     this.camSwing = damp(this.camSwing || 0, this.seated ? 1 : 0, 3, dt);
-    if (this.camSwing > 0.01 && !this.walk && this.baseDist) {
+    if (this.camSwing > 0.01 && !this.walk && this.baseDist && !this.roomNav?.active) {
       const a = 0.52 * this.camSwing;
       const d = this.baseDist;
       const h = this.height || 1.72;

@@ -221,8 +221,12 @@ async function openAgent(id) {
   el.subtitle.textContent = '';
 
   if (!stage) {
-    // the office panorama is the default; ?scenes, ?portrait and ?3d are the other views
-    stage = location.search.includes('3d') ? new AvatarStage($('#stage')) : location.search.includes('portrait') ? new PortraitStage($('#stage')) : location.search.includes('scenes') ? new SceneStage($('#stage')) : new PanoramaStage($('#stage'));
+    // The full 3D room is the default. The panorama remains available with ?panorama.
+    const query = new URLSearchParams(location.search);
+    stage = query.has('portrait') ? new PortraitStage($('#stage'))
+      : query.has('scenes') ? new SceneStage($('#stage'))
+        : query.has('panorama') && !query.has('3d') ? new PanoramaStage($('#stage'))
+          : new AvatarStage($('#stage'));
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
@@ -1001,33 +1005,116 @@ function wireTabs() {
 
 function wireStageInput() {
   const canvas = $('#stage');
-  let downAt = 0;
-  canvas.addEventListener('pointerdown', (e) => {
-    player.unlock();
-    downAt = performance.now();
-  });
-  canvas.addEventListener('pointerup', (e) => {
-    if (performance.now() - downAt > 700) return;
-    if (!stage || state.loadingAvatar) return;
-    // tapping the monitor zooms in until its text is readable on a phone
-    if (stage.pickScreen(e.clientX, e.clientY)) {
-      const on = !stage.screenFocus;
-      stage.focusScreen(on);
-      if (on) showSubtitle('قربت على الشاشة. المس بره عشان ترجع.', 3200);
-      return;
-    }
-    if (stage.screenFocus) { stage.focusScreen(false); return; }
-    const hit = stage.pickRegion(e.clientX, e.clientY);
-    if (!hit) return;
-    if (!cooldownOk(hit.region)) return;
-    reactTo(hit.region);
-  });
-  canvas.addEventListener('pointermove', (e) => {
+  canvas.tabIndex = 0;
+  let pointers = new Map();
+  let gesture = null;
+  const setGazePointer = (e) => {
     if (!stage) return;
     const rect = canvas.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    stage.setPointer(nx, ny);
+    stage.setPointer?.(nx, ny);
+  };
+  const pointerPair = () => [...pointers.values()].slice(0, 2);
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const centroid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    player.unlock();
+    canvas.focus({ preventScroll: true });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      gesture = {
+        downAt: performance.now(), startX: e.clientX, startY: e.clientY,
+        lastX: e.clientX, lastY: e.clientY, dragged: false,
+        pinchDistance: 0, centerX: 0, centerY: 0
+      };
+    } else if (pointers.size === 2 && gesture) {
+      const [a, b] = pointerPair();
+      const c = centroid(a, b);
+      gesture.dragged = true;
+      gesture.pinchDistance = distance(a, b);
+      gesture.centerX = c.x;
+      gesture.centerY = c.y;
+    }
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const tap = gesture && !gesture.dragged && pointers.size === 1 && performance.now() - gesture.downAt <= 700;
+    pointers.delete(e.pointerId);
+    if (pointers.size) {
+      if (gesture) { gesture.dragged = true; gesture.pinchDistance = 0; }
+      return;
+    }
+    if (tap && stage && !state.loadingAvatar) {
+      // Tapping the monitor zooms in; a drag never turns into a screen/avatar tap.
+      if (stage.pickScreen(e.clientX, e.clientY)) {
+        const on = !stage.screenFocus;
+        stage.focusScreen(on);
+        if (on) showSubtitle('قربت على الشاشة. المس بره عشان ترجع.', 3200);
+      } else if (stage.screenFocus) {
+        stage.focusScreen(false);
+      } else {
+        const hit = stage.pickRegion(e.clientX, e.clientY);
+        if (hit && cooldownOk(hit.region)) reactTo(hit.region);
+      }
+    }
+    gesture = null;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const point = pointers.get(e.pointerId);
+    if (point) {
+      const previous = { x: point.x, y: point.y };
+      point.x = e.clientX;
+      point.y = e.clientY;
+      if (pointers.size >= 2 && gesture) {
+        const [a, b] = pointerPair();
+        const c = centroid(a, b);
+        const d = distance(a, b);
+        if (gesture.pinchDistance) {
+          stage?.zoomRoom?.(d - gesture.pinchDistance);
+          stage?.panRoomByPixels?.(c.x - gesture.centerX, c.y - gesture.centerY);
+        }
+        gesture.pinchDistance = d;
+        gesture.centerX = c.x;
+        gesture.centerY = c.y;
+        gesture.dragged = true;
+      } else if (gesture) {
+        if (!gesture.dragged && Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 6) gesture.dragged = true;
+        if (gesture.dragged) stage?.orbitRoom?.(e.clientX - gesture.lastX, e.clientY - gesture.lastY);
+        else setGazePointer(e);
+        gesture.lastX = e.clientX;
+        gesture.lastY = e.clientY;
+      }
+    } else {
+      setGazePointer(e);
+    }
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    pointers.delete(e.pointerId);
+    if (!pointers.size) gesture = null;
+  });
+  canvas.addEventListener('wheel', (e) => {
+    if (!stage?.roomNav?.enabled) return;
+    e.preventDefault();
+    stage.zoomRoom(e.deltaY);
+  }, { passive: false });
+  canvas.addEventListener('keydown', (e) => {
+    if (!stage?.roomNav?.enabled) return;
+    const key = e.key.toLowerCase();
+    let forward = 0, strafe = 0;
+    if (key === 'w' || key === 'arrowup') forward = 1;
+    else if (key === 's' || key === 'arrowdown') forward = -1;
+    else if (key === 'a' || key === 'arrowleft') strafe = -1;
+    else if (key === 'd' || key === 'arrowright') strafe = 1;
+    else return;
+    e.preventDefault();
+    const yaw = stage.roomNav.yaw || 0;
+    const step = e.shiftKey ? 0.48 : 0.28;
+    stage.moveRoomTarget(
+      (Math.sin(yaw) * forward + Math.cos(yaw) * strafe) * step,
+      (-Math.cos(yaw) * forward + Math.sin(yaw) * strafe) * step
+    );
   });
 }
 

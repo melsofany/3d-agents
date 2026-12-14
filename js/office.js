@@ -1,9 +1,8 @@
-// The office: real furniture and real light.
+// The office: a navigable 3D room inspired by the AL-KHEDIVI reference.
 //
-// Everything in this room is a licensed, photographed/scanned asset (Poly Haven,
-// CC0) rather than a stack of boxes: see assets/CREDITS.md. The room is built
-// once and swapped in for the primitive room that avatar.js builds, so the
-// character, its animation and the live monitor keep working untouched.
+// Scanned CC0 furniture and textures are combined with procedural architecture,
+// seating, the illuminated sign and curved night-light coves. Mounting swaps only
+// stage.office, so the avatar, its animation and the live monitor remain intact.
 //
 // Contract with avatar.js (which this module never edits):
 //   stage.scene         - the three.js scene
@@ -18,34 +17,27 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { buildRoomArchitecture, buildLounge } from './office-details.js';
 
 const BASE = 'assets/env/';
 
-// Where each piece stands, in metres, in a room whose back wall is at z = -2.1
-// and whose floor is y = 0. The character stands at the origin facing +z, and
-// a phone shows roughly x -1.05..1.05 of it, so the useful props live there.
+// Where each piece stands, in metres, in a 7.2 m wide room whose back wall is at
+// z = -2.1. The character stays left of the desk; the lounge fills the right.
 const LAYOUT = {
-  // The desk is narrower than the character is tall, so it stops dwarfing her,
-  // and it sits left of centre so she can stand behind it and still face the phone.
-  desk: { x: -0.62, z: -1.24, ry: 0.05, w: 1.44 },
-  // The monitor takes the desk's left side, so it never covers her face.
-  monitor: { x: -0.92, z: -1.14, ry: 0.26 },
-  lamp: { x: -1.22, z: -1.44, ry: -0.30, w: 0.42 },
-  // Her chair is behind the desk, on the desk's right half.
-  chair: { x: 0.20, z: -1.54, ry: -0.32, w: 0.68 },
-  guestChair: { x: 1.06, z: -1.16, ry: -0.85, w: 0.68 },
-  plant: { x: -1.58, z: -1.80, ry: 0.5, w: 0.58 },
-  shelf: { x: 1.50, z: -1.95, ry: 0, w: 0.94 },
-  plantSmall: { x: -1.10, z: -1.16, w: 0.15 },
-  books: { x: 1.50, z: -1.90, ry: 0, w: 0.88 },
-  window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
-  // She stands behind her desk, not in the middle of the room.
+  desk: { x: 0.68, z: -1.24, ry: 0.02, w: 1.58 },
+  monitor: { x: 0.43, z: -1.14, ry: 0.10 },
+  lamp: { x: 1.27, z: -1.44, ry: -0.25, w: 0.42 },
+  chair: { x: 0.68, z: -1.65, ry: -0.08, w: 0.72 },
+  guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
+  plant: { x: 3.06, z: -1.88, ry: 0.5, w: 0.62 },
+  shelf: { x: -1.98, z: -1.94, ry: 0, w: 1.10 },
+  plantSmall: { x: 1.12, z: -1.16, w: 0.15 },
+  books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
+  window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
   home: { x: -0.34, z: -1.62 },
-  art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
-  // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
-  // clear of the screen and of her.
-  flag: { x: -0.22, z: -0.96, h: 0.28 },
-  clock: { x: -1.88, y: 1.72, r: 0.21 }
+  flag: { x: 1.20, z: -0.96, h: 0.28 },
+  clock: { x: -2.54, y: 2.78, r: 0.20 },
+  lounge: { x: 2.20, z: -0.55 }
 };
 
 const MODELS = {
@@ -187,11 +179,12 @@ function buildRoom(stage, { models, tex }) {
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.58, metalness: 0, color: 0xb3a493,
+    roughness: 0.58, metalness: 0, color: 0x8f7d68,
     clearcoat: 0.24, clearcoatRoughness: 0.42
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8), floorMat);
   floor.rotation.x = -Math.PI / 2;
+  floor.position.z = 1.9;
   floor.receiveShadow = true;
   floorMat.envMapIntensity = 0.5;
   room.add(floor);
@@ -201,9 +194,9 @@ function buildRoom(stage, { models, tex }) {
   const wallMat = new THREE.MeshStandardMaterial({
     map: w.diffuse, normalMap: w.normal,
     aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x34363c
+    roughness: 1, metalness: 0, color: 0x242831, side: THREE.DoubleSide
   });
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.4), wallMat);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.4), wallMat);
   back.position.set(0, 2.2, -2.1);
   back.receiveShadow = true;
   wallMat.envMapIntensity = 0.45;
@@ -216,7 +209,10 @@ function buildRoom(stage, { models, tex }) {
     room.add(side);
   }
 
-  // Window: a real sunset over the water outside, with a frame around it.
+  // Wood slats, the illuminated AL-KHEDIVI sign, full room shell and curved coves.
+  room.add(buildRoomArchitecture());
+
+  // Window: a night city view, framed into the left end of the back wall.
   const win = LAYOUT.window;
   // Night city outside, drawn here so it costs no download: buildings, scattered
   // blue and warm windows, a few stars and a warm haze low on the horizon.
@@ -369,10 +365,10 @@ function buildRoom(stage, { models, tex }) {
   // as a black hole in the floor. A brighter tint and a touch of environment do it.
   const rugMat = new THREE.MeshStandardMaterial({
     map: r.diffuse, normalMap: r.normal,
-    roughness: 0.94, metalness: 0, color: 0xfff3df
+    roughness: 0.96, metalness: 0, color: 0x8b8f9d
   });
-  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.012, 1.6), rugMat);
-  rug.position.set(-0.02, 0.006, -0.5);
+  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.012, 1.72), rugMat);
+  rug.position.set(LAYOUT.lounge.x, 0.006, LAYOUT.lounge.z);
   rug.receiveShadow = true;
   rugMat.envMapIntensity = 1.05;
 
@@ -391,31 +387,31 @@ function buildRoom(stage, { models, tex }) {
     return t;
   })();
   const rugEdgeMat = new THREE.MeshBasicMaterial({ map: rugEdgeTex, transparent: true, depthWrite: false, toneMapped: false });
-  const rugFront = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.07), rugEdgeMat);
+  const rugFront = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.07), rugEdgeMat);
   rugFront.rotation.x = -Math.PI / 2;
-  rugFront.position.set(-0.02, 0.0135, 0.325);
+  rugFront.position.set(LAYOUT.lounge.x, 0.0135, LAYOUT.lounge.z + 0.86);
   rugFront.renderOrder = 2;
   room.add(rugFront);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 1.6), rugEdgeMat);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 1.72), rugEdgeMat);
     side.rotation.x = -Math.PI / 2;
     side.rotation.z = sx * Math.PI / 2;
-    side.position.set(-0.02 + sx * 1.075, 0.0135, -0.5);
+    side.position.set(LAYOUT.lounge.x + sx * 1.15, 0.0135, LAYOUT.lounge.z);
     side.renderOrder = 2;
     room.add(side);
   }
   room.add(rug);
 
-  // The sun comes through the window and lands on the floor in front of the desk.
-  room.add(buildSunPatch(win));
+  // Cool city spill from the night window; no daylight patch in this room.
   room.add(buildWindowGlow(win));
   // Soft contact shadows: without them the furniture reads as pasted on the parquet.
-  room.add(buildContactShadow(LAYOUT.desk.x, LAYOUT.desk.z, 1.58, 0.86, 0.62));
+  room.add(buildContactShadow(LAYOUT.desk.x, LAYOUT.desk.z, 1.72, 0.86, 0.62));
   room.add(buildContactShadow(LAYOUT.chair.x, LAYOUT.chair.z, 0.74, 0.74, 0.55));
   room.add(buildContactShadow(LAYOUT.plant.x, LAYOUT.plant.z, 0.66, 0.66, 0.45));
   room.add(buildContactShadow(LAYOUT.shelf.x, LAYOUT.shelf.z, 1.06, 0.5, 0.4));
   room.add(buildContactShadow(LAYOUT.guestChair.x, LAYOUT.guestChair.z, 0.78, 0.78, 0.5));
-  room.add(buildContactShadow(0.42, -0.86, 0.34, 0.34, 0.45));
+  room.add(buildContactShadow(LAYOUT.lounge.x, LAYOUT.lounge.z, 2.95, 2.0, 0.56));
+  room.add(buildContactShadow(1.60, -0.90, 0.34, 0.34, 0.45));
   // A skirting board and a socket: the two things every real room has and every
   // 3D room forgets. They cost two boxes and they fix the wall/floor seam.
   room.add(buildSkirting(win));
@@ -487,7 +483,7 @@ function buildRoom(stage, { models, tex }) {
   stage.chairSpot = {
     x: (chairBox.min.x + chairBox.max.x) / 2,
     z: (chairBox.min.z + chairBox.max.z) / 2,
-    yaw: Math.PI + 0.30
+    yaw: 0.08
   };
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
@@ -502,6 +498,9 @@ function buildRoom(stage, { models, tex }) {
     o.material = m;
   });
   room.add(guestChair);
+
+  // A dark L-shaped conversation sofa and a glass coffee table on the right.
+  room.add(buildLounge());
 
   const shelf = stand(models.shelf, LAYOUT.shelf);
   dressMaterials(shelf, { cast: true, receive: true, env: 0.8 });
@@ -563,10 +562,6 @@ function buildRoom(stage, { models, tex }) {
     stage.avatar.position.z = LAYOUT.home.z;
   }
 
-  // Something on the bare wall above the desk: a framed print, built here so it
-  // costs no download.
-  const art = buildFramedPrint(LAYOUT.art);
-  room.add(art);
   room.add(buildWallClock(LAYOUT.clock));
 
   // LED cornice: a violet-blue line where the wall meets the ceiling, and a warm
@@ -579,7 +574,7 @@ function buildRoom(stage, { models, tex }) {
     m.rotation.y = ry;
     room.add(m);
   };
-  cove(10.9, 0, -2.03, 0);
+  cove(7.05, 0, -2.03, 0);
   cove(7.9, -3.53, 1.9, Math.PI / 2);
   cove(7.9, 3.53, 1.9, Math.PI / 2);
   const coveLight = new THREE.PointLight(0x7d86ff, 1.5, 7.5, 2);
@@ -651,8 +646,8 @@ function buildWallAO() {
   const g2 = new THREE.Group();
   g2.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 0.42), mat);
-    side.position.set(sx * 3.595, 0.21, 0);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.42), mat);
+    side.position.set(sx * 3.595, 0.21, 1.9);
     side.rotation.y = -sx * Math.PI / 2;
     side.renderOrder = 2;
     g2.add(side);
@@ -676,7 +671,7 @@ function buildTrashBin() {
   );
   liner.position.y = 0.295;
   g.add(liner);
-  g.position.set(0.42, 0, -0.86);
+  g.position.set(1.58, 0, -0.86);
   return g;
 }
 
@@ -690,8 +685,8 @@ function buildSkirting(win) {
   back.castShadow = true; back.receiveShadow = true;
   g.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(d, h, 7.6), mat);
-    side.position.set(sx * 3.6 - sx * d / 2, h / 2, 0);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(d, h, 8), mat);
+    side.position.set(sx * 3.6 - sx * d / 2, h / 2, 1.9);
     side.receiveShadow = true;
     g.add(side);
   }
@@ -732,14 +727,14 @@ function buildDeskProps(deskTop) {
     row.position.set(0, 0.008, -0.038 + r * 0.038);
     kb.add(row);
   }
-  kb.position.set(-0.90, deskTop + 0.007, -0.97);
-  kb.rotation.y = 0.24;
+  kb.position.set(LAYOUT.desk.x - 0.28, deskTop + 0.007, LAYOUT.desk.z + 0.27);
+  kb.rotation.y = LAYOUT.desk.ry + 0.20;
   g.add(kb);
 
   // mouse
   const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 12), dark);
   mouse.scale.set(1, 0.55, 1.45);
-  mouse.position.set(-0.58, deskTop + 0.018, -0.99);
+  mouse.position.set(LAYOUT.desk.x + 0.04, deskTop + 0.018, LAYOUT.desk.z + 0.25);
   mouse.castShadow = true;
   g.add(mouse);
 
@@ -747,7 +742,7 @@ function buildDeskProps(deskTop) {
   const paperMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.92, metalness: 0 });
   for (let i = 0; i < 3; i++) {
     const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.0016, 0.297), paperMat);
-    sheet.position.set(-0.16 + i * 0.004, deskTop + 0.001 + i * 0.0018, -1.03 - i * 0.002);
+    sheet.position.set(LAYOUT.desk.x + 0.46 + i * 0.004, deskTop + 0.001 + i * 0.0018, LAYOUT.desk.z + 0.21 - i * 0.002);
     sheet.rotation.y = -0.06 + i * 0.02;
     sheet.receiveShadow = true;
     g.add(sheet);
@@ -766,10 +761,10 @@ function buildWindowGlow(win) {
   cv.width = cv.height = 256;
   const c = cv.getContext('2d');
   const g = c.createRadialGradient(128, 128, 10, 128, 128, 128);
-  g.addColorStop(0.0, 'rgba(255,244,228,0.85)');
-  g.addColorStop(0.42, 'rgba(255,238,215,0.42)');
-  g.addColorStop(0.72, 'rgba(255,232,205,0.13)');
-  g.addColorStop(1.0, 'rgba(255,230,200,0)');
+  g.addColorStop(0.0, 'rgba(132,170,255,0.42)');
+  g.addColorStop(0.42, 'rgba(110,153,244,0.22)');
+  g.addColorStop(0.72, 'rgba(104,142,220,0.07)');
+  g.addColorStop(1.0, 'rgba(100,140,220,0)');
   c.fillStyle = g;
   c.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(cv);
@@ -1005,11 +1000,12 @@ function buildDeskFlag({ x = 0, z = 0, h = 0.23 } = {}) {
   const geo = new THREE.PlaneGeometry(cw, ch, 24, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) / cw + 0.5;   // 0 at the pole, 1 at the free edge
+    const u = THREE.MathUtils.clamp(pos.getX(i) / cw + 0.5, 0, 1); // 0 at the pole, 1 at the free edge
     const v = pos.getY(i) / ch + 0.5;
     pos.setZ(i, Math.sin(u * Math.PI * 1.9 + 0.5) * 0.013 * u + Math.sin(v * Math.PI) * 0.004 * u);
     pos.setY(i, pos.getY(i) - Math.pow(u, 1.7) * ch * 0.6);   // the free edge droops
   }
+  pos.needsUpdate = true;
   geo.computeVertexNormals();
 
   const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
@@ -1183,14 +1179,14 @@ function applyLighting(stage, hdri) {
   // The HDRI now carries the ambient and the window light. The built-in lights
   // stay for shape and the cast shadow, dialled back so the room is not double-lit.
   stage.scene.traverse((o) => {
-    if (o.isHemisphereLight) o.intensity = 0.17;
-    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 1.05 : 0.52;
+    if (o.isHemisphereLight) o.intensity = 0.15;
+    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 0.78 : 0.34;
     // The key light's shadow box was sized for the bare figure. The furnished room
     // is wider than that, so the desk and the chair sat outside the frustum and cast
     // nothing. Widen it to the room, keep the map the app already picked.
     if (o.isDirectionalLight && o.castShadow && o.shadow) {
       const cam = o.shadow.camera;
-      cam.left = -2.8; cam.right = 2.8; cam.top = 3.4; cam.bottom = -1.2;
+      cam.left = -4.0; cam.right = 4.0; cam.top = 4.3; cam.bottom = -1.2;
       cam.near = 0.4; cam.far = 14;
       cam.updateProjectionMatrix();
       o.shadow.bias = -0.0006;
@@ -1198,7 +1194,7 @@ function applyLighting(stage, hdri) {
       if (o.shadow.radius !== undefined) o.shadow.radius = 3;
     }
   });
-  if (stage.renderer) stage.renderer.toneMappingExposure = 1.0;
+  if (stage.renderer) stage.renderer.toneMappingExposure = 0.88;
 }
 
 /* ---------------------------------------------------------------- mount */
@@ -1219,6 +1215,14 @@ export async function mountOffice(stage) {
   stage.office = room;
 
   applyLighting(stage, models.hdri);
+  if (typeof stage.enableRoomNavigation === 'function') {
+    stage.enableRoomNavigation({
+      center: { x: LAYOUT.home.x, y: 0.88, z: LAYOUT.home.z },
+      bounds: { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
+      minDistance: 2.7,
+      maxDistance: 7.2
+    });
+  }
   stage.officeReady = true;
   return room;
 }

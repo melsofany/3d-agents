@@ -9,7 +9,7 @@ Built for iPhone Safari and installed to the home screen.
 ## What works in this first version
 
 - **Agent roster** — cards for each agent (avatar, name, role). Add an agent, delete one, or edit its name/role/tone. Everything is stored on the device.
-- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in a real, photographed office: licensed furniture models (desk, swivel chair, monitor, desk lamp, plants, bookshelf, rug) on a parquet floor with a plaster wall, a window, and a Poly Haven HDRI doing the lighting. The renderer uses a mobile-aware pixel-ratio cap, soft key light, contact shadows, natural micro-gaze, blinking, head tracking, expressions and audio-reactive mouth motion; rendering pauses when the character screen is closed.
+- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in the AL-KHEDIVI-inspired room, approximately 7.2 × 8 × 4.4 m. The scene combines the existing desk, chair, bookshelf, plants and herringbone parquet assets with a lit wall sign, dark wood panels, door, L-shaped sofas, coffee table, rug, night city window and curved blue/warm ceiling LEDs. The interactive avatar remains the only person in the room. Drag to orbit, pinch or scroll to zoom, use two-finger drag or WASD/arrow keys to pan, tap the character to react and tap the live screen to focus it. The panorama remains available with `?panorama`.
 - **Touch reactions** — raycasting against the real skeleton, so a tap is classified as head, hair, face, shoulder, arm, hand, chest, waist or leg, and each region plays its own animation, facial expression and spoken line. Sensitive regions get a calm, respectful refusal. Per-region cooldowns stop accidental repeats.
 - **Chat + voice** — recorded Arabic phrases when available, server-generated speech with device speech as a fallback, and speech recognition where the browser supports it (text entry remains available). Audio-driven lip-sync uses the speaking level and vowel visemes.
 - **Memory** — a configurable persona plus persistent facts and conversation history per agent, stored in `localStorage`. You can read and delete what an agent remembers.
@@ -42,7 +42,7 @@ The bundled avatars are Microsoft Rocketbox conversions (MIT, see `assets/LICENS
 
 ## The office (`assets/env/`)
 
-The room is built from real scanned/photographed assets, not primitives. Everything is CC0, so it can ship commercially with no attribution required — the credits below are a courtesy.
+The room combines CC0 scanned furniture and surface textures with custom Three.js architecture and lounge geometry. The layout is based on the supplied AL-KHEDIVI office reference; dimensions are chosen for a compact, navigable app scene rather than measured from a floor plan.
 
 | Asset | File | Source | License |
 | --- | --- | --- | --- |
@@ -57,9 +57,9 @@ The room is built from real scanned/photographed assets, not primitives. Everyth
 | Plaster wall | `assets/env/tex/wall*` | [Poly Haven — plastered_wall_04](https://polyhaven.com/a/plastered_wall_04) | CC0 |
 | Wool carpet (rug) | `assets/env/tex/rug*` | [Poly Haven — dirty_carpet](https://polyhaven.com/a/dirty_carpet) | CC0 |
 | HDRI environment | `assets/env/hdri/office_1k.hdr` | [Poly Haven — venice_sunset](https://polyhaven.com/a/venice_sunset) | CC0 |
-| Window view | `assets/env/tex/window.webp` | crop of the same HDRI | CC0 |
+| Night city in the window | procedural canvas in `js/office.js` | generated in-app | project code |
 
-The GLBs are 1k-texture Poly Haven downloads, then optimised with glTF-Transform: meshopt geometry compression, WebP textures, and mesh simplification on the plant and the book set. Together they are ~2.6 MB and ~80k triangles, down from ~22 MB / ~300k. `js/office.js` builds the room; the character, its animation and the live monitor stay in `js/avatar.js`.
+The GLBs are 1k-texture Poly Haven downloads, then optimised with glTF-Transform: meshopt geometry compression, WebP textures, and mesh simplification on the plant and the book set. Together they are ~2.6 MB and ~80k triangles, down from ~22 MB / ~300k. `js/office.js` places the scanned assets; `js/office-details.js` builds the custom door, sign, ceiling coves and lounge seating. The character, its animation and the live monitor stay in `js/avatar.js`.
 
 The one piece that is not a scan is the display: Poly Haven has no CC0 flat screen (both of its TVs are CRT), so the slim panel is built in `buildMonitor()` in `js/office.js` from anodised shell, glass and a low base, sized so the 1024x640 live canvas fills it without distortion. Its screen plane is `stage.screenMesh`, so tap-to-focus and the live task view keep working exactly as before.
 
@@ -70,6 +70,8 @@ index.html            screens: roster, agent view, sheets
 css/styles.css        the whole visual system
 js/app.js             routing, UI wiring, chat flow
 js/avatar.js          three.js stage: load, idle life, morphs, raycast regions
+js/office.js         room layout, scanned furniture, live monitor, lighting
+js/office-details.js custom sign, door, ceiling lights and lounge geometry
 js/reactions.js       per-region reactions and spoken lines
 js/chat.js            local Egyptian-Arabic intent engine (+ OpenHands handoff)
 js/persona.js         tones, system prompt, capability list

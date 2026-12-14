@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v68';
+const VERSION = 'layla-v70';
 const SHELL = [
   './',
   'index.html',
@@ -9,7 +9,7 @@ const SHELL = [
   'js/app.js',
   'js/avatar.js',
   'js/portrait.js?v=2026-12-14p10',
-  'js/panorama.js?v=2026-12-16q7',
+  'js/panorama.js?v=2026-12-16q8',
   'js/scenes.js?v=2026-12-14s2',
   'assets/scenes/office-1.jpg',
   'assets/scenes/office-2.jpg',
@@ -17,6 +17,7 @@ const SHELL = [
   'assets/panorama/office-360.jpg?v=2026-12-16r2',
   'assets/portrait/scene-office-clean.webp?v=2026-12-14p10',
   'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6',
+  'assets/brand/alkhedivi-logo.png',
   'js/chat.js',
   'js/memory.js',
   'js/persona.js',
@@ -27,6 +28,25 @@ const SHELL = [
   'js/audio.js',
   'js/phrases.js',
   'js/office.js',
+  'js/office-details.js',
+  'assets/env/desk.glb',
+  'assets/env/chair.glb',
+  'assets/env/lamp.glb',
+  'assets/env/plant.glb',
+  'assets/env/plant-small.glb',
+  'assets/env/shelf.glb',
+  'assets/env/books.glb',
+  'assets/env/hdri/office_1k.hdr',
+  'assets/env/tex/floor.webp',
+  'assets/env/tex/floor_nor.webp',
+  'assets/env/tex/floor_arm.webp',
+  'assets/env/tex/wall.webp',
+  'assets/env/tex/wall_nor.webp',
+  'assets/env/tex/wall_arm.webp',
+  'assets/env/tex/rug.webp',
+  'assets/env/tex/rug_nor.webp',
+  'assets/env/tex/rug_arm.webp',
+  'assets/env/tex/window.webp',
   'assets/audio/manifest.json',
   'manifest.webmanifest',
   'vendor/three.module.js',
