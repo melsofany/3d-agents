@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 
-export const PANORAMA_URL = 'assets/panorama/office-360.jpg';
+export const PANORAMA_URL = 'assets/panorama/office-360.jpg?v=2026-12-16r1';
 // The old portrait, shown only if the panorama picture cannot be loaded.
 const FALLBACK_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
 
@@ -20,7 +20,7 @@ const INERTIA = 0.94;           // how quickly a throw slows down
 const IDLE_BEFORE_SPIN_MS = 6000;
 const AUTO_SPIN = 0.035;        // radians per second, barely moving
 // where the room starts: on the desk, with the agent in the middle of the screen
-const START_YAW = 0.86;
+const START_YAW = 1.10;
 const START_PITCH = 0.10;
 
 export class PanoramaStage {
@@ -28,6 +28,7 @@ export class PanoramaStage {
     this.canvas = canvas;
     this.scene = null;            // no 3D scene to mount: office.js is skipped
     this.kind = 'panorama';
+    window.__stage = this;   // debug hook, removed after tuning
     this.ready = false;
     this.visible = true;
     this.gender = 'female';
