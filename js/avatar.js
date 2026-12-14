@@ -1755,14 +1755,17 @@ export class AvatarStage {
       // from the shoulder line, so the Rocketbox numbers leave the arms flapping
       // in the air. 0.70 rad brings a hand to 13cm from the shoulder, which is
       // where an arm hangs. Their bones are mirrored, so the sign flips per side.
-      const armZ = this.swappedBody ? 0.70 : 0.10;
+      // Measured per side on the swapped rig: its two arms do not share a local
+      // axis, so one number for both leaves one hand across the hip. 0.18 on the
+      // left and 0.42 on the right bring each hand in to about 5cm.
+      const armZ = this.swappedBody ? { L: 0.18, R: 0.42 } : { L: 0.10, R: 0.10 };
       const armY = this.swappedBody ? 0 : 0.22;
       for (const side of ['L', 'R']) {
         const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
         const sign = side === 'L' ? -1 : 1;
         this.#lifeOffset('arm' + side, ua, {
-          rz: stance ? sign * armZ : 0,
+          rz: stance ? sign * armZ[side] : 0,
           ry: stance ? (side === 'L' ? armY : -armY) : 0,
           rx: breath * 0.007
         });

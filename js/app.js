@@ -3,9 +3,9 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage, modelUrlFor } from './avatar.js?v=2026-12-14g';
+import { AvatarStage, modelUrlFor } from './avatar.js?v=2026-12-14h';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-14g';
+import { mountOffice } from './office.js?v=2026-12-14h';
 import { AudioCache } from './audiocache.js';
 import { apiBase, setApiBase, setBridgeToken, bridgeToken, ttsOnServer, health, getTask, getActivity,
   searchWeb, warmUp, chatReply, bridgeStatus } from './api.js';
