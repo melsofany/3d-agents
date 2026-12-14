@@ -602,7 +602,7 @@ export class AvatarStage {
     const dH = (h * 0.20) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
     this.camera.position.set(0, h * 0.50, dist);
-    this.camera.lookAt(-0.16, h * 0.47, 0);
+    this.camera.lookAt(this.#lookX(), h * 0.47, 0);
     this.baseDist = dist;
   }
 
@@ -1533,6 +1533,16 @@ export class AvatarStage {
     return region;
   }
 
+  /**
+   * Where the camera aims. On a phone the horizontal field of view is narrow, so
+   * a fixed aim point puts the character off to one side. Aiming at the spot the
+   * room gave her keeps the figure centred at any aspect.
+   */
+  #lookX() {
+    const home = this.home && Number.isFinite(this.home.x) ? this.home.x : 0;
+    return home === 0 ? -0.16 : home;
+  }
+
   #loop = () => {
     this.frameId = null;
     if (!this.inView || document.hidden || !this.ready) return;
@@ -1558,7 +1568,7 @@ export class AvatarStage {
     this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
     this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
     this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(-0.16 + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
+    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
