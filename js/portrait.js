@@ -2,7 +2,7 @@
 // use either one. The mouth opens from the audio level that app.js already passes in
 // through setLip(); js/audio.js and js/api.js are not touched.
 
-const IMG_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
+const IMG_URL = 'assets/portrait/scene-office-clean.webp?v=2026-12-14p10';
 const LOGO_URL = 'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6';
 // The mouth-open effect smears the lower lip on a still photo, so it is off for now.
 // The mouth stays as the photo shows it until a proper talking-head method is in place.
@@ -264,10 +264,7 @@ export class PortraitStage {
     const hr = (now.getHours() % 12) + min / 60;
     const R = CLOCK_R;
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(CLOCK_X, CLOCK_Y, R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgb(246,244,238)';
-    ctx.fill();
+
     for (let i = 0; i < 12; i++) {
       const a = (i * 30) * Math.PI / 180 - Math.PI / 2;
       const r1 = R * 0.8, r2 = R * 0.92;
