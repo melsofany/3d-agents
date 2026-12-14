@@ -864,24 +864,24 @@ export class AvatarStage {
     }
 
     // A retargeted idle changes the figure's shape: the pack loads bent over, and the
-    // pose below is a standing one. Measure and frame again on the posed figure, or
-    // the scale and the floor offset are taken from the wrong pose.
+    // idle stands it up. Measure on the bones, not on the box (a skinned mesh keeps
+    // its rest-pose bounds), and put the soles on the floor from the posed feet.
     if (this.clipsAreRetargeted && this.baseAction) {
       this.mixer.update(0);
       this.avatar.updateMatrixWorld(true);
-      const pb = new THREE.Box3().setFromObject(this.avatar);
-      const ph = pb.getSize(new THREE.Vector3()).y;
-      if (ph > 0) {
-        const k = 1.72 / ph;
-        if (Math.abs(k - 1) > 0.02) this.avatar.scale.multiplyScalar(k);
-      }
-      this.avatar.updateMatrixWorld(true);
-      const pb2 = new THREE.Box3().setFromObject(this.avatar);
-      this.height = pb2.getSize(new THREE.Vector3()).y;
-      this.avatar.position.y -= pb2.min.y;
-      this.feetBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
+      const boneY = (b) => (b ? b.matrixWorld.elements[13] : NaN);
+      const feet = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
         .map(n => this.regions.get(n)).filter(Boolean);
-      this.shadowMesh.scale.setScalar(this.height * 0.5);
+      let lowest = Infinity;
+      for (const b of feet) lowest = Math.min(lowest, boneY(b));
+      const headY = boneY(this.regions.get('Bip01_Head'));
+      if (Number.isFinite(lowest)) this.avatar.position.y -= (lowest - GROUND_Y);
+      if (Number.isFinite(headY) && Number.isFinite(lowest) && headY > lowest) {
+        // the head bone sits just under the crown; 1.08 puts the top of the head back
+        this.height = (headY - lowest) * 1.08;
+      }
+      this.feetBones = feet;
+      this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
       this.#frame();
     }
 
