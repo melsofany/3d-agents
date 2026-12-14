@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>face test</title>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+<style>
+  html,body{margin:0;background:#0d0f14;color:#e6e8ee;font:12px/1.5 ui-monospace,monospace}
+  #stage{width:390px;height:844px;overflow:hidden;position:relative;background:#141821}
+  #hud{position:absolute;left:400px;top:0;white-space:pre;padding:8px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<pre id="hud">booting…</pre>
+<script type="module">
+import { TalkingAvatar } from './vendor/talking-avatar/index.js';
+
+const hud = document.getElementById('hud');
+const log = (m) => { hud.textContent = m; window.__log = m; };
+
+// fps meter
+let frames = 0, t0 = 0, value = 0;
+requestAnimationFrame(function loop(t) {
+  frames++;
+  if (!t0) t0 = t;
+  if (t - t0 > 500) { value = Math.round(frames * 1000 / (t - t0)); frames = 0; t0 = t; }
+  requestAnimationFrame(loop);
+});
+window.__fps = () => value;
+
+// facecap.glb carries the 52 ARKit shapes, not Oculus visemes: map the names the
+// SDK drives onto the ARKit ones it actually has.
+const MAP = {
+  viseme_aa: 'jawOpen',
+  viseme_E: ['jawOpen', 'mouthSmile_L', 'mouthSmile_R'],
+  viseme_I: ['jawOpen', 'mouthSmile_L', 'mouthSmile_R', 'mouthStretch_L', 'mouthStretch_R'],
+  viseme_O: 'mouthFunnel',
+  viseme_U: 'mouthPucker',
+  viseme_PP: 'mouthClose',
+  viseme_FF: ['mouthClose', 'mouthRollLower'],
+  viseme_TH: 'jawOpen',
+  viseme_DD: 'mouthClose',
+  viseme_kk: 'mouthClose',
+  viseme_nn: 'mouthClose',
+  viseme_RR: 'mouthClose',
+  viseme_sil: 'mouthClose',
+  eyeBlinkLeft: 'eyeBlink_L',
+  eyeBlinkRight: 'eyeBlink_R',
+  browInnerUp: 'browInnerUp',
+  jawOpen: 'jawOpen',
+  mouthFunnel: 'mouthFunnel',
+  mouthPucker: 'mouthPucker',
+  mouthClose: 'mouthClose',
+  mouthRollLower: 'mouthRollLower',
+  mouthPressLeft: 'mouthPress_L',
+  mouthPressRight: 'mouthPress_R',
+};
+
+window.__start = async () => {
+  const t = performance.now();
+  const av = new TalkingAvatar({
+    container: document.getElementById('stage'),
+    avatarUrl: './assets/models/facecap.glb',
+    morphTargets: MAP,
+    streamDelayMs: 60,
+    onError: (e) => log('ERR ' + (e && e.message)),
+  });
+  window.__avatar = av;
+  await av.ready;
+  const loadMs = Math.round(performance.now() - t);
+  log('ready in ' + loadMs + 'ms');
+  window.__loadMs = loadMs;
+  return loadMs;
+};
+
+window.__speak = async () => {
+  const t = performance.now();
+  await window.__avatar.speak('./assets/audio-test.wav');
+  return Math.round(performance.now() - t);
+};
+</script>
+</body>
+</html>
