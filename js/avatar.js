@@ -203,7 +203,15 @@ export class AvatarStage {
       powerPreference: 'high-performance'
     });
     // Keep the sharper cap on normal devices and lower fill cost on constrained phones.
-    const lowPower = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.connection?.saveData;
+    // Safari on iPhone/iPad does not expose deviceMemory or NetworkInformation.
+    // Treat touch Macs (iPadOS desktop mode) the same way so they do not fall
+    // through to desktop-only GTAO, pixel ratio, and shadow settings.
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const lowPower = isIOS || (navigator.deviceMemory && navigator.deviceMemory <= 4)
+      || navigator.connection?.saveData
+      || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+    this.lowPower = !!lowPower;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.2 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -242,9 +250,13 @@ export class AvatarStage {
       this.gtao = null;
     }
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    // A full PMREM pass is expensive on iOS GPUs and is not required to show
+    // the character; the hemisphere and directional lights remain as fallback.
+    if (!lowPower) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    }
 
     const hemi = new THREE.HemisphereLight(0xe8efff, 0x25202a, 0.88);
     this.scene.add(hemi);
@@ -716,11 +728,12 @@ export class AvatarStage {
       this.avatar.traverse(o => { if (o.isSkinnedMesh) this.pickMeshes.push(o); });
     }
 
+    const wantClips = clipsUrlFor(this.gender);
     this.scene.add(this.avatar);
     this.scene.traverse((o) => { if (o.isMesh && !o.userData.isShadowDisc && o.material && !o.material.transparent) o.receiveShadow = true; });
 
     // settle the idle pose first so the feet, not the bind pose, sit on the floor
-    if (this.clips && this.clips[this.baseName]) {
+    if (this.clipsKey === wantClips && this.clips && this.clips[this.baseName]) {
       const settle = new THREE.AnimationMixer(this.avatar);
       const a = settle.clipAction(this.clips[this.baseName]);
       a.play();
@@ -766,51 +779,16 @@ export class AvatarStage {
       fade: 0.22
     });
 
-    // animation set (loaded once, reused across avatars)
+    // The model is the blocking visual asset; animation clips are not. Start
+    // their download in the background so a slow phone never sits at 99% while
+    // waiting for a second GLB that is not needed to show the room.
     this.mixer = new THREE.AnimationMixer(this.avatar);
-    const wantClips = clipsUrlFor(this.gender);
-    if (!this.clips || this.clipsKey !== wantClips) {
-      try {
-        let clipGltf = null;
-        try {
-          clipGltf = await loader.loadAsync(wantClips);
-        } catch (e) {
-          if (wantClips !== CLIPS_URL) {
-            console.warn('no clip set for this gender, using the default one', e);
-            clipGltf = await loader.loadAsync(CLIPS_URL);
-          } else {
-            throw e;
-          }
-        }
-        this.clipsKey = wantClips;
-        try {
-          const idx = await clipsIndex();
-          const sk = idx && idx.skeletons && idx.skeletons[this.gender === 'male' ? 'male' : 'female'];
-          this.restPelvisHeight = (sk && sk.restPelvisHeight) || null;
-        } catch (e) {
-          this.restPelvisHeight = null;
-        }
-        this.clips = {};
-        const available = new Set();
-        this.avatar.traverse(o => available.add(o.name));
-        for (const clip of clipGltf.animations) {
-          // keep only clips whose tracks actually bind to this skeleton
-          const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
-          if (usable.length < clip.tracks.length * 0.5) continue;
-          this.clips[clip.name] = clip;
-        }
-      } catch (e) {
-        console.warn('clips failed to load', e);
-        this.clips = {};
-      }
-    }
-
-    if (this.clips[this.baseName]) {
-      this.baseAction = this.mixer.clipAction(this.clips[this.baseName]);
-      this.baseAction.play();
-    } else if (this.clips.idle) {
-      this.baseAction = this.mixer.clipAction(this.clips.idle);
-      this.baseAction.play();
+    if (this.clipsKey === wantClips && this.clips) this.#activateBaseClip();
+    else {
+      this.clips = {};
+      this.clipsKey = null;
+      this.restPelvisHeight = null;
+      this.clipLoad = this.#loadClips(loader, wantClips, this.avatar, this.mixer);
     }
 
     this.mixer.addEventListener('finished', () => this.#endOneShot());
@@ -819,6 +797,57 @@ export class AvatarStage {
     if (onProgress) onProgress(1);
     this.#syncLoop();
     return this;
+  }
+
+  #activateBaseClip() {
+    const clip = this.clips?.[this.baseName] || this.clips?.idle;
+    if (!clip || !this.mixer) return;
+    this.baseAction = this.mixer.clipAction(clip);
+    this.baseAction.play();
+  }
+
+  async #loadClips(loader, wantClips, avatar, mixer) {
+    try {
+      let clipGltf;
+      try {
+        clipGltf = await loader.loadAsync(wantClips);
+      } catch (e) {
+        if (wantClips !== CLIPS_URL) {
+          console.warn('no clip set for this gender, using the default one', e);
+          clipGltf = await loader.loadAsync(CLIPS_URL);
+        } else {
+          throw e;
+        }
+      }
+      let restPelvisHeight = null;
+      try {
+        const idx = await clipsIndex();
+        const sk = idx && idx.skeletons && idx.skeletons[this.gender === 'male' ? 'male' : 'female'];
+        restPelvisHeight = (sk && sk.restPelvisHeight) || null;
+      } catch (_) {}
+
+      // The user may switch agents while this non-blocking request is in flight.
+      if (this.avatar !== avatar || this.mixer !== mixer) return;
+      const available = new Set();
+      avatar.traverse(o => available.add(o.name));
+      const clips = {};
+      for (const clip of clipGltf.animations) {
+        const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
+        if (usable.length < clip.tracks.length * 0.5) continue;
+        clips[clip.name] = clip;
+      }
+      this.clips = clips;
+      this.clipsKey = wantClips;
+      this.restPelvisHeight = restPelvisHeight;
+      this.#activateBaseClip();
+      this.#syncLoop();
+    } catch (e) {
+      if (this.avatar === avatar && this.mixer === mixer) {
+        console.warn('clips failed to load', e);
+        this.clips = {};
+        this.clipsKey = null;
+      }
+    }
   }
 
   get clipNames() { return Object.keys(this.clips || {}); }

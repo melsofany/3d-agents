@@ -1167,20 +1167,28 @@ function buildMonitor(stage) {
 /* --------------------------------------------------------------- lights */
 
 function applyLighting(stage, hdri) {
-  const pmrem = new THREE.PMREMGenerator(stage.renderer);
-  pmrem.compileEquirectangularShader();
-  const env = pmrem.fromEquirectangular(hdri).texture;
-  pmrem.dispose();
-  hdri.dispose();
+  if (stage.lowPower) {
+    // Keep the procedural/direct lighting on iOS rather than running a second
+    // full-screen PMREM convolution over the HDRI during office setup.
+    hdri.dispose();
+  } else {
+    const pmrem = new THREE.PMREMGenerator(stage.renderer);
+    pmrem.compileEquirectangularShader();
+    const env = pmrem.fromEquirectangular(hdri).texture;
+    pmrem.dispose();
+    hdri.dispose();
 
-  if (stage.scene.environment && stage.scene.environment !== env) stage.scene.environment.dispose();
-  stage.scene.environment = env;
+    if (stage.scene.environment && stage.scene.environment !== env) stage.scene.environment.dispose();
+    stage.scene.environment = env;
+  }
 
-  // The HDRI now carries the ambient and the window light. The built-in lights
-  // stay for shape and the cast shadow, dialled back so the room is not double-lit.
+  // Full-power devices use the HDRI for ambient/window light, so built-in lights
+  // are dialled back. iOS keeps the stronger direct lights as its lighter fallback.
   stage.scene.traverse((o) => {
-    if (o.isHemisphereLight) o.intensity = 0.15;
-    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 0.78 : 0.34;
+    if (!stage.lowPower) {
+      if (o.isHemisphereLight) o.intensity = 0.15;
+      else if (o.isDirectionalLight) o.intensity = o.castShadow ? 0.78 : 0.34;
+    }
     // The key light's shadow box was sized for the bare figure. The furnished room
     // is wider than that, so the desk and the chair sat outside the frustum and cast
     // nothing. Widen it to the room, keep the map the app already picked.
@@ -1194,7 +1202,7 @@ function applyLighting(stage, hdri) {
       if (o.shadow.radius !== undefined) o.shadow.radius = 3;
     }
   });
-  if (stage.renderer) stage.renderer.toneMappingExposure = 0.88;
+  if (stage.renderer) stage.renderer.toneMappingExposure = stage.lowPower ? 1.08 : 0.88;
 }
 
 /* ---------------------------------------------------------------- mount */
