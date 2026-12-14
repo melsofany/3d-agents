@@ -7,8 +7,22 @@ import { AvatarStage } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
-import { apiBase, setApiBase, setBridgeToken, bridgeToken, ttsOnServer, health, getTask, getActivity,
-  searchWeb, warmUp, chatReply, bridgeStatus } from './api.js';
+import {
+  apiBase,
+  setApiBase,
+  setBridgeToken,
+  bridgeToken,
+  ttsOnServer,
+  health,
+  getTask,
+  getActivity,
+  searchWeb,
+  warmUp,
+  chatReply,
+  bridgeStatus,
+  ttsStreamOnServer,
+  serverAudioMode
+} from './api.js';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -403,6 +417,31 @@ async function speak(text) {
   chunks.forEach((line, i) => {
     queueSpeech(async () => {
       voicePill('waiting');
+      // The server speaks as it generates. When it does, there is no clip to
+      // wait for: the first frames play while the rest of the line is still
+      // being made, and if it cannot speak the words stay on screen with no
+      // other voice taking over.
+      if ((await serverAudioMode()) === 'piper') {
+        const s = await ttsStreamOnServer({
+          text: line,
+          voice: agent.serverVoice || '',
+          style: agent.serverVoiceStyle || '',
+          gender: agent.voiceGender || 'female',
+          characterId: agent.character || ''
+        });
+        if (s.ok) {
+          voicePill('ready');
+          await withTimeout(player.playPcmStream(s.reader, {
+            sampleRate: s.sampleRate,
+            onLevel: (l) => stage && stage.setLip(l),
+            onViseme: (v, c, st) => stage && stage.setViseme(v, c, st)
+          }), 45000);
+          return;
+        }
+        voicePill(null);
+        showSubtitle('الصوت مش جاي دلوقتي — الكلام مكتوب قدامك.', 7000);
+        return;
+      }
       // A clip that is still being rendered looks exactly like a frozen spinner.
       // Past fifteen seconds the pill stops being the only sign of life, and a
       // line that never arrives is said out loud instead of swallowed.

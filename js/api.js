@@ -223,6 +223,53 @@ export async function ttsOnServer({ text, voice, style, gender, characterId = ''
   }
 }
 
+/**
+ * Speech straight off the server as it is generated: raw 16-bit mono PCM, so the
+ * first syllable can play while the rest is still being spoken. Nothing waits
+ * for a whole file, and nothing falls back to another voice.
+ */
+export async function ttsStreamOnServer({ text, voice, style, gender, characterId = '' }) {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ text, voice, style, gender, characterId: bridgeSlug(characterId) })
+    });
+    if (!res.ok || !res.body) return { ok: false, error: `http-${res.status}`, status: res.status };
+    return {
+      ok: true,
+      sampleRate: Number(res.headers.get('X-Sample-Rate') || 22050),
+      provider: res.headers.get('X-TTS-Provider') || '',
+      reader: res.body.getReader()
+    };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
+// Which voice the server speaks with. Asked once and remembered: the answer is
+// a deployment setting, not something that changes between two lines.
+let audioModePromise = null;
+
+export function serverAudioMode() {
+  if (audioModePromise) return audioModePromise;
+  audioModePromise = (async () => {
+    const base = apiBase();
+    if (!base) return '';
+    try {
+      const res = await fetch(base + '/health', { cache: 'no-store' });
+      if (!res.ok) return '';
+      const data = await res.json();
+      return String((data && data.audio && data.audio.mode) || '');
+    } catch (e) {
+      return '';
+    }
+  })();
+  return audioModePromise;
+}
+
 /** Wake a sleeping server before the first message needs it. */
 export function warmUp() {
   const base = apiBase();
