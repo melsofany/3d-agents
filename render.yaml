@@ -3,10 +3,11 @@
 services:
   - type: web
     name: agents-backend
-    runtime: docker
+    runtime: node
     plan: free
     rootDir: server
-    dockerfilePath: ./Dockerfile
+    buildCommand: npm install && pip3 install --user --break-system-packages --no-cache-dir piper-tts==1.9.1 && mkdir -p voices && python3 -c "import urllib.request; b='https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx'; [urllib.request.urlretrieve(b+s,'voices/ar_JO-kareem-medium.onnx'+s) for s in ('','.json')]"
+    startCommand: node node-server.js
     healthCheckPath: /health
     envVars:
       - key: ALLOWED_ORIGIN
@@ -16,7 +17,7 @@ services:
       - key: AUDIO_MODE
         value: piper
       - key: PIPER_MODEL
-        value: /app/voices/ar_JO-kareem-medium.onnx
+        value: voices/ar_JO-kareem-medium.onnx
       - key: PIPER_RECYCLE_MB
         value: "400"
       - key: PIPER_MAX_QUEUE
