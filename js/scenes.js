@@ -11,7 +11,7 @@ export const SCENE_URLS = [
 
 // A phone screen is taller than the 3:4 photos, so each one is cropped at the
 // sides. These keep the agent in the picture instead of the middle of the wall.
-const POSITIONS = ['62% 42%', '30% 42%', '50% 42%'];
+const POSITIONS = ['92% 42%', '10% 42%', '50% 42%'];
 
 const SWIPE_PX = 60;          // how far a finger has to travel to count as a turn
 const FLICK_PX = 24;          // a shorter, quicker flick also turns
