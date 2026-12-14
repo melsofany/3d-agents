@@ -890,9 +890,10 @@ export class AvatarStage {
         // the first normalisation was measured on the pack's bent pose, which is
         // shorter than a standing figure, so the standing height sets the scale
         // 1.69 is the height the Rocketbox bodies report, and the framing maths is built
-        // on it: matching it puts the pack body in the same place in the frame instead
-        // of a head-height higher.
-        const k = 1.69 / this.height;
+        // on it. The pack body is drawn 6% larger than the old one at that height (its
+        // bones reach further past the mesh), so it is normalised to 1.588 to occupy the
+        // same pixels: measured head-to-toe 180px against the old body's 180px.
+        const k = 1.588 / this.height;
         if (Math.abs(k - 1) > 0.05) {
           this.avatar.scale.multiplyScalar(k);
           this.avatar.updateMatrixWorld(true);
@@ -1828,6 +1829,15 @@ export class AvatarStage {
             bone.quaternion.copy(parentQ.invert().multiply(qDelta.multiply(worldQ)));
             this.avatar.updateMatrixWorld(true);
           };
+          // The pack rig's right clavicle rests higher than its left, which leaves the
+          // right shoulder ~8cm up and its hand out of reach of the left hand's height.
+          // Dropping the clavicle once at load levels the shoulders the way the old body
+          // was; the clip has no clavicle track, so it stays put.
+          if (this._clavFix !== true) {
+            const clavR = this.regions.get('Bip01_R_Clavicle');
+            if (clavR) clavR.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.35));
+            this._clavFix = true;
+          }
           // This rig's right shoulder sits ~20cm higher than its left, so the right arm
           // runs out of length ~15cm above the left hand. Solve each side to the lowest
           // point it can actually reach, then aim both at the higher of the two: the
