@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=5';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=6';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -896,33 +896,6 @@ export class AvatarStage {
           this.height = 1.72;
         }
       }
-      // The standing pose, built here rather than taken from the clip, which is a game
-      // idle whose elbows flare out. Each arm is solved against the world after the clip
-      // has posed the spine: turn the upper arm until the shoulder-to-hand line points
-      // down and a touch out, then turn the forearm until it hangs straight. Solving at
-      // load is what makes it land: the spine's pose changes the frame the arm lives in,
-      // so a number baked from another moment points the arm somewhere else.
-      const solveArm = (side, out, fore) => {
-        const ua = this.regions.get('Bip01_' + side + '_UpperArm');
-        const fa = this.regions.get('Bip01_' + side + '_ForeArm');
-        const hand = this.regions.get('Bip01_' + side + '_Hand');
-        if (!ua || !fa || !hand) return;
-        const aim = (bone, tip, want) => {
-          const from = bone.getWorldPosition(new THREE.Vector3());
-          const to = tip.getWorldPosition(new THREE.Vector3());
-          const dirNow = to.sub(from).normalize();
-          const qDelta = new THREE.Quaternion().setFromUnitVectors(dirNow, want);
-          const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion());
-          const worldQ = bone.getWorldQuaternion(new THREE.Quaternion());
-          bone.quaternion.copy(parentQ.invert().multiply(qDelta.multiply(worldQ)));
-          this.avatar.updateMatrixWorld(true);
-        };
-        aim(ua, hand, new THREE.Vector3(out, -1, 0.02).normalize());
-        aim(fa, hand, new THREE.Vector3(fore, -1, 0.06).normalize());
-      };
-      solveArm('L', 0.13, 0.02);
-      solveArm('R', -0.13, -0.02);
-
       this.feetBones = feet;
       this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
       this.#frame();
@@ -1828,6 +1801,36 @@ export class AvatarStage {
       // the right arm the mirrored ry +0.60 / rz -0.20 to 0.94m. Read off the hand's
       // world height and distance from the body, not guessed from the sign.
       if (this.swappedBody) {
+        // The arms are solved here, in the frame, and only here: the clip poses the spine
+        // every frame, so a shoulder read before that is a shoulder in the wrong place.
+        // Each arm is aimed by turning the bone until the shoulder-to-hand line points
+        // down and a little out, then the forearm until it hangs. The first two seconds
+        // are solved; after that the stored local rotations ride the spine's breathing.
+        if ((this._armSolve = (this._armSolve || 0) + 1) < 120) {
+          this.avatar.updateMatrixWorld(true);
+          const aim = (bone, tip, out, fore) => {
+            const from = new THREE.Vector3(), to = new THREE.Vector3();
+            bone.getWorldPosition(from);
+            tip.getWorldPosition(to);
+            const dirNow = to.sub(from).normalize();
+            const want = new THREE.Vector3(out, -1, fore).normalize();
+            const qDelta = new THREE.Quaternion().setFromUnitVectors(dirNow, want);
+            const parentQ = new THREE.Quaternion(), worldQ = new THREE.Quaternion();
+            bone.parent.getWorldQuaternion(parentQ);
+            bone.getWorldQuaternion(worldQ);
+            bone.quaternion.copy(parentQ.invert().multiply(qDelta.multiply(worldQ)));
+            this.avatar.updateMatrixWorld(true);
+          };
+          for (const side of ['L', 'R']) {
+            const ua = this.regions.get('Bip01_' + side + '_UpperArm');
+            const fa = this.regions.get('Bip01_' + side + '_ForeArm');
+            const hand = this.regions.get('Bip01_' + side + '_Hand');
+            if (!ua || !fa || !hand) continue;
+            const sgn = side === 'L' ? 1 : -1;
+            aim(ua, hand, sgn * 0.13, 0.02);
+            aim(fa, hand, sgn * 0.02, 0.06);
+          }
+        }
         // The clip animates the thighs, so the narrower stance is multiplied onto the
         // posed bone every frame; the clip puts it back before this runs, so it cannot
         // creep. Measured the same way as the arms: each thigh turned until its foot
