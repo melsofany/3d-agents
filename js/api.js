@@ -17,7 +17,8 @@ export function apiBase() {
     // A half-typed address saved on the device used to win over the default, and
     // every request went to a host that does not exist ("agents-backend-pz").
     // Only a complete http(s) address is accepted; anything else is the default.
-    const full = /^https?:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d+)?$/i;
+    // a host with a dot, or localhost / an address, for a server on the desk
+    const full = /^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?$/i;
     if (!full.test(clean)) return DEFAULT_API;
     return clean;
   } catch (e) {
