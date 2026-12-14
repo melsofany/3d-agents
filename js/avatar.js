@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=8';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=9';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -668,7 +668,7 @@ export class AvatarStage {
     // sat at 0.86, so the feet could never be in shot. The look target comes down with
     // it, which keeps the head in frame.
     this.camera.position.set(0, h * 0.50 + 0.10, dist);
-    this.camera.lookAt(this.#lookX(), h * 0.47 - 0.04, 0);
+    this.camera.lookAt(this.#lookX(), h * 0.47 - 0.04 + (this.swappedBody ? 0.055 : 0), 0);
     this.baseDist = dist;
   }
 
@@ -1755,7 +1755,7 @@ export class AvatarStage {
     this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
     this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
     this.camera.position.y = this.height * 0.50 + 0.10 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47 - 0.04, 0);
+    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47 - 0.04 + (this.swappedBody ? 0.055 : 0), 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
@@ -1838,7 +1838,7 @@ export class AvatarStage {
             // this rig's right shoulder sits 22cm higher than its left, so a shared
             // direction leaves the right hand 15cm higher. A shared target cannot.
             this._armDY = this._armDY || { L: 0, R: 0 };
-            const wantY = hips.y - 0.16;
+            const wantY = hips.y - 0.06;
             const target = new THREE.Vector3(hips.x + sgn * 0.19, wantY + this._armDY[side], hips.z + 0.02);
             aimAt(ua, hand, target);
             aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
