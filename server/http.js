@@ -8,7 +8,7 @@ export function cors(env) {
     'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token',
-    'Access-Control-Expose-Headers': 'X-TTS-Provider, X-TTS-Cache, X-TTS-Model, X-TTS-Voice, X-TTS-Fallback, X-Clip-Id',
+    'Access-Control-Expose-Headers': 'X-TTS-Provider, X-TTS-Cache, X-Clip-Id',
     'Access-Control-Max-Age': '86400'
   };
 }
