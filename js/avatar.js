@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=3';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=4';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -896,24 +896,19 @@ export class AvatarStage {
           this.height = 1.72;
         }
       }
-      // The standing pose, built here rather than taken from the clip. Measured from this
-      // rig's rest pose one side at a time, reading the hand's world position: shoulder to
-      // elbow down, elbow bent a little, hand beside the thigh at 0.88m. Nothing animates
-      // these bones, so one pass is enough; the breathing lives on the spine and head.
-      const stand = (name, ops) => {
+      // The standing pose, built here rather than taken from the clip, which is a game
+      // idle with the elbows flared out. Each arm was solved once against the world: the
+      // upper arm turned until the shoulder-to-hand line points down and a little out,
+      // then the forearm until it hangs straight with a hint of forward. What is stored
+      // is the resulting local quaternion per bone, measured on this rig, not guessed.
+      const stand = (name, xyzw) => {
         const b = this.regions.get(name);
-        const rest = this.restQ.get(name);
-        if (!b || !rest) return;
-        b.quaternion.copy(rest);
-        for (const [ax, ang] of ops) {
-          _v.set(ax === 'x' ? 1 : 0, ax === 'y' ? 1 : 0, ax === 'z' ? 1 : 0);
-          b.quaternion.multiply(_q3.setFromAxisAngle(_v, ang));
-        }
+        if (b) b.quaternion.set(xyzw[0], xyzw[1], xyzw[2], xyzw[3]);
       };
-      stand('Bip01_L_UpperArm', [['z', -0.60], ['x', -0.50]]);
-      stand('Bip01_L_ForeArm', [['z', -0.30]]);
-      stand('Bip01_R_UpperArm', [['z', 0.60], ['x', -0.50]]);
-      stand('Bip01_R_ForeArm', [['y', 0.40], ['z', 0.30]]);
+      stand('Bip01_L_UpperArm', [0.3802, 0.8509, -0.0260, 0.3616]);
+      stand('Bip01_L_ForeArm', [0.0351, 0.7047, 0.1648, 0.6892]);
+      stand('Bip01_R_UpperArm', [-0.2391, 0.2632, 0.4597, 0.8138]);
+      stand('Bip01_R_ForeArm', [0.1393, -0.7244, 0.0597, 0.6725]);
 
       this.feetBones = feet;
       this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
