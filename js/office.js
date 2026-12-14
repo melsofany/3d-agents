@@ -17,27 +17,27 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildRoomArchitecture, buildLounge } from './office-details.js';
+import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-14office-refine1';
 
 const BASE = 'assets/env/';
 
 // Where each piece stands, in metres, in a 7.2 m wide room whose back wall is at
 // z = -2.1. The character stays left of the desk; the lounge fills the right.
 const LAYOUT = {
-  desk: { x: 1.05, z: -1.24, ry: 0.02, w: 1.45 },
-  monitor: { x: 1.10, z: -1.14, ry: 0.10 },
-  lamp: { x: 1.52, z: -1.44, ry: -0.25, w: 0.34 },
-  chair: { x: 1.05, z: -1.75, ry: -0.08, w: 0.60 },
+  desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
+  monitor: { x: 0.50, z: -1.14, ry: 0.10 },
+  lamp: { x: 0.92, z: -1.44, ry: -0.25, w: 0.34 },
+  chair: { x: 0.45, z: -1.75, ry: -0.08, w: 0.60 },
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
-  plant: { x: 3.06, z: -1.88, ry: 0.5, w: 0.62 },
-  shelf: { x: -2.22, z: -1.94, ry: 0, w: 0.92 },
-  plantSmall: { x: 1.12, z: -1.16, w: 0.15 },
+  plant: { x: 3.20, z: -1.88, ry: 0.5, w: 0.62 },
+  shelf: { x: -2.30, z: -1.94, ry: 0, w: 0.92 },
+  plantSmall: { x: 0.52, z: -1.16, w: 0.15 },
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
   home: { x: 0.0, z: -0.20 },
-  flag: { x: 1.20, z: -0.96, h: 0.28 },
+  flag: { x: 0.65, z: -0.96, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
-  lounge: { x: 2.20, z: -0.55 }
+  lounge: { x: 2.52, z: -0.55 }
 };
 
 const MODELS = {
@@ -196,7 +196,7 @@ function buildReferenceBookcase() {
 
 function buildReferenceDesk() {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x452a1a, roughness: 0.5, metalness: 0.04 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb28b67, map: woodGrainTexture('horizontal'), roughness: 0.43, metalness: 0.02 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.66 });
   const box = (w, h, d, x, y, z, mat = wood) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -243,22 +243,22 @@ function buildRoom(stage, { models, tex }) {
   const room = new THREE.Group();
   room.name = 'office';
 
-  // Floor: real herringbone parquet, tiled so one 1.4 m patch repeats.
-  const f = pbrTextures(tex, TEX.floor, { repeat: 3 });
+  // Floor: real herringbone parquet, tiled at a room-scale board size.
+  const f = pbrTextures(tex, TEX.floor, { repeat: 5 });
   // Polished parquet: a little less rough and a little more of the room in it, so
   // the window and the bright wall leave a soft sheen on the foreground floor
   // instead of a flat orange field.
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.58, metalness: 0, color: 0xc79a66,
-    clearcoat: 0.14, clearcoatRoughness: 0.48
+    roughness: 0.52, metalness: 0.02, color: 0xa57a55,
+    clearcoat: 0.20, clearcoatRoughness: 0.28
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.z = 1.9;
   floor.receiveShadow = true;
-  floorMat.envMapIntensity = 0.5;
+  floorMat.envMapIntensity = 0.18;
   room.add(floor);
 
   // Walls: painted plaster, kept dark so the character and the window carry it.
@@ -266,7 +266,7 @@ function buildRoom(stage, { models, tex }) {
   const wallMat = new THREE.MeshStandardMaterial({
     map: w.diffuse, normalMap: w.normal,
     aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x14171e, side: THREE.DoubleSide
+    roughness: 1, metalness: 0, color: 0x12151b, side: THREE.DoubleSide
   });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.4), wallMat);
   back.position.set(0, 2.2, -2.1);
@@ -437,9 +437,9 @@ function buildRoom(stage, { models, tex }) {
   // as a black hole in the floor. A brighter tint and a touch of environment do it.
   const rugMat = new THREE.MeshStandardMaterial({
     map: r.diffuse, normalMap: r.normal,
-    roughness: 0.96, metalness: 0, color: 0x60646e
+    roughness: 0.96, metalness: 0, color: 0x55514d
   });
-  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.012, 1.72), rugMat);
+  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.012, 1.76), rugMat);
   rug.position.set(LAYOUT.lounge.x, 0.006, LAYOUT.lounge.z);
   rug.receiveShadow = true;
   rugMat.envMapIntensity = 1.05;
@@ -459,16 +459,16 @@ function buildRoom(stage, { models, tex }) {
     return t;
   })();
   const rugEdgeMat = new THREE.MeshBasicMaterial({ map: rugEdgeTex, transparent: true, depthWrite: false, toneMapped: false });
-  const rugFront = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.07), rugEdgeMat);
+  const rugFront = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.07), rugEdgeMat);
   rugFront.rotation.x = -Math.PI / 2;
-  rugFront.position.set(LAYOUT.lounge.x, 0.0135, LAYOUT.lounge.z + 0.86);
+  rugFront.position.set(LAYOUT.lounge.x, 0.0135, LAYOUT.lounge.z + 0.88);
   rugFront.renderOrder = 2;
   room.add(rugFront);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 1.72), rugEdgeMat);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 1.76), rugEdgeMat);
     side.rotation.x = -Math.PI / 2;
     side.rotation.z = sx * Math.PI / 2;
-    side.position.set(LAYOUT.lounge.x + sx * 1.15, 0.0135, LAYOUT.lounge.z);
+    side.position.set(LAYOUT.lounge.x + sx * 1.025, 0.0135, LAYOUT.lounge.z);
     side.renderOrder = 2;
     room.add(side);
   }
@@ -477,11 +477,11 @@ function buildRoom(stage, { models, tex }) {
   // Cool city spill from the night window; no daylight patch in this room.
   room.add(buildWindowGlow(win));
   // Soft contact shadows: without them the furniture reads as pasted on the parquet.
-  room.add(buildContactShadow(LAYOUT.desk.x, LAYOUT.desk.z, 1.72, 0.86, 0.62));
+  room.add(buildContactShadow(LAYOUT.desk.x, LAYOUT.desk.z, 1.58, 0.82, 0.58));
   room.add(buildContactShadow(LAYOUT.chair.x, LAYOUT.chair.z, 0.74, 0.74, 0.55));
   room.add(buildContactShadow(LAYOUT.plant.x, LAYOUT.plant.z, 0.66, 0.66, 0.45));
   room.add(buildContactShadow(LAYOUT.shelf.x, LAYOUT.shelf.z, 1.06, 0.5, 0.4));
-  room.add(buildContactShadow(LAYOUT.lounge.x, LAYOUT.lounge.z, 2.95, 2.0, 0.56));
+  room.add(buildContactShadow(LAYOUT.lounge.x, LAYOUT.lounge.z, 2.35, 1.95, 0.5));
   room.add(buildContactShadow(1.60, -0.90, 0.34, 0.34, 0.45));
   // A skirting board and a socket: the two things every real room has and every
   // 3D room forgets. They cost two boxes and they fix the wall/floor seam.
@@ -545,9 +545,10 @@ function buildRoom(stage, { models, tex }) {
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
   // A dark L-shaped conversation sofa and a glass coffee table on the right.
-  room.add(buildLounge());
+  room.add(buildLounge(LAYOUT.lounge));
 
   const shelf = buildReferenceBookcase();
+  shelf.scale.x = 0.92;
   room.add(shelf);
 
   // The reference has a second, slimmer lit book bay just to the right of the sign.

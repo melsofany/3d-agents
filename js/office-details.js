@@ -4,6 +4,41 @@ const standard = (color, roughness = 0.7, metalness = 0) => new THREE.MeshStanda
   color, roughness, metalness
 });
 
+export function woodGrainTexture(direction = 'horizontal') {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grain = ctx.createLinearGradient(0, 0, direction === 'vertical' ? 512 : 0, direction === 'vertical' ? 0 : 512);
+  grain.addColorStop(0, '#67472f');
+  grain.addColorStop(0.48, '#513522');
+  grain.addColorStop(1, '#3a261b');
+  ctx.fillStyle = grain;
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 112; i++) {
+    const offset = (i * 137.5) % 512;
+    const phase = i * 0.73;
+    const alpha = 0.018 + (i % 5) * 0.006;
+    ctx.strokeStyle = i % 4 === 0
+      ? `rgba(220,176,126,${alpha})`
+      : `rgba(17,10,6,${alpha + 0.018})`;
+    ctx.lineWidth = 0.7 + (i % 4) * 0.45;
+    ctx.beginPath();
+    if (direction === 'vertical') {
+      ctx.moveTo(offset, 0);
+      for (let y = 32; y <= 512; y += 32) ctx.lineTo(offset + Math.sin(y / 37 + phase) * 2.2, y);
+    } else {
+      ctx.moveTo(0, offset);
+      for (let x = 32; x <= 512; x += 32) ctx.lineTo(x, offset + Math.sin(x / 37 + phase) * 2.2);
+    }
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 function part(parent, geometry, material, x, y, z, castShadow = true) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
@@ -13,7 +48,7 @@ function part(parent, geometry, material, x, y, z, castShadow = true) {
   return mesh;
 }
 
-function buildSign({ x = 0.1, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
+function buildSign({ x = 0.2, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024; canvas.height = 256;
   const c = canvas.getContext('2d');
@@ -35,18 +70,27 @@ function buildSign({ x = 0.1, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
   return mesh;
 }
 
-function buildDoor({ x = -1.34, z = -2.015, w = 0.70, h = 2.28 } = {}) {
+function buildDoor({ x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
   const group = new THREE.Group();
-  const wood = standard(0x382317, 0.56, 0.05);
-  const trim = standard(0x171719, 0.55, 0.1);
-  const grain = standard(0x4a2d1d, 0.65, 0);
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc29b74, map: woodGrainTexture('vertical'), roughness: 0.46, metalness: 0.02 });
+  const trim = standard(0x171719, 0.62, 0.08);
+  const inset = standard(0x39271c, 0.62, 0.02);
   const brass = standard(0xa5855e, 0.3, 0.65);
-  part(group, new THREE.BoxGeometry(w + 0.12, h + 0.09, 0.10), trim, 0, h / 2, 0);
+  part(group, new THREE.BoxGeometry(w + 0.14, h + 0.12, 0.11), trim, 0, h / 2, 0);
   part(group, new THREE.BoxGeometry(w, h, 0.07), wood, 0, h / 2, 0.065);
-  for (let i = -3; i <= 3; i++) {
-    part(group, new THREE.BoxGeometry(0.01, h - 0.04, 0.003), grain, i * 0.09, h / 2, 0.102, false);
+  const panelW = w - 0.16;
+  const panelH = h - 0.72;
+  const panelY = h * 0.54;
+  for (const y of [panelY - panelH / 2, panelY + panelH / 2]) {
+    part(group, new THREE.BoxGeometry(panelW, 0.014, 0.008), inset, 0, y, 0.106, false);
   }
-  part(group, new THREE.BoxGeometry(0.035, 0.13, 0.035), brass, w * 0.34, 1.04, 0.12);
+  for (const x of [-panelW / 2, panelW / 2]) {
+    part(group, new THREE.BoxGeometry(0.014, panelH, 0.008), inset, x, panelY, 0.106, false);
+  }
+  const handleX = w * 0.34;
+  const handleY = 1.06;
+  part(group, new THREE.BoxGeometry(0.055, 0.16, 0.012), brass, handleX, handleY, 0.112, false);
+  part(group, new THREE.BoxGeometry(0.105, 0.018, 0.022), brass, handleX + 0.045, handleY + 0.012, 0.125, false);
   group.position.set(x, 0, z);
   return group;
 }
@@ -68,14 +112,14 @@ function addCeilingRing(parent, rx, rz, y, color, radius, centerZ = 1.9) {
 
 export function buildRoomArchitecture() {
   const group = new THREE.Group();
-  const darkPanel = standard(0x10141c, 0.55, 0.28);
+  const darkPanel = standard(0x0c0f13, 0.76, 0.08);
   const wood = standard(0x392a1e, 0.56, 0.08);
   const warmLine = new THREE.MeshBasicMaterial({ color: 0xffd39b, toneMapped: false });
 
   // Centered charcoal sign wall, bordered by the warm vertical light in the photo.
-  part(group, new THREE.BoxGeometry(1.70, 3.50, 0.075), darkPanel, 0.1, 1.75, -2.035);
+  part(group, new THREE.BoxGeometry(1.70, 3.50, 0.075), darkPanel, 0.2, 1.75, -2.035);
   for (const side of [-1, 1]) {
-    part(group, new THREE.BoxGeometry(0.028, 3.48, 0.035), warmLine, 0.1 + side * 0.85, 1.75, -1.985, false);
+    part(group, new THREE.BoxGeometry(0.028, 3.48, 0.035), warmLine, 0.2 + side * 0.85, 1.75, -1.985, false);
   }
 
   group.add(buildDoor());
@@ -129,9 +173,10 @@ export function buildRoomArchitecture() {
   return group;
 }
 
-function buildSofa({ x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x353b46 } = {}) {
+function buildSofa({ x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x45464a } = {}) {
   const sofa = new THREE.Group();
   const fabric = standard(color, 0.96, 0.02);
+  const pillowFabric = standard(0x75695e, 0.98, 0);
   const seam = standard(0x252a33, 0.9, 0.02);
   const feet = standard(0x17191e, 0.35, 0.65);
   const wood = standard(0x493626, 0.5, 0.12);
@@ -153,7 +198,7 @@ function buildSofa({ x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x353b4
     const cushion = part(sofa, new THREE.BoxGeometry(cushionW, 0.16, depth - 0.29), fabric, side * (cushionW / 2 + 0.04), 0.59, 0.09);
     cushion.material = fabric.clone();
     cushion.material.color.offsetHSL(0, 0.025, 0.025);
-    const pillow = part(sofa, new THREE.BoxGeometry(cushionW * 0.78, 0.43, 0.13), fabric, side * (cushionW / 2 + 0.03), 0.88, -depth / 2 + 0.23);
+    const pillow = part(sofa, new THREE.BoxGeometry(cushionW * 0.78, 0.43, 0.13), pillowFabric, side * (cushionW / 2 + 0.03), 0.88, -depth / 2 + 0.23);
     pillow.rotation.x = -0.08;
   }
   sofa.position.set(x, 0, z);
@@ -183,11 +228,12 @@ function buildCoffeeTable(x = 2.05, z = -0.26) {
   return table;
 }
 
-export function buildLounge() {
+export function buildLounge({ x = 2.52, z = -0.55 } = {}) {
   const lounge = new THREE.Group();
   // Main sofa faces the room; a shorter return creates the L-shaped conversation area.
-  lounge.add(buildSofa({ x: 2.1, z: -1.19, w: 2.14, depth: 0.78, color: 0x343a45 }));
-  lounge.add(buildSofa({ x: 2.95, z: -0.40, w: 1.55, depth: 0.74, rotation: Math.PI / 2, color: 0x3a414c }));
-  lounge.add(buildCoffeeTable(2.02, -0.12));
+  lounge.add(buildSofa({ x: -0.07, z: -0.64, w: 1.72, depth: 0.78, color: 0x48494b }));
+  lounge.add(buildSofa({ x: 0.63, z: 0.15, w: 1.55, depth: 0.74, rotation: Math.PI / 2, color: 0x414347 }));
+  lounge.add(buildCoffeeTable(-0.32, 0.43));
+  lounge.position.set(x, 0, z);
   return lounge;
 }
