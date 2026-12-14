@@ -17,12 +17,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-14office-refine1';
+import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-14room-movement1';
 
 const BASE = 'assets/env/';
 
-// Where each piece stands, in metres, in a 7.2 m wide room whose back wall is at
-// z = -2.1. The character stays left of the desk; the lounge fills the right.
+// A broad, walkable reception room; the back wall stays at z = -2.1 while the
+// floor and return wall extend to give the character a real exploration area.
+const ROOM = { width: 9.6, depth: 9.6, height: 4.4, centerZ: 2.7, backZ: -2.1, frontZ: 7.5 };
+
+// Furniture positions are in metres. Keep the desk and lounge to the back/right,
+// leaving the middle and front of the room clear for walking.
 const LAYOUT = {
   desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
   monitor: { x: 0.50, z: -1.14, ry: 0.10 },
@@ -196,7 +200,7 @@ function buildReferenceBookcase() {
 
 function buildReferenceDesk() {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xb28b67, map: woodGrainTexture('horizontal'), roughness: 0.43, metalness: 0.02 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6545, map: woodGrainTexture('horizontal'), roughness: 0.50, metalness: 0.01 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.66 });
   const box = (w, h, d, x, y, z, mat = wood) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -251,12 +255,12 @@ function buildRoom(stage, { models, tex }) {
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.52, metalness: 0.02, color: 0xa57a55,
+    roughness: 0.56, metalness: 0.01, color: 0x70513a,
     clearcoat: 0.20, clearcoatRoughness: 0.28
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.z = 1.9;
+  floor.position.z = ROOM.centerZ;
   floor.receiveShadow = true;
   floorMat.envMapIntensity = 0.18;
   room.add(floor);
@@ -266,16 +270,16 @@ function buildRoom(stage, { models, tex }) {
   const wallMat = new THREE.MeshStandardMaterial({
     map: w.diffuse, normalMap: w.normal,
     aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x12151b, side: THREE.DoubleSide
+    roughness: 1, metalness: 0, color: 0x29282a, side: THREE.DoubleSide
   });
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.4), wallMat);
-  back.position.set(0, 2.2, -2.1);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.height), wallMat);
+  back.position.set(0, ROOM.height / 2, ROOM.backZ);
   back.receiveShadow = true;
   wallMat.envMapIntensity = 0.45;
   room.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(8, 4.4), wallMat);
-    side.position.set(sx * 3.6, 2.2, 1.9);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.depth, ROOM.height), wallMat);
+    side.position.set(sx * ROOM.width / 2, ROOM.height / 2, ROOM.centerZ);
     side.rotation.y = sx * Math.PI / 2;
     side.receiveShadow = true;
     room.add(side);
@@ -612,24 +616,24 @@ function buildRoom(stage, { models, tex }) {
 
   room.add(buildWallClock(LAYOUT.clock));
 
-  // LED cornice: a violet-blue line where the wall meets the ceiling, and a warm
+  // LED cornice: a soft blue line where the wall meets the ceiling, and a warm
   // line under the shelf. Emissive strips plus three cheap point lights, so the
   // glow costs no shadow map and no extra draw call per frame.
-  const ledMat = new THREE.MeshBasicMaterial({ color: 0x7d86ff, toneMapped: false });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x76b2f2, toneMapped: false });
   const cove = (w, x, z, ry) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, 0.045), ledMat);
     m.position.set(x, 4.3, z);
     m.rotation.y = ry;
     room.add(m);
   };
-  cove(7.05, 0, -2.03, 0);
-  cove(7.9, -3.53, 1.9, Math.PI / 2);
-  cove(7.9, 3.53, 1.9, Math.PI / 2);
-  const coveLight = new THREE.PointLight(0x7d86ff, 1.5, 7.5, 2);
-  coveLight.position.set(0, 3.95, -1.55);
+  cove(9.42, 0, -2.03, 0);
+  cove(9.42, -4.73, ROOM.centerZ, Math.PI / 2);
+  cove(9.42, 4.73, ROOM.centerZ, Math.PI / 2);
+  const coveLight = new THREE.PointLight(0x76b2f2, 1.25, 8.2, 2);
+  coveLight.position.set(0, 3.95, -1.2);
   room.add(coveLight);
-  const coveLight2 = new THREE.PointLight(0x7d86ff, 0.9, 6, 2);
-  coveLight2.position.set(0, 3.95, 0.9);
+  const coveLight2 = new THREE.PointLight(0x76b2f2, 0.8, 7.2, 2);
+  coveLight2.position.set(0, 3.95, 3.0);
   room.add(coveLight2);
 
   const shelfBox = new THREE.Box3().setFromObject(shelf);
@@ -688,14 +692,14 @@ function buildWallAO() {
   c.fillRect(0, 0, 8, 128);
   const tex = new THREE.CanvasTexture(cv);
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.7 });
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.42), mat);
-  back.position.set(0, 0.21, -2.095);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, 0.42), mat);
+  back.position.set(0, 0.21, ROOM.backZ + 0.005);
   back.renderOrder = 2;
   const g2 = new THREE.Group();
   g2.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.42), mat);
-    side.position.set(sx * 3.595, 0.21, 1.9);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.depth, 0.42), mat);
+    side.position.set(sx * (ROOM.width / 2 - 0.005), 0.21, ROOM.centerZ);
     side.rotation.y = -sx * Math.PI / 2;
     side.renderOrder = 2;
     g2.add(side);
@@ -728,13 +732,13 @@ function buildSkirting(win) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x6e7078, roughness: 0.75, metalness: 0.02, envMapIntensity: 0.7 });
   const h = 0.095, d = 0.022;
-  const back = new THREE.Mesh(new THREE.BoxGeometry(7.2, h, d), mat);
-  back.position.set(0, h / 2, -2.1 + d / 2);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(ROOM.width, h, d), mat);
+  back.position.set(0, h / 2, ROOM.backZ + d / 2);
   back.castShadow = true; back.receiveShadow = true;
   g.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(d, h, 8), mat);
-    side.position.set(sx * 3.6 - sx * d / 2, h / 2, 1.9);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(d, h, ROOM.depth), mat);
+    side.position.set(sx * ROOM.width / 2 - sx * d / 2, h / 2, ROOM.centerZ);
     side.receiveShadow = true;
     g.add(side);
   }
@@ -1258,11 +1262,18 @@ function applyLighting(stage, hdri) {
 export async function mountOffice(stage) {
   if (!stage || !stage.scene || !stage.renderer) throw new Error('no stage');
   if (stage.officeReady && stage.office) {
+    if (stage.roomNav) {
+      stage.roomNav.moveInput = { x: 0, z: 0 };
+      stage.roomNav.manualPosition = false;
+    }
     if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
     if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+    if (Number.isFinite(stage.rootYaw)) stage.rootYaw = 0;
+    if (Number.isFinite(stage.rootYawTarget)) stage.rootYawTarget = 0;
     if (stage.avatar) {
       stage.avatar.position.x = LAYOUT.home.x;
       stage.avatar.position.z = LAYOUT.home.z;
+      stage.avatar.rotation.y = 0;
     }
     stage.resetRoomView?.();
     return stage.office;
@@ -1284,9 +1295,15 @@ export async function mountOffice(stage) {
   if (typeof stage.enableRoomNavigation === 'function') {
     stage.enableRoomNavigation({
       center: { x: LAYOUT.home.x, y: 1.42, z: LAYOUT.home.z },
-      bounds: { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
-      minDistance: 2.7,
-      maxDistance: 7.2
+      bounds: { minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08 },
+      obstacles: [
+        { minX: -0.48, maxX: 1.30, minZ: -2.10, maxZ: -0.76 },
+        { minX: -2.98, maxX: -1.68, minZ: -2.12, maxZ: -1.55 },
+        { minX: 1.42, maxX: 2.42, minZ: -2.12, maxZ: -1.55 },
+        { minX: 1.42, maxX: 3.82, minZ: -1.84, maxZ: 0.58 }
+      ],
+      minDistance: 2.55,
+      maxDistance: 11.5
     });
   }
   stage.officeReady = true;

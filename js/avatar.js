@@ -136,6 +136,35 @@ function skinMaterialFrom(src) {
 
 const normBone = (name) => String(name || '').replace(/\s+/g, '_');
 
+// Map the generated Mixamo biped onto the Rocketbox names used by the app's
+// touch regions, idle motion and existing animation clips.
+const MIXAMO_TO_APP_BONE = {
+  root: 'Bip01', hips: 'Bip01_Pelvis', spine: 'Bip01_Spine',
+  spine1: 'Bip01_Spine1', spine2: 'Bip01_Spine2', neck: 'Bip01_Neck', head: 'Bip01_Head',
+  leftshoulder: 'Bip01_L_Clavicle', rightshoulder: 'Bip01_R_Clavicle',
+  leftarm: 'Bip01_L_UpperArm', rightarm: 'Bip01_R_UpperArm',
+  leftforearm: 'Bip01_L_Forearm', rightforearm: 'Bip01_R_Forearm',
+  lefthand: 'Bip01_L_Hand', righthand: 'Bip01_R_Hand',
+  leftupleg: 'Bip01_L_Thigh', rightupleg: 'Bip01_R_Thigh',
+  leftleg: 'Bip01_L_Calf', rightleg: 'Bip01_R_Calf',
+  leftfoot: 'Bip01_L_Foot', rightfoot: 'Bip01_R_Foot',
+  lefttoebase: 'Bip01_L_Toe0', righttoebase: 'Bip01_R_Toe0'
+};
+function canonicalRigBone(name) {
+  const raw = normBone(name);
+  if (raw === 'Bip01' || raw.startsWith('Bip01_')) return raw;
+  const token = raw.replace(/^mixamorig[:_]?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return MIXAMO_TO_APP_BONE[token] || raw;
+}
+
+function retargetQuaternionTrack(track, sourceRest, targetRest) {
+  const offset = targetRest.clone().multiply(sourceRest.clone().invert());
+  const value = new THREE.Quaternion();
+  for (let i = 0; i < track.values.length; i += 4) {
+    value.fromArray(track.values, i).premultiply(offset).normalize().toArray(track.values, i);
+  }
+}
+
 const EXPRESSIONS = {
   neutral: {},
   smile: { [SMILE[0]]: 0.55, [SMILE[1]]: 0.55, [BROW_UP[0]]: 0.1, [BROW_UP[1]]: 0.1 },
@@ -185,6 +214,7 @@ export class AvatarStage {
     this.rootYaw = 0;
     this.rootYawTarget = 0;
     this.regions = new Map();
+    this.rigTrackNames = new Map();
     this.feetBones = [];
     this.pickMeshes = [];
     this.microSmile = 0;
@@ -387,6 +417,7 @@ export class AvatarStage {
     this.morphState.clear();
     this.morphTargets.clear();
     this.regions.clear();
+    this.rigTrackNames.clear();
     this.pickMeshes = [];
     this.feetBones = [];
     this.ready = false;
@@ -427,18 +458,25 @@ export class AvatarStage {
           this.pickMeshes.push(o);
         }
       }
-      if (o.isBone) this.regions.set(normBone(o.name), o);
+      if (o.isBone) {
+        const rawName = normBone(o.name);
+        const canonical = canonicalRigBone(o.name);
+        this.regions.set(rawName, o);
+        this.regions.set(canonical, o);
+        this.rigTrackNames.set(canonical, o.name);
+      }
     });
     if (!this.pickMeshes.length) {
       this.avatar.traverse(o => { if (o.isSkinnedMesh) this.pickMeshes.push(o); });
     }
 
     const wantClips = clipsUrlFor(this.gender);
+    const clipsKey = this.modelUrl?.includes('agent-layla-custom') ? `${wantClips}::layla-custom` : wantClips;
     this.scene.add(this.avatar);
     this.scene.traverse((o) => { if (o.isMesh && !o.userData.isShadowDisc && o.material && !o.material.transparent) o.receiveShadow = true; });
 
     // settle the idle pose first so the feet, not the bind pose, sit on the floor
-    if (this.clipsKey === wantClips && this.clips && this.clips[this.baseName]) {
+    if (this.clipsKey === clipsKey && this.clips && this.clips[this.baseName]) {
       const settle = new THREE.AnimationMixer(this.avatar);
       const a = settle.clipAction(this.clips[this.baseName]);
       a.play();
@@ -449,7 +487,14 @@ export class AvatarStage {
     // Normalise the unit space first: a rigged model exported in centimetres would
     // otherwise measure 172 units tall and swamp the camera. This brings any model
     // to a 1.72m figure, so the framing below holds for every character.
-    const pre = new THREE.Box3().setFromObject(this.avatar);
+    // Precise bounds are required for SkinnedMesh: the static geometry bounds can
+    // be much shorter than the posed body when the bind pose rotates the mesh.
+    const preciseBounds = this.modelUrl?.includes('agent-layla-custom');
+    if (preciseBounds) {
+      this.avatar.updateMatrixWorld(true);
+      this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
+    }
+    const pre = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const preY = pre.getSize(new THREE.Vector3()).y;
     if (preY > 0) {
       const k = 1.72 / preY;
@@ -457,7 +502,11 @@ export class AvatarStage {
     }
 
     // measure the figure for framing; the feet are planted every frame in #update
-    const box = new THREE.Box3().setFromObject(this.avatar);
+    if (preciseBounds) {
+      this.avatar.updateMatrixWorld(true);
+      this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
+    }
+    const box = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
     this.avatar.position.y -= box.min.y;
@@ -470,7 +519,7 @@ export class AvatarStage {
     // bones
     this.bones = {};
     for (const key of ['Bip01_Head', 'Bip01_Neck', 'Bip01_Spine2', 'Bip01_Spine1', 'Bip01_Spine', 'Bip01_Pelvis', 'Bip01_L_Clavicle', 'Bip01_R_Clavicle']) {
-      this.bones[key] = this.avatar.getObjectByName(key) || null;
+      this.bones[key] = this.regions.get(key) || this.avatar.getObjectByName(key) || null;
     }
     for (const b of Object.values(this.bones)) {
       if (b) b.userData.rest = b.quaternion.clone();
@@ -488,12 +537,12 @@ export class AvatarStage {
     // their download in the background so a slow phone never sits at 99% while
     // waiting for a second GLB that is not needed to show the room.
     this.mixer = new THREE.AnimationMixer(this.avatar);
-    if (this.clipsKey === wantClips && this.clips) this.#activateBaseClip();
+    if (this.clipsKey === clipsKey && this.clips) this.#activateBaseClip();
     else {
       this.clips = {};
       this.clipsKey = null;
       this.restPelvisHeight = null;
-      this.clipLoad = this.#loadClips(loader, wantClips, this.avatar, this.mixer);
+      this.clipLoad = this.#loadClips(loader, wantClips, this.avatar, this.mixer, clipsKey, new Map(this.rigTrackNames));
     }
 
     this.mixer.addEventListener('finished', () => this.#endOneShot());
@@ -511,7 +560,7 @@ export class AvatarStage {
     this.baseAction.play();
   }
 
-  async #loadClips(loader, wantClips, avatar, mixer) {
+  async #loadClips(loader, wantClips, avatar, mixer, clipsKey, rigTrackNames) {
     try {
       let clipGltf;
       try {
@@ -533,16 +582,52 @@ export class AvatarStage {
 
       // The user may switch agents while this non-blocking request is in flight.
       if (this.avatar !== avatar || this.mixer !== mixer) return;
+      const customRig = this.modelUrl?.includes('agent-layla-custom');
+      const sourceRest = new Map();
+      if (customRig) {
+        clipGltf.scene.traverse((o) => {
+          const key = canonicalRigBone(o.name);
+          if (rigTrackNames.has(key) && !sourceRest.has(key)) sourceRest.set(key, o.quaternion.clone());
+        });
+      }
       const available = new Set();
       avatar.traverse(o => available.add(o.name));
+      const rocketboxRig = available.has('Bip01_Pelvis');
       const clips = {};
       for (const clip of clipGltf.animations) {
-        const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
-        if (usable.length < clip.tracks.length * 0.5) continue;
-        clips[clip.name] = clip;
+        if (rocketboxRig) {
+          const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
+          if (usable.length < clip.tracks.length * 0.5) continue;
+          clips[clip.name] = clip;
+          continue;
+        }
+
+        const tracks = [];
+        for (const track of clip.tracks) {
+          const dot = track.name.indexOf('.');
+          if (dot < 0) continue;
+          const sourceBone = track.name.slice(0, dot);
+          const canonical = canonicalRigBone(sourceBone);
+          const targetBone = rigTrackNames.get(canonical);
+          if (!targetBone || !available.has(targetBone)) continue;
+          if (customRig && track.name.slice(dot) !== '.quaternion') continue;
+          const mapped = track.clone();
+          mapped.name = `${targetBone}${track.name.slice(dot)}`;
+          if (customRig) {
+            const sourceBind = sourceRest.get(canonical);
+            const target = avatar.getObjectByName(targetBone);
+            if (!sourceBind || !target) continue;
+            retargetQuaternionTrack(mapped, sourceBind, target.quaternion);
+          }
+          tracks.push(mapped);
+        }
+        if (tracks.length < Math.min(12, Math.max(3, clip.tracks.length * 0.35))) continue;
+        const mappedClip = clip.clone();
+        mappedClip.tracks = tracks;
+        clips[clip.name] = mappedClip;
       }
       this.clips = clips;
-      this.clipsKey = wantClips;
+      this.clipsKey = clipsKey;
       this.restPelvisHeight = restPelvisHeight;
       this.#activateBaseClip();
       this.#syncLoop();
@@ -633,6 +718,10 @@ export class AvatarStage {
     if (!this.ready || !this.clips) return false;
     if (this.oneShot) return false;
     // Offsets are from her home spot, so a walk keeps her in the same part of the room.
+    if (this.roomNav) {
+      this.roomNav.moveInput = { x: 0, z: 0 };
+      this.roomNav.manualPosition = false;
+    }
     this.walk = { phase: 'out', t0: performance.now(), x: this.home.x + x, z: this.home.z + z, pauseMs };
     this.#setBase('walk');
     return true;
@@ -1311,11 +1400,11 @@ export class AvatarStage {
     return home === 0 ? -0.16 : home;
   }
 
-  enableRoomNavigation({ center, bounds, minDistance = 2.7, maxDistance = 7.2 } = {}) {
+  enableRoomNavigation({ center, bounds, obstacles = [], minDistance = 2.55, maxDistance = 11.5 } = {}) {
     const c = center || { x: 0, y: 0.88, z: -1.6 };
     const target = new THREE.Vector3(c.x || 0, c.y ?? 0.88, c.z || 0);
-    // Start from a room-wide, eye-level view, not the close portrait framing.
-    this.camera.position.set(c.x, 1.7, c.z + 4.9);
+    // Start far enough back to show the broad room, with extra zoom range for detail.
+    this.camera.position.set(c.x, 2.3, c.z + 7.0);
     const offset = this.camera.position.clone().sub(target);
     const distance = Math.max(0.1, offset.length());
     const yaw = Math.atan2(offset.x, offset.z);
@@ -1331,12 +1420,37 @@ export class AvatarStage {
       initial: { yaw, pitch, distance: initialDistance },
       minDistance,
       maxDistance,
-      bounds: bounds || { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
-      cameraBounds: { minX: -3.25, maxX: 3.25, minY: 0.16, maxY: 4.16, minZ: -1.84, maxZ: 5.55 }
+      bounds: bounds || { minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08 },
+      obstacles: Array.isArray(obstacles) ? obstacles : [],
+      moveInput: { x: 0, z: 0 },
+      manualPosition: false,
+      cameraBounds: { minX: -4.65, maxX: 4.65, minY: 0.16, maxY: 4.16, minZ: -1.84, maxZ: 7.3 }
     };
     this.canvas.style.touchAction = 'none';
     this.canvas.tabIndex = 0;
     this.#resize();
+  }
+
+  setRoomMovement(x = 0, z = 0) {
+    const nav = this.roomNav;
+    if (!nav?.enabled) return false;
+    const length = Math.hypot(x, z);
+    const scale = length > 1 ? 1 / length : 1;
+    nav.moveInput = length > 0.02 ? { x: x * scale, z: z * scale } : { x: 0, z: 0 };
+    if (length > 0.02) {
+      nav.active = true;
+      nav.manualPosition = true;
+      this.screenFocus = false;
+      this.focusAmount = 0;
+      this.screenFocusTarget = null;
+      this.walk = null;
+      if (this.seated) this.standUp();
+      if (this.oneShot) this.#endOneShot();
+      if (!this.oneShot && !this.seated && this.baseName !== 'walk') this.#setBase('walk');
+    } else if (!this.walk && !this.oneShot && !this.seated && this.baseName === 'walk') {
+      this.#setBase('idle_breathe');
+    }
+    return true;
   }
 
   #applyRoomCamera() {
@@ -1439,6 +1553,10 @@ export class AvatarStage {
     // pointer easing + camera parallax
     this.pointer.lerp(this.pointerTarget, 1 - Math.pow(0.001, dt));
     if (this.roomNav?.active) {
+      if (this.roomNav.manualPosition) {
+        this.roomNav.target.x = damp(this.roomNav.target.x, this.rootOffset.x, 2.2, dt);
+        this.roomNav.target.z = damp(this.roomNav.target.z, this.rootOffset.z, 2.2, dt);
+      }
       this.#applyRoomCamera();
     } else {
       // follow the figure when it walks, so it never leaves the frame
@@ -1599,8 +1717,35 @@ export class AvatarStage {
     g.lean = damp(g.lean, t.lean, 6, dt);
     g.shake = damp(g.shake, t.shake, 8, dt);
 
+    // Direct room movement is camera-relative, bounded by the room shell, and
+    // stops at the furnished zones rather than letting the avatar pass through them.
+    const nav = this.roomNav;
+    const input = nav?.moveInput;
+    if (nav?.enabled && input && Math.hypot(input.x, input.z) > 0.02 && !this.seated) {
+      const yaw = nav.yaw;
+      const speed = 1.65;
+      const dx = (Math.cos(yaw) * input.x + Math.sin(yaw) * input.z) * speed * dt;
+      const dz = (-Math.sin(yaw) * input.x + Math.cos(yaw) * input.z) * speed * dt;
+      const radius = 0.24;
+      const b = nav.bounds;
+      const px = this.rootTarget.x, pz = this.rootTarget.z;
+      const clear = (x, z) => !nav.obstacles.some(o =>
+        x + radius > o.minX && x - radius < o.maxX && z + radius > o.minZ && z - radius < o.maxZ
+      );
+      let nx = THREE.MathUtils.clamp(px + dx, b.minX + radius, b.maxX - radius);
+      let nz = THREE.MathUtils.clamp(pz + dz, b.minZ + radius, b.maxZ - radius);
+      if (!clear(nx, nz)) {
+        if (clear(nx, pz)) nz = pz;
+        else if (clear(px, nz)) nx = px;
+        else { nx = px; nz = pz; }
+      }
+      this.rootTarget.set(nx, 0, nz);
+      if (Math.hypot(nx - px, nz - pz) > 0.0001) this.rootYawTarget = Math.atan2(nx - px, nz - pz);
+      nav.manualPosition = true;
+    } else if (nav?.manualPosition) {
+      // Keep the last user-controlled destination; do not drift back to home.
     // walking: pick the target by phase, stop when it arrives, then come back
-    if (this.walk) {
+    } else if (this.walk) {
       const w = this.walk;
       const px = this.avatar.position.x, pz = this.avatar.position.z;
       const target = w.phase === 'back' ? { x: this.home.x, z: this.home.z } : { x: w.x, z: w.z };

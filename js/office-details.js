@@ -72,7 +72,7 @@ function buildSign({ x = 0.2, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
 
 function buildDoor({ x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
   const group = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0xc29b74, map: woodGrainTexture('vertical'), roughness: 0.46, metalness: 0.02 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x855c3c, map: woodGrainTexture('vertical'), roughness: 0.50, metalness: 0.01 });
   const trim = standard(0x171719, 0.62, 0.08);
   const inset = standard(0x39271c, 0.62, 0.02);
   const brass = standard(0xa5855e, 0.3, 0.65);
@@ -112,7 +112,7 @@ function addCeilingRing(parent, rx, rz, y, color, radius, centerZ = 1.9) {
 
 export function buildRoomArchitecture() {
   const group = new THREE.Group();
-  const darkPanel = standard(0x0c0f13, 0.76, 0.08);
+  const darkPanel = standard(0x242426, 0.82, 0.03);
   const wood = standard(0x392a1e, 0.56, 0.08);
   const warmLine = new THREE.MeshBasicMaterial({ color: 0xffd39b, toneMapped: false });
 
@@ -127,31 +127,31 @@ export function buildRoomArchitecture() {
 
   // A full return wall and ceiling close the room for 360-degree exploration.
   const wall = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.2, 4.4),
-    new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: 0.86, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(9.6, 4.4),
+    new THREE.MeshStandardMaterial({ color: 0x282729, roughness: 0.9, side: THREE.DoubleSide })
   );
-  wall.position.set(0, 2.2, 5.89);
+  wall.position.set(0, 2.2, 7.49);
   wall.rotation.y = Math.PI;
   wall.receiveShadow = true;
   group.add(wall);
   const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.2, 8),
-    new THREE.MeshStandardMaterial({ color: 0x090c12, roughness: 0.9, metalness: 0.12, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(9.6, 9.6),
+    new THREE.MeshStandardMaterial({ color: 0x171719, roughness: 0.94, metalness: 0.02, side: THREE.DoubleSide })
   );
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, 4.38, 1.9);
+  ceiling.position.set(0, 4.38, 2.7);
   ceiling.receiveShadow = true;
   group.add(ceiling);
 
   // Curved double LED coves: cool blue outside, warm white inside.
-  addCeilingRing(group, 3.18, 3.62, 4.29, 0x577dff, 0.022);
-  addCeilingRing(group, 2.72, 3.14, 4.27, 0xf2c893, 0.018);
-  addCeilingRing(group, 2.22, 2.56, 4.26, 0x7197ff, 0.012);
-  const blue = new THREE.PointLight(0x527bff, 1.3, 7.5, 2);
-  blue.position.set(-1.6, 3.92, 0.8);
+  addCeilingRing(group, 4.42, 4.55, 4.29, 0x76b2f2, 0.022, 2.7);
+  addCeilingRing(group, 3.82, 3.86, 4.27, 0xffe3bd, 0.018, 2.7);
+  addCeilingRing(group, 3.12, 3.18, 4.26, 0x8fc4f5, 0.012, 2.7);
+  const blue = new THREE.PointLight(0x76b2f2, 1.0, 8.4, 2);
+  blue.position.set(-2.0, 3.92, 2.1);
   group.add(blue);
-  const warm = new THREE.PointLight(0xffd09a, 1.45, 6.0, 2);
-  warm.position.set(1.2, 3.86, -1.0);
+  const warm = new THREE.PointLight(0xffd9aa, 1.35, 7.0, 2);
+  warm.position.set(1.2, 3.86, 1.8);
   group.add(warm);
   const signGlow = new THREE.PointLight(0xffcf84, 0.55, 2.5, 2);
   signGlow.position.set(0, 2.72, -1.75);
