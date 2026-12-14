@@ -1835,20 +1835,21 @@ export class AvatarStage {
             if (!ua || !fa || !hand) continue;
             const sgn = side === 'L' ? 1 : -1;
             // Both hands are aimed at one height below the hips, not at one direction:
-            // this rig's right shoulder sits 22cm higher than its left, so a shared
-            // direction leaves the right hand 15cm higher. A shared target cannot.
-            this._armDY = this._armDY || { L: 0, R: 0 };
+            // this rig's right shoulder sits 12cm higher than its left, so a shared
+            // direction leaves the right hand that much higher. Aiming a point is not
+            // enough either (an unreachable point leaves the hand at arm's length along
+            // the aim), so the aim is re-solved inside the frame until the hand itself
+            // sits on the wanted height. Six passes converge; the result does not depend
+            // on the pose the clip left behind, so nothing carries between frames.
             const wantY = hips.y - 0.06;
-            const target = new THREE.Vector3(hips.x + sgn * 0.19, wantY + this._armDY[side], hips.z + 0.02);
-            aimAt(ua, hand, target);
-            aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
-            // aiming a direction does not land a hand: this rig's right shoulder sits 22cm
-            // higher, so the same aim leaves that hand higher. The miss is fed back into
-            // the target, so both hands settle at one height within a few frames.
-            const handY = hand.getWorldPosition(new THREE.Vector3()).y;
-            const err = wantY - handY;
-            if (Number.isFinite(err)) {
-              this._armDY[side] = Math.max(-0.5, Math.min(0.5, this._armDY[side] + err * 0.5));
+            const target = new THREE.Vector3(hips.x + sgn * 0.19, wantY, hips.z + 0.02);
+            for (let pass = 0; pass < 6; pass++) {
+              aimAt(ua, hand, target);
+              aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
+              const handY = hand.getWorldPosition(new THREE.Vector3()).y;
+              const err = wantY - handY;
+              if (!Number.isFinite(err)) break;
+              target.y = Math.max(hips.y - 0.75, Math.min(hips.y + 0.10, target.y + err * 0.7));
             }
           }
         }
