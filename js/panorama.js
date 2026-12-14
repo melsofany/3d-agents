@@ -100,6 +100,8 @@ export class PanoramaStage {
         }
         this.ready = true;
         if (onProgress) onProgress(1);
+        // the idle countdown starts when the room appears, not when the page loads
+        this.lastInputAt = performance.now();
         this.#start();
         return this;
       });
