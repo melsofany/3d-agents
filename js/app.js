@@ -218,9 +218,6 @@ async function openAgent(id) {
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
     wireStageInput();
-    // Real furniture and real light, swapped in when the assets are in. The
-    // built-in room stays until the swap so nothing flashes empty.
-    mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
   }
   stage.setVisible(true);
 
@@ -242,6 +239,10 @@ async function openAgent(id) {
     el.boot.classList.add('hide');
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
     setStatus('جاهزة');
+    // The furniture comes after the character, not beside her: on a phone the two
+    // downloads used to race and the figure arrived late. The built-in room holds
+    // the scene until the real one is ready, so nothing flashes empty.
+    mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
     startTaskPolling();
     flushOutbox();
     startLiveShot();
