@@ -725,7 +725,40 @@ export default {
         if ((env.CHAT_MODE || 'gemini') === 'bridge') return await handleChatViaBridge(body, env, store);
         return json(await handleChat(body, env), 200, env);
       }
-      if (url.pathname === '/tts') return await ttsShim(await request.json(), env, store);
+      if (url.pathname === '/tts') {
+        const body = await request.json();
+        // Piper runs here, on this server, and streams raw PCM. It is the only
+        // voice in this mode: no provider call and no fallback to another voice.
+        if ((env.AUDIO_MODE || 'instinct') === 'piper') {
+          const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+          if (!text) return json({ error: 'empty_text' }, 400, env);
+          const model = env.PIPER_MODEL || '';
+          if (!model) return json({ error: 'tts_unavailable', detail: 'PIPER_MODEL is not set' }, 503, env);
+          try {
+            const { piperSpeech } = await import('./piper.js');
+            const out = await piperSpeech(text, env);
+            if (out.error) return json({ error: out.error, detail: out.detail || '' }, out.status || 503, env);
+            const stream = out.stream;
+            const sampleRate = out.sampleRate;
+            return new Response(stream, {
+              status: 200,
+              headers: {
+                'Content-Type': 'audio/pcm',
+                'X-TTS-Provider': 'piper',
+                'X-Sample-Rate': String(sampleRate),
+                'X-Channels': '1',
+                'X-Bits': '16',
+                'Cache-Control': 'no-store',
+                'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
+                'Access-Control-Expose-Headers': 'X-TTS-Provider, X-Sample-Rate, X-Channels, X-Bits'
+              }
+            });
+          } catch (e) {
+            return json({ error: 'tts_unavailable', detail: String((e && e.message) || e) }, 503, env);
+          }
+        }
+        return await ttsShim(body, env, store);
+      }
       if (url.pathname === '/stt') return await handleStt(request, env);
       return json({ error: 'not_found' }, 404, env);
     } catch (e) {
