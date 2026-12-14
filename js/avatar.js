@@ -884,6 +884,17 @@ export class AvatarStage {
       if (Number.isFinite(headY) && Number.isFinite(lowest) && headY > lowest) {
         // the head bone sits just under the crown; 1.08 puts the top of the head back
         this.height = (headY - lowest) * 1.08;
+        // the first normalisation was measured on the pack's bent pose, which is
+        // shorter than a standing figure, so the standing height sets the scale
+        const k = 1.72 / this.height;
+        if (Math.abs(k - 1) > 0.05) {
+          this.avatar.scale.multiplyScalar(k);
+          this.avatar.updateMatrixWorld(true);
+          let l2 = Infinity;
+          for (const b of feet) l2 = Math.min(l2, boneY(b));
+          if (Number.isFinite(l2)) this.avatar.position.y -= (l2 - GROUND_Y);
+          this.height = 1.72;
+        }
       }
       this.feetBones = feet;
       this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
