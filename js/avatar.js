@@ -643,6 +643,7 @@ export class AvatarStage {
   }
 
   async load(url = MODEL_URL, onProgress) {
+    this.modelUrl = url;   // so a wrong body in a room is one line away from being seen
     const loader = this.#loader();
     this.#resetAvatar();
 
