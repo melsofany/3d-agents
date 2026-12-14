@@ -3,6 +3,10 @@
 // through setLip(); js/audio.js and js/api.js are not touched.
 
 const IMG_URL = 'assets/portrait/noor-full.webp?v=2026-12-14p4';
+const LOGO_URL = 'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6';
+// The mouth-open effect smears the lower lip on a still photo, so it is off for now.
+// The mouth stays as the photo shows it until a proper talking-head method is in place.
+const LIP_SYNC = false;
 const IMG_W = 1080;
 const IMG_H = 1920;
 // mouth in image pixels, measured on the source portrait
@@ -17,13 +21,20 @@ const ANCHOR_X = 540;
 // wall clock on the empty back wall, in image pixels (shows the device's real time)
 const CLOCK_X = 812;
 const CLOCK_Y = 230;
-const CLOCK_R = 62;
+const CLOCK_R = 40;
+// desk flag with the company logo, in image pixels
+const FLAG_X = 866;
+const FLAG_Y = 700;
+const FLAG_W = 88;
+const FLAG_H = 80;
 
 export class PortraitStage {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.img = new Image();
+    this.logo = new Image();
+    this.logo.src = LOGO_URL;
     this.ready = false;
     this.scene = null;               // no 3D scene: office.js is skipped
     this.lip = 0;
@@ -170,8 +181,9 @@ export class PortraitStage {
     ctx.scale(s, s);
     ctx.drawImage(this.img, 0, 0, IMG_W, IMG_H);
 
+    this.#drawFlag();
     const lip = this.lip;
-    if (lip > 0.03) {
+    if (LIP_SYNC && lip > 0.03) {
       // drop the jaw: dark mouth interior, then slide the lower lip down over it
       const d = 5 * lip;                       // jaw drop in image pixels
       ctx.save();
@@ -184,6 +196,35 @@ export class PortraitStage {
       if (this.lipPatch) ctx.drawImage(this.lipPatch, LIP_X, LIP_Y + d);
     }
     this.#drawClock();
+    ctx.restore();
+  }
+
+  // A desk flag with the company logo, standing on the desk at the right.
+  #drawFlag() {
+    const ctx = this.ctx;
+    const cx = FLAG_X + FLAG_W / 2;
+    const baseY = FLAG_Y + FLAG_H + 62;
+    ctx.save();
+    // base
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY, 36, 6, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,20,24,0.9)';
+    ctx.fill();
+    // pole
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, FLAG_Y + FLAG_H);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgb(200,200,208)';
+    ctx.stroke();
+    // card with the logo
+    ctx.beginPath();
+    ctx.rect(FLAG_X, FLAG_Y, FLAG_W, FLAG_H);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    if (this.logo.complete && this.logo.naturalWidth) {
+      ctx.drawImage(this.logo, FLAG_X + 4, FLAG_Y + 4, FLAG_W - 8, FLAG_H - 8);
+    }
     ctx.restore();
   }
 
