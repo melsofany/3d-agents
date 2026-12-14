@@ -9,6 +9,10 @@ export const SCENE_URLS = [
   'assets/scenes/office-3.jpg',
 ];
 
+// A phone screen is taller than the 3:4 photos, so each one is cropped at the
+// sides. These keep the agent in the picture instead of the middle of the wall.
+const POSITIONS = ['62% 42%', '30% 42%', '50% 42%'];
+
 const SWIPE_PX = 60;          // how far a finger has to travel to count as a turn
 const FLICK_PX = 24;          // a shorter, quicker flick also turns
 const FLICK_SPEED = 0.5;      // in pixels per millisecond
@@ -94,12 +98,13 @@ export class SceneStage {
     // the WebGL canvas keeps its place but the photos sit on top of it
     canvas.style.visibility = 'hidden';
 
-    SCENE_URLS.forEach((src) => {
+    SCENE_URLS.forEach((src, i) => {
       const img = document.createElement('img');
       img.className = 'scene-frame';
       img.alt = '';
       img.decoding = 'async';
       img.draggable = false;
+      img.style.objectPosition = POSITIONS[i] || '50% 42%';
       img.src = src;
       wrap.appendChild(img);
       this.frames.push(img);
