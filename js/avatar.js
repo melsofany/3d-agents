@@ -702,6 +702,7 @@ export class AvatarStage {
     this.regions.clear();
     this.pickMeshes = [];
     this.feetBones = [];
+    this.restQ = new Map();
     this.ready = false;
   }
 
@@ -719,6 +720,10 @@ export class AvatarStage {
     // Mixamo bone names and ARKit morph names. The Rocketbox body is already
     // spelled the way this file expects and is left untouched.
     if (SWAPPED_BODIES.has(url)) installSwap(gltf.scene);
+    // The bones' rest rotations, taken before anything poses the rig: the retargeted
+    // idle is expressed relative to its own rest pose and needs this frame to land in.
+    this.restQ = new Map();
+    if (SWAPPED_BODIES.has(url)) gltf.scene.traverse((o) => { if (o.isBone) this.restQ.set(o.name, o.quaternion.clone()); });
 
     this.avatar = gltf.scene;
     this.avatar.traverse((o) => {
@@ -842,7 +847,7 @@ export class AvatarStage {
         const available = new Set();
         this.avatar.traverse(o => available.add(o.name));
         for (const raw of clipGltf.animations) {
-          const clip = this.clipsAreRetargeted ? retargetToBip(raw) : raw;
+          const clip = this.clipsAreRetargeted ? retargetToBip(raw, (n) => (this.restQ || new Map()).get(n)) : raw;
           if (!clip) continue;
           // keep only clips whose tracks actually bind to this skeleton
           const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));

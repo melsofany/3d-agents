@@ -124,7 +124,7 @@ export function installSwap(root) {
 // cannot move the figure.
 export const MIXAMO_IDLE_URL = 'assets/animations/mixamo-idle.glb';
 
-export function retargetToBip(clip) {
+export function retargetToBip(clip, restOf) {
   if (!clip || !clip.tracks) return null;
   const out = clip.clone();
   out.tracks = out.tracks.map((t) => {
@@ -134,6 +134,22 @@ export function retargetToBip(clip) {
     if (prop !== 'quaternion') return null;      // rotations only, on purpose
     const mapped = BONE_ALIAS[node] || BONE_ALIAS_NORM[norm(node)];
     if (!mapped) return null;                    // eyes, finger tips, helpers
+    // The clip carries each bone's rotation relative to its own rest pose, so it can
+    // be laid onto a rig whose rest pose is different: this rig's rest is the frame
+    // the relative rotation is applied in. Without this the figure folds, because the
+    // pack's bones do not share the source rig's rest orientation.
+    const rest = restOf ? restOf(mapped) : null;
+    if (rest) {
+      const v = t.values;
+      for (let i = 0; i < v.length; i += 4) {
+        const x = v[i], y = v[i + 1], z = v[i + 2], w = v[i + 3];
+        const rx = rest.x, ry = rest.y, rz = rest.z, rw = rest.w;
+        v[i]     = rw * x + rx * w + ry * z - rz * y;
+        v[i + 1] = rw * y - rx * z + ry * w + rz * x;
+        v[i + 2] = rw * z + rx * y - ry * x + rz * w;
+        v[i + 3] = rw * w - rx * x - ry * y - rz * z;
+      }
+    }
     t.name = mapped + '.' + prop;
     return t;
   }).filter(Boolean);
