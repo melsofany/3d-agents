@@ -20,7 +20,7 @@ const INERTIA = 0.94;           // how quickly a throw slows down
 const IDLE_BEFORE_SPIN_MS = 6000;
 const AUTO_SPIN = 0.035;        // radians per second, barely moving
 // where the room starts: on the desk, with the agent in the middle of the screen
-const START_YAW = 1.30;
+const START_YAW = 0.86;
 const START_PITCH = 0.10;
 
 export class PanoramaStage {
