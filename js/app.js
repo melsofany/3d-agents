@@ -3,7 +3,7 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js';
+import { AvatarStage, modelUrlFor } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
@@ -233,7 +233,7 @@ async function openAgent(id) {
     await loadPhrases();
     // The clip set is chosen by gender, so it has to be known before the model loads.
     stage.gender = agent.gender || agent.voiceGender || 'female';
-    await stage.load(av.file, (p) => {
+    await stage.load(modelUrlFor(av.id) || av.file, (p) => {
       el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
     });
     el.boot.classList.add('hide');
