@@ -945,7 +945,9 @@ export class AvatarStage {
    * camera follows when she leaves the frame, and she walks back on her own.
    */
   walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
-    if (!this.ready || !this.clips) return false;
+    // A swapped body has no walk cycle: moving it would slide a figure with its
+    // arms in the bind pose across the room, which is worse than standing still.
+    if (!this.ready || !this.clips || this.swappedBody) return false;
     if (this.oneShot) return false;
     // Offsets are from her home spot, so a walk keeps her in the same part of the room.
     this.walk = { phase: 'out', t0: performance.now(), x: this.home.x + x, z: this.home.z + z, pauseMs };
@@ -1750,7 +1752,7 @@ export class AvatarStage {
       // spine, which reads as a mannequin behind a desk. Bring them in to the sides
       // and a little forward: shoulder adduction plus a small forward swing, no
       // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
-      const stance = !this.walk && !this.oneShot;
+      const stance = this.swappedBody ? true : (!this.walk && !this.oneShot);
       // Measured on the swapped bodies: their bind pose holds the hands 38cm out
       // from the shoulder line, so the Rocketbox numbers leave the arms flapping
       // in the air. 0.70 rad brings a hand to 13cm from the shoulder, which is
