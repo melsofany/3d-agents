@@ -663,7 +663,10 @@ export class AvatarStage {
     const dV = (h * 0.98) / Math.tan(vFov / 2);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.20) / Math.tan(hFov / 2);
-    const dist = Math.max(dV, dH);
+    // The pack body stands 30cm closer to the desk than the old one, so it projects
+    // ~11% larger; the camera sits back that much so it fills the same part of the
+    // frame it used to (measured head-to-toe 171px against the old body's 175px).
+    const dist = Math.max(dV, dH) * (this.swappedBody ? 1.134 : 1);
     // Back to main's framing: the pack body is normalised to the old body's real 1.72m,
     // so it needs no camera compensation of its own.
     this.camera.position.set(0, h * 0.50, dist);
@@ -721,7 +724,18 @@ export class AvatarStage {
     // Before anything reads a bone or a shape name: the pack bodies arrive with
     // Mixamo bone names and ARKit morph names. The Rocketbox body is already
     // spelled the way this file expects and is left untouched.
-    if (SWAPPED_BODIES.has(url)) installSwap(gltf.scene);
+    if (SWAPPED_BODIES.has(url)) {
+      installSwap(gltf.scene);
+      // The pack body's shoes atlas is brown leather on pale socks, which reads as
+      // sports socks under office clothes. One tint on that single mesh darkens the
+      // socks and the shoe together, the way the old body's dark shoes and socks read.
+      gltf.scene.traverse((o) => {
+        if (!o.isSkinnedMesh || !/^clothes-shoes/i.test(o.name || '')) return;
+        o.material = o.material.clone();
+        o.material.color.setHex(0x3a3a42);
+        o.material.needsUpdate = true;
+      });
+    }
     // The bones' rest rotations, taken before anything poses the rig: the retargeted
     // idle is expressed relative to its own rest pose and needs this frame to land in.
     this.restQ = new Map();
