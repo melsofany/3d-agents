@@ -800,8 +800,17 @@ export class AvatarStage {
 
     // animation set (loaded once, reused across avatars)
     this.mixer = new THREE.AnimationMixer(this.avatar);
-    const wantClips = clipsUrlFor(this.gender);
-    if (!this.clips || this.clipsKey !== wantClips) {
+    // The clip sets are authored for the Rocketbox rig. Measured in the browser on
+    // the real GLB, binding them to a swapped body folds the character into a ball,
+    // both idle and idle_breathe. A swapped body therefore plays no clip and lives
+    // on the procedural layer alone, which drives bones by role.
+    const wantClips = SWAPPED_BODIES.has(url) ? null : clipsUrlFor(this.gender);
+    if (!wantClips) {
+      this.clips = {};
+      this.clipsKey = null;
+      this.baseAction = null;
+    }
+    if (wantClips && (!this.clips || this.clipsKey !== wantClips)) {
       try {
         let clipGltf = null;
         try {
