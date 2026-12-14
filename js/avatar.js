@@ -629,9 +629,10 @@ export class AvatarStage {
     if (!this.height) return;
     const h = this.height;
     const vFov = (this.camera.fov * Math.PI) / 180;
-    const dV = (h * 0.98) / Math.tan(vFov / 2);
+    // visible height at distance d is 2·d·tan(vFov/2); fit the whole figure with a small margin
+    const dV = (h * 1.12) / (2 * Math.tan(vFov / 2));
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
-    const dH = (h * 0.20) / Math.tan(hFov / 2);
+    const dH = 0.4 / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
     this.camera.position.set(0, h * 0.50, dist);
     this.camera.lookAt(this.#lookX(), h * 0.47, 0);
