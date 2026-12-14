@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=2';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=3';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -896,6 +896,25 @@ export class AvatarStage {
           this.height = 1.72;
         }
       }
+      // The standing pose, built here rather than taken from the clip. Measured from this
+      // rig's rest pose one side at a time, reading the hand's world position: shoulder to
+      // elbow down, elbow bent a little, hand beside the thigh at 0.88m. Nothing animates
+      // these bones, so one pass is enough; the breathing lives on the spine and head.
+      const stand = (name, ops) => {
+        const b = this.regions.get(name);
+        const rest = this.restQ.get(name);
+        if (!b || !rest) return;
+        b.quaternion.copy(rest);
+        for (const [ax, ang] of ops) {
+          _v.set(ax === 'x' ? 1 : 0, ax === 'y' ? 1 : 0, ax === 'z' ? 1 : 0);
+          b.quaternion.multiply(_q3.setFromAxisAngle(_v, ang));
+        }
+      };
+      stand('Bip01_L_UpperArm', [['z', -0.60], ['x', -0.50]]);
+      stand('Bip01_L_ForeArm', [['z', -0.30]]);
+      stand('Bip01_R_UpperArm', [['z', 0.60], ['x', -0.50]]);
+      stand('Bip01_R_ForeArm', [['y', 0.40], ['z', 0.30]]);
+
       this.feetBones = feet;
       this.shadowMesh.scale.setScalar((this.height || 1.72) * 0.5);
       this.#frame();
@@ -1801,15 +1820,18 @@ export class AvatarStage {
       // the right arm the mirrored ry +0.60 / rz -0.20 to 0.94m. Read off the hand's
       // world height and distance from the body, not guessed from the sign.
       if (this.swappedBody) {
-        // The idle rewrites these bones every frame, so the angle is multiplied onto the
-        // posed value each frame rather than tracked as a delta: the clip puts the bone
-        // back before this runs, so it cannot creep.
-        const turn = { L: { ry: -0.60, rz: 0.20 }, R: { ry: 0.60, rz: -0.20 } };
+        // The clip animates the thighs, so the narrower stance is multiplied onto the
+        // posed bone every frame; the clip puts it back before this runs, so it cannot
+        // creep. Measured the same way as the arms: each thigh turned until its foot
+        // sits at 0.19m from the body's centre line, still on the floor.
+        const legs = { L: [['z', 0.20], ['x', 0.20]], R: [['z', 0.40], ['x', 0.20]] };
         for (const side of ['L', 'R']) {
-          const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
-          if (!ua) continue;
-          _e.set(0, stance ? turn[side].ry : 0, stance ? turn[side].rz : 0, 'YXZ');
-          ua.quaternion.multiply(_q3.setFromEuler(_e));
+          const th = this.regions.get('Bip01_' + side + '_Thigh');
+          if (!th) continue;
+          for (const [ax, ang] of legs[side]) {
+            _v.set(ax === 'x' ? 1 : 0, ax === 'y' ? 1 : 0, ax === 'z' ? 1 : 0);
+            th.quaternion.multiply(_q3.setFromAxisAngle(_v, ang));
+          }
         }
       } else {
         for (const side of ['L', 'R']) {

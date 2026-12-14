@@ -134,6 +134,10 @@ export function retargetToBip(clip, restOf) {
     if (prop !== 'quaternion') return null;      // rotations only, on purpose
     const mapped = BONE_ALIAS[node] || BONE_ALIAS_NORM[norm(node)];
     if (!mapped) return null;                    // eyes, finger tips, helpers
+    // The arms are built by the standing pose in avatar.js instead: this clip is a game
+    // idle, and its elbows flare out to the side, which reads as "about to lean on the
+    // desk" rather than a man standing.
+    if (/_(UpperArm|ForeArm|Hand|Clavicle|Finger\d+)$/.test(mapped)) return null;
     // The clip carries each bone's rotation relative to its own rest pose, so it can
     // be laid onto a rig whose rest pose is different: this rig's rest is the frame
     // the relative rotation is applied in. Without this the figure folds, because the
