@@ -360,16 +360,16 @@ function fetchSpeechBuf(agent, text) {
   const p = (async () => {
     const cached = await audioCache.get(agent.id, text);
     if (cached) return cached;
-    // two and a half minutes: Gemini answers in seconds and Instinct is the
-    // fallback, so a line that is still not here by then is not coming soon
-    // enough to hold the queue behind it.
+    // five and a half minutes: the renderer picks the queue up on a cycle, and a
+    // measured line took 119 seconds to come back. Cutting the wait at two and a
+    // half minutes threw away clips that were nearly done.
     const r = await ttsOnServer({
       text,
       voice: agent.serverVoice || '',
       style: agent.serverVoiceStyle || '',
       gender: agent.voiceGender || 'female',
       characterId: agent.character || '',
-      pendingMs: 150000
+      pendingMs: 330000
     });
     if (!r || !r.ok || !r.buffer) return null;
     audioCache.put(agent.id, text, r.buffer).catch(() => {});
@@ -407,12 +407,16 @@ async function speak(text) {
       // Past fifteen seconds the pill stops being the only sign of life, and a
       // line that never arrives is said out loud instead of swallowed.
       const startedAt = performance.now();
-      let toldSlow = false;
+      let toldSlow = 0;
       const tick = setInterval(() => {
-        if (toldSlow) return;
-        if (performance.now() - startedAt < 15000) return;
-        toldSlow = true;
-        showSubtitle('الصوت بيتحضّر، ممكن ياخد دقيقة.', 6000);
+        const secs = (performance.now() - startedAt) / 1000;
+        if (toldSlow < 1 && secs >= 15) {
+          toldSlow = 1;
+          showSubtitle('الصوت بيتحضّر، ممكن ياخد دقيقة.', 6000);
+        } else if (toldSlow < 2 && secs >= 75) {
+          toldSlow = 2;
+          showSubtitle('الصوت لسه بيتحضّر — مش واقف، بس بياخد وقته.', 8000);
+        }
       }, 1000);
       let buf = null;
       try {
