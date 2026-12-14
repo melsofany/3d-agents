@@ -1622,6 +1622,28 @@ export class AvatarStage {
       this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
     }
 
+    // Desk stance: the idle clip holds the arms out about half a metre from the
+    // spine, which reads as a mannequin behind a desk. Bring them in to the sides
+    // and a little forward: shoulder adduction plus a small forward swing, no elbow
+    // IK (a solved elbow bends backwards and looks broken). Standing still only.
+    if (this.mixer && this.regions && !this.seated && !this.walk && !this.oneShot) {
+      const prevArms = this.stanceOffset || {};
+      for (const side of ['L', 'R']) {
+        const ua = this.regions.get(`Bip01_${side}_UpperArm`);
+        if (!ua) continue;
+        const prev = prevArms[side] || { z: 0, y: 0 };
+        // undo last frame first, so a bone the clip does not drive cannot drift
+        ua.rotation.z -= prev.z;
+        ua.rotation.y -= prev.y;
+        const dz = -0.10;
+        const dy = side === 'L' ? 0.22 : -0.22;
+        ua.rotation.z += dz;
+        ua.rotation.y += dy;
+        prevArms[side] = { z: dz, y: dy };
+      }
+      this.stanceOffset = prevArms;
+    }
+
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
     // used before measured the mesh, not the animated feet, so the figure hovered ~17 cm up.
     if (this.mixer && this.avatar && this.feetBones.length) {
