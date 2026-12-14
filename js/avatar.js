@@ -1800,18 +1800,27 @@ export class AvatarStage {
       // left arm needs ry -0.60 / rz +0.20 to bring its hand to 0.97m beside the hip, and
       // the right arm the mirrored ry +0.60 / rz -0.20 to 0.94m. Read off the hand's
       // world height and distance from the body, not guessed from the sign.
-      const armTurn = this.swappedBody
-        ? { L: { ry: -0.60, rz: 0.20 }, R: { ry: 0.60, rz: -0.20 } }
-        : { L: { ry: 0.22, rz: -0.10 }, R: { ry: -0.22, rz: 0.10 } };
-      for (const side of ['L', 'R']) {
-        const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
-        if (!ua) continue;
-        const turn = armTurn[side];
-        this.#lifeTurn('arm' + side, ua, {
-          rz: stance ? turn.rz : 0,
-          ry: stance ? turn.ry : 0,
-          rx: breath * 0.007
-        });
+      if (this.swappedBody) {
+        // The idle rewrites these bones every frame, so the angle is multiplied onto the
+        // posed value each frame rather than tracked as a delta: the clip puts the bone
+        // back before this runs, so it cannot creep.
+        const turn = { L: { ry: -0.60, rz: 0.20 }, R: { ry: 0.60, rz: -0.20 } };
+        for (const side of ['L', 'R']) {
+          const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
+          if (!ua) continue;
+          _e.set(0, stance ? turn[side].ry : 0, stance ? turn[side].rz : 0, 'YXZ');
+          ua.quaternion.multiply(_q3.setFromEuler(_e));
+        }
+      } else {
+        for (const side of ['L', 'R']) {
+          const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
+          if (!ua) continue;
+          this.#lifeTurn('arm' + side, ua, {
+            rz: stance ? (side === 'L' ? -0.10 : 0.10) : 0,
+            ry: stance ? (side === 'L' ? 0.22 : -0.22) : 0,
+            rx: breath * 0.007
+          });
+        }
       }
     }
 
