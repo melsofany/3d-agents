@@ -3,11 +3,10 @@
 services:
   - type: web
     name: agents-backend
-    runtime: node
+    runtime: docker
     plan: free
     rootDir: server
-    buildCommand: npm install
-    startCommand: npm start
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     envVars:
       - key: ALLOWED_ORIGIN
@@ -15,7 +14,13 @@ services:
       # The only voice is Instinct's own TTS: no provider to configure, and no
       # fallback to configure. AUDIO_MODE=disabled is the only switch there is.
       - key: AUDIO_MODE
-        value: instinct
+        value: piper
+      - key: PIPER_MODEL
+        value: /app/voices/ar_JO-kareem-medium.onnx
+      - key: PIPER_RECYCLE_MB
+        value: "400"
+      - key: PIPER_MAX_QUEUE
+        value: "3"
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENHANDS_API_KEY
