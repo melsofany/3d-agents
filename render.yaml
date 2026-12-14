@@ -11,8 +11,8 @@ services:
     envVars:
       - key: ALLOWED_ORIGIN
         value: https://melsofany.github.io
-      # The only voice is Instinct's own TTS: no provider to configure, and no
-      # fallback to configure. AUDIO_MODE=disabled is the only switch there is.
+      # The voice is Piper, running inside this service: no provider to configure
+      # and no fallback. If it cannot speak, the app shows the words only.
       - key: AUDIO_MODE
         value: piper
       - key: PIPER_MODEL
