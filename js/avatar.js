@@ -10,8 +10,23 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { installSwap } from './avatar-swap.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
+// The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
+// names, so avatar-swap.js renames them to the Bip01_* / AK_* names the rest of
+// this file reads. A roster entry the map does not name keeps the Rocketbox
+// body, which needs no adapter.
+const MODEL_URLS = {
+  layla: 'assets/models/agents/secretary-f-01.glb',
+  hala: 'assets/models/agents/analyst-f-01.glb',
+  karim: 'assets/models/agents/procurement-m-01.glb',
+  accountant: 'assets/models/agents/accountant-m-01.glb',
+  supervisor: 'assets/models/agents/site-supervisor-m-01.glb',
+  security: 'assets/models/agents/security-m-01.glb'
+};
+const SWAPPED_BODIES = new Set(Object.values(MODEL_URLS));
+export const modelUrlFor = (id) => MODEL_URLS[id] || MODEL_URL;
 const CLIPS_URL = 'assets/animations/female-clips.glb';
 const CLIPS_URL_MALE = 'assets/animations/male-clips.glb';
 // The clip set follows the character's gender: the same 25 clip names, so the
@@ -682,6 +697,11 @@ export class AvatarStage {
     const gltf = await loader.loadAsync(url, (e) => {
       if (onProgress && e.total) onProgress(Math.min(0.99, e.loaded / e.total));
     });
+
+    // Before anything reads a bone or a shape name: the pack bodies arrive with
+    // Mixamo bone names and ARKit morph names. The Rocketbox body is already
+    // spelled the way this file expects and is left untouched.
+    if (SWAPPED_BODIES.has(url)) installSwap(gltf.scene);
 
     this.avatar = gltf.scene;
     this.avatar.traverse((o) => {
