@@ -181,14 +181,17 @@ function buildRoom(stage, { models, tex }) {
 
   // Floor: real herringbone parquet, tiled so one 1.4 m patch repeats.
   const f = pbrTextures(tex, TEX.floor, { repeat: 5 });
+  // Polished parquet: a little less rough and a little more of the room in it, so
+  // the window and the bright wall leave a soft sheen on the foreground floor
+  // instead of a flat orange field.
   const floorMat = new THREE.MeshStandardMaterial({
     map: f.diffuse, normalMap: f.normal,
-    roughness: 0.82, metalness: 0, color: 0xac9c8a
+    roughness: 0.72, metalness: 0, color: 0xac9c8a
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  floorMat.envMapIntensity = 0.35;
+  floorMat.envMapIntensity = 0.5;
   room.add(floor);
 
   // Walls: painted plaster, kept dark so the character and the window carry it.
@@ -219,6 +222,36 @@ function buildRoom(stage, { models, tex }) {
   );
   glass.position.set(win.x, win.y, -2.09);
   room.add(glass);
+
+  // Glass is not a photograph: a faint tint that deepens towards the top and one
+  // soft diagonal reflection keep the view reading as a window rather than a
+  // bright poster on the wall.
+  const winGlassTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const c = cv.getContext('2d');
+    const tint = c.createLinearGradient(0, 0, 0, 128);
+    tint.addColorStop(0, 'rgba(120,150,185,0.10)');
+    tint.addColorStop(0.55, 'rgba(120,150,185,0.03)');
+    tint.addColorStop(1, 'rgba(120,150,185,0)');
+    c.fillStyle = tint; c.fillRect(0, 0, 128, 128);
+    const sheen = c.createLinearGradient(0, 128, 128, 0);
+    sheen.addColorStop(0.0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.38, 'rgba(255,255,255,0.05)');
+    sheen.addColorStop(0.50, 'rgba(255,255,255,0.10)');
+    sheen.addColorStop(0.64, 'rgba(255,255,255,0.03)');
+    sheen.addColorStop(1.0, 'rgba(255,255,255,0)');
+    c.fillStyle = sheen; c.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const winGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(win.w, win.h),
+    new THREE.MeshBasicMaterial({ map: winGlassTex, transparent: true, depthWrite: false })
+  );
+  winGlass.position.set(win.x, win.y, -2.085);
+  room.add(winGlass);
 
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2b30, roughness: 0.55, metalness: 0.1 });
   const bar = 0.05;
@@ -282,14 +315,45 @@ function buildRoom(stage, { models, tex }) {
 
   // Rug: a wool carpet, thin enough to sit under the feet without a gap.
   const r = pbrTextures(tex, TEX.rug, { repeat: 1 });
+  // Wool under a window: it should read as a lit fabric with a visible weave, not
+  // as a black hole in the floor. A brighter tint and a touch of environment do it.
   const rugMat = new THREE.MeshStandardMaterial({
     map: r.diffuse, normalMap: r.normal,
-    roughness: 1, metalness: 0, color: 0xe6d9c4
+    roughness: 0.94, metalness: 0, color: 0xfff3df
   });
   const rug = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.012, 1.6), rugMat);
   rug.position.set(-0.02, 0.006, -0.5);
   rug.receiveShadow = true;
-  rugMat.envMapIntensity = 0.85;
+  rugMat.envMapIntensity = 1.05;
+
+  // The rug is 12 mm thick, so its edge on the parquet is a hard cut with nothing
+  // under it. A soft line of shadow along the edge is what makes it sit on the
+  // floor instead of float a millimetre above it.
+  const rugEdgeTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = 4; cv.height = 64;
+    const c = cv.getContext('2d');
+    const gr = c.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,0.42)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, 4, 64);
+    const t = new THREE.CanvasTexture(cv);
+    return t;
+  })();
+  const rugEdgeMat = new THREE.MeshBasicMaterial({ map: rugEdgeTex, transparent: true, depthWrite: false, toneMapped: false });
+  const rugFront = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.07), rugEdgeMat);
+  rugFront.rotation.x = -Math.PI / 2;
+  rugFront.position.set(-0.02, 0.0135, 0.325);
+  rugFront.renderOrder = 2;
+  room.add(rugFront);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 1.6), rugEdgeMat);
+    side.rotation.x = -Math.PI / 2;
+    side.rotation.z = sx * Math.PI / 2;
+    side.position.set(-0.02 + sx * 1.075, 0.0135, -0.5);
+    side.renderOrder = 2;
+    room.add(side);
+  }
   room.add(rug);
 
   // The sun comes through the window and lands on the floor in front of the desk.
@@ -300,6 +364,8 @@ function buildRoom(stage, { models, tex }) {
   room.add(buildContactShadow(LAYOUT.chair.x, LAYOUT.chair.z, 0.74, 0.74, 0.55));
   room.add(buildContactShadow(LAYOUT.plant.x, LAYOUT.plant.z, 0.66, 0.66, 0.45));
   room.add(buildContactShadow(LAYOUT.shelf.x, LAYOUT.shelf.z, 1.06, 0.5, 0.4));
+  room.add(buildContactShadow(LAYOUT.guestChair.x, LAYOUT.guestChair.z, 0.78, 0.78, 0.5));
+  room.add(buildContactShadow(0.42, -0.86, 0.34, 0.34, 0.45));
   // A skirting board and a socket: the two things every real room has and every
   // 3D room forgets. They cost two boxes and they fix the wall/floor seam.
   room.add(buildSkirting(win));
@@ -309,8 +375,48 @@ function buildRoom(stage, { models, tex }) {
 
   // Furniture.
   const desk = stand(models.desk, LAYOUT.desk);
-  dressMaterials(desk, { cast: true, receive: true, env: 0.9 });
+  // a touch more of the room in the desk top, so the window and the screen leave a
+  // faint reflection on it instead of a dead grey surface
+  dressMaterials(desk, { cast: true, receive: true, env: 1.12 });
   room.add(desk);
+
+  // The desk is one bought model, so its top and its front read as a single grey
+  // plane. A shadow gap along the joint is the detail that makes a desk look built
+  // rather than moulded, and it costs one dark box measured off the model itself.
+  const deskBox = new THREE.Box3().setFromObject(desk);
+  const gapMat = new THREE.MeshBasicMaterial({ color: 0x14151a });
+  const gapW = (deskBox.max.x - deskBox.min.x) * 0.98;
+  // The window is behind the figure, so the body should lay a soft shadow forward
+  // across the desk top. Without it the dark trousers end on a bright surface at a
+  // clean line and read as a body cut in half by the desk.
+  const bodyShadowTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const c = cv.getContext('2d');
+    const gr = c.createRadialGradient(64, 64, 6, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(0,0,0,0.42)');
+    gr.addColorStop(0.55, 'rgba(0,0,0,0.18)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const bodyShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.66, 0.52),
+    new THREE.MeshBasicMaterial({ map: bodyShadowTex, transparent: true, depthWrite: false, toneMapped: false })
+  );
+  bodyShadow.rotation.x = -Math.PI / 2;
+  bodyShadow.position.set(LAYOUT.home.x, deskBox.max.y + 0.0015, LAYOUT.home.z + 0.42);
+  bodyShadow.renderOrder = 2;
+  room.add(bodyShadow);
+
+  const gap = new THREE.Mesh(new THREE.BoxGeometry(gapW, 0.010, 0.006), gapMat);
+  gap.position.set(
+    (deskBox.min.x + deskBox.max.x) / 2,
+    deskBox.max.y - 0.022,
+    deskBox.max.z - 0.004
+  );
+  gap.rotation.y = LAYOUT.desk.ry;
+  room.add(gap);
 
   const chair = stand(models.chair, LAYOUT.chair);
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
@@ -582,9 +688,6 @@ function buildWindowGlow(win) {
   return m;
 }
 
-// Sunlight through the window: four warm panes with the mullions still dark,
-// laid on the floor where the window throws them. Additive so the parquet's own
-// grain shows through the light instead of being painted over.
 function buildSunPatch(win) {
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 384;
@@ -729,6 +832,29 @@ function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
   const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
   print.position.z = 0.017;
   g.add(print);
+
+  // Glass over the print: one diagonal sheen, the way a framed picture under glass
+  // picks up the window. Without it the print reads as a flat image on the wall.
+  const gw = 64, gh = 64;
+  const gcv = document.createElement('canvas');
+  gcv.width = gw; gcv.height = gh;
+  const gc = gcv.getContext('2d');
+  const sheen = gc.createLinearGradient(0, gh, gw, 0);
+  sheen.addColorStop(0.0, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.34, 'rgba(255,252,244,0.055)');
+  sheen.addColorStop(0.46, 'rgba(255,252,244,0.16)');
+  sheen.addColorStop(0.58, 'rgba(255,252,244,0.045)');
+  sheen.addColorStop(1.0, 'rgba(255,255,255,0)');
+  gc.fillStyle = sheen;
+  gc.fillRect(0, 0, gw, gh);
+  const gtex = new THREE.CanvasTexture(gcv);
+  gtex.colorSpace = THREE.SRGBColorSpace;
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  glass.position.z = 0.019;
+  g.add(glass);
 
   g.position.set(x, y, -2.06);
   return g;
@@ -881,6 +1007,47 @@ function buildMonitor(stage) {
   screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
   g.add(screen);
+
+  // Glass over the panel: a diagonal reflection of the room and a soft vignette at
+  // the edges. A bare canvas texture reads as a bright rectangle pasted on the
+  // bezel; these two cost a plane each and make it read as a lit display.
+  const mkGrad = (w, h, draw) => {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    draw(cv.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const sheenTex = mkGrad(64, 64, (c, w, h) => {
+    const gr = c.createLinearGradient(0, h, w, 0);
+    gr.addColorStop(0.0, 'rgba(255,255,255,0)');
+    gr.addColorStop(0.30, 'rgba(240,246,255,0.05)');
+    gr.addColorStop(0.44, 'rgba(240,246,255,0.15)');
+    gr.addColorStop(0.60, 'rgba(240,246,255,0.035)');
+    gr.addColorStop(1.0, 'rgba(255,255,255,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+  });
+  const sheen = new THREE.Mesh(
+    new THREE.PlaneGeometry(screenW, screenH),
+    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+  );
+  sheen.position.set(0, lift + panelH / 2, 0.0092);
+  g.add(sheen);
+
+  const vigTex = mkGrad(128, 128, (c, w, h) => {
+    const gr = c.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w * 0.62);
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(0.72, 'rgba(0,0,0,0.06)');
+    gr.addColorStop(1, 'rgba(0,0,0,0.30)');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+  });
+  const vignette = new THREE.Mesh(
+    new THREE.PlaneGeometry(screenW, screenH),
+    new THREE.MeshBasicMaterial({ map: vigTex, transparent: true, depthWrite: false, toneMapped: false })
+  );
+  vignette.position.set(0, lift + panelH / 2, 0.0094);
+  g.add(vignette);
   stage.screenMesh = screen;
 
   const led = new THREE.Mesh(
@@ -920,8 +1087,8 @@ function applyLighting(stage, hdri) {
   // The HDRI now carries the ambient and the window light. The built-in lights
   // stay for shape and the cast shadow, dialled back so the room is not double-lit.
   stage.scene.traverse((o) => {
-    if (o.isHemisphereLight) o.intensity = 0.12;
-    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 1.05 : 0.45;
+    if (o.isHemisphereLight) o.intensity = 0.17;
+    else if (o.isDirectionalLight) o.intensity = o.castShadow ? 1.05 : 0.52;
     // The key light's shadow box was sized for the bare figure. The furnished room
     // is wider than that, so the desk and the chair sat outside the frustum and cast
     // nothing. Widen it to the room, keep the map the app already picked.
