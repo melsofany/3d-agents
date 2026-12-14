@@ -24,6 +24,9 @@ const PIECE_CHARS = Number(process.env.PIPER_PIECE_CHARS || 160);
 const MAX_TEXT_CHARS = Number(process.env.PIPER_MAX_TEXT_CHARS || 1200);
 // Past this, the worker is restarted between requests rather than pushed further.
 const RECYCLE_MB = Number(process.env.PIPER_RECYCLE_MB || 400);
+// Piper writes one piece per sentence with no gap, so the pieces are joined with
+// a short pause; without it the sentences run into each other.
+const SILENCE_MS = Number(process.env.PIPER_SENTENCE_SILENCE_MS || 120);
 
 let worker = null;
 let sampleRate = 0;
@@ -36,7 +39,8 @@ let frames = Buffer.alloc(0);
 export function splitForSpeech(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT_CHARS);
   if (!clean) return [];
-  const sentences = clean.split(/(?<=[.!?؟،؛:])\s+/);
+  // Only at the end of a sentence: splitting at a comma cuts the prosody in half.
+  const sentences = clean.split(/(?<=[.!?؟])\s+/);
   const pieces = [];
   for (const sentence of sentences) {
     let rest = sentence.trim();
@@ -90,6 +94,10 @@ function onFrame(payload) {
   // end of one piece: hand the next one to the worker, or finish the request
   if (active.index + 1 < active.pieces.length) {
     active.index += 1;
+    const gap = Math.round((sampleRate || 22050) * (SILENCE_MS / 1000));
+    if (gap > 0) {
+      try { active.controller.enqueue(new Uint8Array(gap * 2)); } catch (e) { /* stream cancelled */ }
+    }
     writePiece(active.pieces[active.index]);
     return;
   }
