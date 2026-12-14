@@ -1828,6 +1828,11 @@ export class AvatarStage {
             bone.quaternion.copy(parentQ.invert().multiply(qDelta.multiply(worldQ)));
             this.avatar.updateMatrixWorld(true);
           };
+          // This rig's right shoulder sits ~20cm higher than its left, so the right arm
+          // runs out of length ~15cm above the left hand. Solve each side to the lowest
+          // point it can actually reach, then aim both at the higher of the two: the
+          // hands end up level instead of one hanging at the end of a straight arm.
+          const reached = {};
           for (const side of ['L', 'R']) {
             const ua = this.regions.get('Bip01_' + side + '_UpperArm');
             const fa = this.regions.get('Bip01_' + side + '_ForeArm');
@@ -1850,6 +1855,26 @@ export class AvatarStage {
               const err = wantY - handY;
               if (!Number.isFinite(err) || Math.abs(err) < 0.004) break;
               target.y = Math.max(hips.y - 0.75, Math.min(hips.y + 0.10, target.y + err * 0.6));
+            }
+            reached[side] = hand.getWorldPosition(new THREE.Vector3()).y;
+          }
+          if (Number.isFinite(reached.L) && Number.isFinite(reached.R)) {
+            const commonY = Math.max(reached.L, reached.R);
+            for (const side of ['L', 'R']) {
+              const ua = this.regions.get('Bip01_' + side + '_UpperArm');
+              const fa = this.regions.get('Bip01_' + side + '_ForeArm');
+              const hand = this.regions.get('Bip01_' + side + '_Hand');
+              if (!ua || !fa || !hand) continue;
+              const sgn = side === 'L' ? 1 : -1;
+              const target = new THREE.Vector3(hips.x + sgn * 0.19, commonY, hips.z + 0.02);
+              for (let pass = 0; pass < 8; pass++) {
+                aimAt(ua, hand, target);
+                aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
+                const handY = hand.getWorldPosition(new THREE.Vector3()).y;
+                const err = commonY - handY;
+                if (!Number.isFinite(err) || Math.abs(err) < 0.004) break;
+                target.y = Math.max(hips.y - 0.75, Math.min(hips.y + 0.10, target.y + err * 0.6));
+              }
             }
           }
         }
