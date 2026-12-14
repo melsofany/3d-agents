@@ -4,7 +4,7 @@ name: Deploy static site to Pages
 # with no detail, so the site is published with the official Actions flow.
 on:
   push:
-    branches: [main, ui/compact-bottom-bar]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,21 +23,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # The live site is main at the root. The UI branch is published as a preview
-      # under /preview/, so it can be tested on a phone without replacing the live site.
       - uses: actions/checkout@v4
-        with:
-          ref: main
-          path: site
-      - uses: actions/checkout@v4
-        with:
-          ref: ui/compact-bottom-bar
-          path: site/preview
-      - name: Drop git metadata from the site folder
-        run: rm -rf site/.git site/preview/.git
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: 'site'
+          path: '.'
       - id: deployment
         uses: actions/deploy-pages@v4
