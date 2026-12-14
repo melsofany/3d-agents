@@ -20,7 +20,7 @@
 <link rel="apple-touch-startup-image" href="icons/splash-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)">
 <link rel="apple-touch-startup-image" href="icons/splash-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)">
 
-<link rel="stylesheet" href="css/styles.css?v=2026-12-14v">
+<link rel="stylesheet" href="css/styles.css?v=2026-12-15-shell">
 <script type="importmap">
 {
   "imports": {
@@ -99,25 +99,87 @@
 
     <div class="quick" id="quick"></div>
 
-    <footer class="dock">
-      <button class="ghost-btn" id="btnKeyboard" aria-label="كتابة">
-        <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01"/></svg>
-      </button>
-      <button class="mic-btn" id="btnMic" aria-label="تكلم">
-        <svg viewBox="0 0 24 24"><path d="M12 15a3.2 3.2 0 0 0 3.2-3.2V6.2a3.2 3.2 0 0 0-6.4 0v5.6A3.2 3.2 0 0 0 12 15z"/><path d="M18 11.5a6 6 0 0 1-12 0M12 18v3"/></svg>
-        <span class="pulse"></span>
-      </button>
-      <button class="ghost-btn" id="btnMute" aria-label="الصوت">
-        <svg viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
-      </button>
-    </footer>
+    <!-- bottom shell: the five sections, the mic, and the line you type in -->
+    <div class="bottom-shell">
+      <nav class="tabs" id="tabs" aria-label="الأقسام">
+        <button class="tab" type="button" data-tab="tasks">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+          <span>مهامي</span>
+        </button>
+        <button class="tab" type="button" data-tab="projects">
+          <svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="M8 9h8M8 13h8M8 17h4"/></svg>
+          <span>المشاريع</span>
+        </button>
+        <button class="tab" type="button" data-tab="reports">
+          <svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>
+          <span>التقارير</span>
+        </button>
+        <button class="tab" type="button" data-tab="purchases">
+          <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+          <span>المشتريات</span>
+        </button>
+        <button class="tab is-active" type="button" data-tab="assistant">
+          <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/></svg>
+          <span>مساعد ذكي</span>
+        </button>
+      </nav>
 
-    <div class="composer" id="composer" hidden>
-      <input id="input" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" placeholder="اكتب رسالتك…">
-      <button id="btnSend" class="send-btn" aria-label="إرسال">
-        <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 8 6 8z"/></svg>
-      </button>
+      <div class="mic-row">
+        <button class="wave-deco" type="button" id="btnMute" aria-label="الصوت">
+          <svg viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
+        </button>
+        <button class="mic-btn" id="btnMic" aria-label="تكلم">
+          <svg viewBox="0 0 24 24"><path d="M12 15a3.2 3.2 0 0 0 3.2-3.2V6.2a3.2 3.2 0 0 0-6.4 0v5.6A3.2 3.2 0 0 0 12 15z"/><path d="M18 11.5a6 6 0 0 1-12 0M12 18v3"/></svg>
+          <span class="pulse"></span>
+        </button>
+        <span class="wave-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+
+      <div class="composer" id="composer">
+        <button class="ghost-btn" id="btnKeyboard" aria-label="كتابة">
+          <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M9.5 13.5h.01M13 13.5h.01M16.5 13.5h.01"/></svg>
+        </button>
+        <input id="input" type="text" inputmode="text" enterkeyhint="send" autocomplete="off" placeholder="اكتب طلبك هنا…">
+        <button id="btnSend" class="send-btn" aria-label="إرسال">
+          <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 8 6 8z"/></svg>
+        </button>
+      </div>
     </div>
+  </section>
+
+
+  <!-- ================= SECTION PANELS (empty on purpose) ================= -->
+  <section class="panel-view" id="panel-tasks" hidden>
+    <header class="panel-head">
+      <button class="icon-btn" data-panel-back aria-label="رجوع">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>مهامي</h2>
+    </header>
+  </section>
+  <section class="panel-view" id="panel-projects" hidden>
+    <header class="panel-head">
+      <button class="icon-btn" data-panel-back aria-label="رجوع">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>المشاريع</h2>
+    </header>
+  </section>
+  <section class="panel-view" id="panel-reports" hidden>
+    <header class="panel-head">
+      <button class="icon-btn" data-panel-back aria-label="رجوع">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>التقارير</h2>
+    </header>
+  </section>
+  <section class="panel-view" id="panel-purchases" hidden>
+    <header class="panel-head">
+      <button class="icon-btn" data-panel-back aria-label="رجوع">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>المشتريات</h2>
+    </header>
   </section>
 
   <!-- ================= SHEETS ================= -->
@@ -259,6 +321,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=2026-12-15a"></script>
+<script type="module" src="js/app.js?v=2026-12-15-shell"></script>
 </body>
 </html>
