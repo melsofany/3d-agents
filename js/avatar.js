@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=2';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
