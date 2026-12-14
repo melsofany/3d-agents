@@ -2,22 +2,22 @@
 // use either one. The mouth opens from the audio level that app.js already passes in
 // through setLip(); js/audio.js and js/api.js are not touched.
 
-const IMG_URL = 'assets/portrait/noor.webp?v=2026-12-14p1';
-const IMG_W = 1086;
-const IMG_H = 950;
+const IMG_URL = 'assets/portrait/noor-full.webp?v=2026-12-14p4';
+const IMG_W = 1080;
+const IMG_H = 1920;
 // mouth in image pixels, measured on the source portrait
-const MOUTH_X = 530;
-const MOUTH_Y = 383;
-const LIP_X = 476;
-const LIP_Y = 384;
-const LIP_W = 108;
-const LIP_H = 24;
+const MOUTH_X = 576;
+const MOUTH_Y = 352;
+const LIP_X = 546;
+const LIP_Y = 350;
+const LIP_W = 60;
+const LIP_H = 18;
 // face centre used to place the picture in the viewport
-const ANCHOR_X = 510;
+const ANCHOR_X = 540;
 // wrist watch dial in image pixels, covered by a live clock
-const WATCH_X = 738;
-const WATCH_Y = 592;
-const WATCH_R = 21;
+const WATCH_X = 629;
+const WATCH_Y = 770;
+const WATCH_R = 15;
 
 export class PortraitStage {
   constructor(canvas) {
@@ -106,7 +106,7 @@ export class PortraitStage {
     const ix = (clientX - rect.left - dx) / s;
     const iy = (clientY - rect.top - dy) / s;
     if (ix < 0 || ix > IMG_W || iy < 0 || iy > IMG_H) return null;
-    const region = iy < 430 ? 'head' : iy < 700 ? 'chest' : 'body';
+    const region = iy < 520 ? 'head' : iy < 900 ? 'chest' : 'body';
     return { region };
   }
 
@@ -173,7 +173,7 @@ export class PortraitStage {
     const lip = this.lip;
     if (lip > 0.03) {
       // drop the jaw: dark mouth interior, then slide the lower lip down over it
-      const d = 7 * lip;                       // jaw drop in image pixels
+      const d = 5 * lip;                       // jaw drop in image pixels
       ctx.save();
       ctx.filter = 'blur(2px)';
       ctx.fillStyle = 'rgb(54,16,22)';
