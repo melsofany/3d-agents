@@ -286,7 +286,7 @@ function showConnectBar(text) {
     bar.addEventListener('click', () => { bar.hidden = true; });
     document.body.appendChild(bar);
   }
-  bar.textContent = text || 'الخادم رفض الرمز — افتح لينك الربط تاني';
+  bar.textContent = text || 'مش قادرة أوصل للسيرفر دلوقتي';
   bar.hidden = false;
   clearTimeout(showConnectBar._t);
   showConnectBar._t = setTimeout(() => { bar.hidden = true; }, 12000);
@@ -802,8 +802,13 @@ async function send(text) {
     // Three different failures with three different fixes. Saying 'did not answer'
     // for all of them is what wasted an evening.
     if (!answer && res.error === 'unauthorized') {
-      showConnectBar('الخادم رفض الرمز — افتح لينك الربط تاني');
+      // The link token on this device is older than the one the server accepts,
+      // which is not something the person can fix from here and not their fault.
+      // Say it quietly, keep the message in the outbox, and keep trying by itself.
       setStatus('مش متصل', 'off');
+      showSubtitle('الرسالة محفوظة عندي، وهحاول أوصل تاني لوحدي.', 5000);
+      clearTimeout(send._authRetry);
+      send._authRetry = setTimeout(() => { flushOutbox().catch(() => {}); }, 20000);
       return;
     }
     if (!answer && res.error === 'no-server') {

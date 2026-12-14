@@ -72,9 +72,17 @@ export function presentedToken(request) {
  * that answers anyone is the thing this exists to stop, so it fails closed.
  */
 export function requireAuth(request, env) {
-  if (!env.BRIDGE_TOKEN) return json({ error: 'bridge_token_not_configured' }, 503, env);
-  if (!sameSecret(presentedToken(request), env.BRIDGE_TOKEN)) {
-    return json({ error: 'unauthorized' }, 401, env);
+  // BRIDGE_TOKEN may hold more than one token, comma separated. Rotating the
+  // token used to sign every device out at once, and the device has no way to
+  // learn the new one: an old token stays valid until it is dropped from here.
+  const accepted = String(env.BRIDGE_TOKEN || '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (!accepted.length) return json({ error: 'bridge_token_not_configured' }, 503, env);
+  const presented = presentedToken(request);
+  for (const token of accepted) {
+    if (sameSecret(presented, token)) return null;
   }
-  return null;
+  return json({ error: 'unauthorized' }, 401, env);
 }
