@@ -184,9 +184,11 @@ function buildRoom(stage, { models, tex }) {
   // Polished parquet: a little less rough and a little more of the room in it, so
   // the window and the bright wall leave a soft sheen on the foreground floor
   // instead of a flat orange field.
-  const floorMat = new THREE.MeshStandardMaterial({
+  const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
-    roughness: 0.72, metalness: 0, color: 0xac9c8a
+    roughnessMap: f.arm, aoMap: f.arm,
+    roughness: 0.58, metalness: 0, color: 0xb3a493,
+    clearcoat: 0.24, clearcoatRoughness: 0.42
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -199,12 +201,12 @@ function buildRoom(stage, { models, tex }) {
   const wallMat = new THREE.MeshStandardMaterial({
     map: w.diffuse, normalMap: w.normal,
     aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x5d5f66
+    roughness: 1, metalness: 0, color: 0x34363c
   });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.4), wallMat);
   back.position.set(0, 2.2, -2.1);
   back.receiveShadow = true;
-  wallMat.envMapIntensity = 0.7;
+  wallMat.envMapIntensity = 0.45;
   room.add(back);
   for (const sx of [-1, 1]) {
     const side = new THREE.Mesh(new THREE.PlaneGeometry(8, 4.4), wallMat);
@@ -216,9 +218,57 @@ function buildRoom(stage, { models, tex }) {
 
   // Window: a real sunset over the water outside, with a frame around it.
   const win = LAYOUT.window;
+  // Night city outside, drawn here so it costs no download: buildings, scattered
+  // blue and warm windows, a few stars and a warm haze low on the horizon.
+  const nightTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = 640; cv.height = 400;
+    const c = cv.getContext('2d');
+    const sky = c.createLinearGradient(0, 0, 0, 400);
+    sky.addColorStop(0, '#070d1c');
+    sky.addColorStop(0.45, '#122036');
+    sky.addColorStop(0.78, '#2a2b3a');
+    sky.addColorStop(1, '#4a3327');
+    c.fillStyle = sky; c.fillRect(0, 0, 640, 400);
+    for (let i = 0; i < 130; i++) {
+      const sx = Math.random() * 640, sy = Math.random() * 190;
+      c.fillStyle = 'rgba(210,228,255,' + (0.12 + Math.random() * 0.5).toFixed(2) + ')';
+      c.fillRect(sx, sy, 1, 1);
+    }
+    const block = (bx, bw, top, tone, cap) => {
+      c.fillStyle = tone;
+      c.fillRect(bx, top, bw, 400 - top);
+      for (let wy = top + 6; wy < 392; wy += 9) {
+        for (let wx = bx + 4; wx < bx + bw - 4; wx += 7) {
+          if (Math.random() > 0.45) continue;
+          c.fillStyle = Math.random() < 0.45
+            ? 'rgba(255,186,112,' + (0.3 + Math.random() * 0.5).toFixed(2) + ')'
+            : 'rgba(120,196,255,' + (0.22 + Math.random() * 0.45).toFixed(2) + ')';
+          c.fillRect(wx, wy, 3, 4);
+        }
+      }
+      if (cap) { c.fillStyle = 'rgba(255,150,90,0.5)'; c.fillRect(bx, top - 3, bw, 3); }
+    };
+    let bx = -10;
+    while (bx < 650) {
+      const bw = 26 + Math.random() * 46;
+      block(bx, bw, 150 + Math.random() * 120, '#0b1220', Math.random() < 0.25);
+      bx += bw + 4;
+    }
+    bx = -6;
+    while (bx < 650) {
+      const bw = 40 + Math.random() * 70;
+      block(bx, bw, 235 + Math.random() * 90, '#050a12', false);
+      bx += bw + 6;
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  })();
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(win.w, win.h),
-    new THREE.MeshBasicMaterial({ map: models.window, toneMapped: true })
+    new THREE.MeshBasicMaterial({ map: nightTex, toneMapped: true })
   );
   glass.position.set(win.x, win.y, -2.09);
   room.add(glass);
@@ -383,6 +433,16 @@ function buildRoom(stage, { models, tex }) {
   // The desk is one bought model, so its top and its front read as a single grey
   // plane. A shadow gap along the joint is the detail that makes a desk look built
   // rather than moulded, and it costs one dark box measured off the model itself.
+  // A little sheen on the desk: the wood catches the window and the LED line.
+  desk.traverse((o2) => {
+    if (!o2.isMesh || !o2.material) return;
+    const mats = Array.isArray(o2.material) ? o2.material : [o2.material];
+    for (const m of mats) {
+      if (m.roughness !== undefined) m.roughness = Math.max(0.3, m.roughness * 0.62);
+      if (m.envMapIntensity !== undefined) m.envMapIntensity = 1.15;
+    }
+  });
+
   const deskBox = new THREE.Box3().setFromObject(desk);
   const gapMat = new THREE.MeshBasicMaterial({ color: 0x14151a });
   const gapW = (deskBox.max.x - deskBox.min.x) * 0.98;
@@ -508,6 +568,42 @@ function buildRoom(stage, { models, tex }) {
   const art = buildFramedPrint(LAYOUT.art);
   room.add(art);
   room.add(buildWallClock(LAYOUT.clock));
+
+  // LED cornice: a violet-blue line where the wall meets the ceiling, and a warm
+  // line under the shelf. Emissive strips plus three cheap point lights, so the
+  // glow costs no shadow map and no extra draw call per frame.
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x7d86ff, toneMapped: false });
+  const cove = (w, x, z, ry) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, 0.045), ledMat);
+    m.position.set(x, 4.3, z);
+    m.rotation.y = ry;
+    room.add(m);
+  };
+  cove(10.9, 0, -2.03, 0);
+  cove(7.9, -3.53, 1.9, Math.PI / 2);
+  cove(7.9, 3.53, 1.9, Math.PI / 2);
+  const coveLight = new THREE.PointLight(0x7d86ff, 1.5, 7.5, 2);
+  coveLight.position.set(0, 3.95, -1.55);
+  room.add(coveLight);
+  const coveLight2 = new THREE.PointLight(0x7d86ff, 0.9, 6, 2);
+  coveLight2.position.set(0, 3.95, 0.9);
+  room.add(coveLight2);
+
+  const shelfBox = new THREE.Box3().setFromObject(shelf);
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xffcf9e, toneMapped: false });
+  const warmStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.3, shelfBox.max.x - shelfBox.min.x - 0.06), 0.018, 0.03),
+    warmMat
+  );
+  warmStrip.position.set(
+    (shelfBox.min.x + shelfBox.max.x) / 2,
+    shelfBox.max.y - 0.05,
+    shelfBox.max.z - 0.03
+  );
+  room.add(warmStrip);
+  const shelfGlow = new THREE.PointLight(0xffcf9e, 1.1, 2.4, 2);
+  shelfGlow.position.set(warmStrip.position.x, warmStrip.position.y - 0.06, warmStrip.position.z + 0.12);
+  room.add(shelfGlow);
 
   return room;
 }
