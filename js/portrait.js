@@ -14,6 +14,10 @@ const LIP_W = 108;
 const LIP_H = 24;
 // face centre used to place the picture in the viewport
 const ANCHOR_X = 510;
+// wrist watch dial in image pixels, covered by a live clock
+const WATCH_X = 738;
+const WATCH_Y = 592;
+const WATCH_R = 21;
 
 export class PortraitStage {
   constructor(canvas) {
@@ -179,6 +183,43 @@ export class PortraitStage {
       ctx.restore();
       if (this.lipPatch) ctx.drawImage(this.lipPatch, LIP_X, LIP_Y + d);
     }
+    this.#drawWatch();
+    ctx.restore();
+  }
+
+  // The wrist watch shows the real time: a dark dial painted over the photo's watch,
+  // with hands from the device clock.
+  #drawWatch() {
+    const ctx = this.ctx;
+    // only draw when the dial is fully inside the screen, so it never shows as a sliver at the edge
+    const { s, dx } = this.#layout();
+    const sx = WATCH_X * s + dx;
+    if (sx - WATCH_R * s < 0 || sx + WATCH_R * s > this.cw) return;
+    const now = new Date();
+    const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+    const min = now.getMinutes() + sec / 60;
+    const hr = (now.getHours() % 12) + min / 60;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(WATCH_X, WATCH_Y, WATCH_R, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgb(18,18,24)';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgb(212,176,108)';
+    ctx.stroke();
+    const hand = (angle, len, width, color) => {
+      const a = angle * Math.PI / 180 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(WATCH_X, WATCH_Y);
+      ctx.lineTo(WATCH_X + Math.cos(a) * len, WATCH_Y + Math.sin(a) * len);
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    hand(hr * 30, WATCH_R * 0.5, 2.6, 'rgb(240,240,240)');
+    hand(min * 6, WATCH_R * 0.78, 1.8, 'rgb(240,240,240)');
+    hand(sec * 6, WATCH_R * 0.85, 0.9, 'rgb(168,128,255)');
     ctx.restore();
   }
 }
