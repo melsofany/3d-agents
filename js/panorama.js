@@ -14,13 +14,13 @@ const FALLBACK_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
 
 const HFOV = 84;
 const MIN_PITCH = -0.61;        // about -35 degrees
-const MAX_PITCH = 0.17;         // about +10 degrees: the curved ceiling stays out of frame
+const MAX_PITCH = -0.05;        // about -3 degrees: the curved ceiling never comes into frame
 const DRAG_TO_TURN = Math.PI * 2;   // one screen width of dragging = one full turn
 const INERTIA = 0.94;           // how quickly a throw slows down
 const IDLE_BEFORE_SPIN_MS = 6000;
 const AUTO_SPIN = 0.035;        // radians per second, barely moving
 // where the room starts: the wall logo on the left, the agent sitting to its right
-const START_YAW = 1.42;
+const START_YAW = 1.50;
 const START_PITCH = -0.14;
 
 export class PanoramaStage {
@@ -28,7 +28,6 @@ export class PanoramaStage {
     this.canvas = canvas;
     this.scene = null;            // no 3D scene to mount: office.js is skipped
     this.kind = 'panorama';
-    window.__stage = this;   // debug hook, removed after tuning
     this.ready = false;
     this.visible = true;
     this.gender = 'female';
