@@ -1601,19 +1601,18 @@ export class AvatarStage {
     return bone;
   }
 
-  // Offset a bone on top of whatever the clip did to it, without drifting: last
-  // frame's offset is taken back before this frame's is added, so a bone the clip
-  // never touches still returns to its own value instead of creeping.
-  #lifeOffset(key, bone, o) {
+  // Rotation only, on purpose. This helper cannot write a bone's position or scale,
+  // so the layer can never move the figure, sink it, or stretch it: a clip that does
+  // not animate a bone would otherwise let a per-frame add compound forever. Last
+  // frame's rotation is taken back before this frame's is added, so a bone nothing
+  // else writes returns to its own value instead of creeping.
+  #lifeTurn(key, bone, o) {
     const off = this._lifeOff || (this._lifeOff = {});
-    const prev = off[key] || { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 };
-    bone.position.x += (o.px || 0) - prev.px;
-    bone.position.y += (o.py || 0) - prev.py;
-    bone.position.z += (o.pz || 0) - prev.pz;
+    const prev = off[key] || { rx: 0, ry: 0, rz: 0 };
     bone.rotation.x += (o.rx || 0) - prev.rx;
     bone.rotation.y += (o.ry || 0) - prev.ry;
     bone.rotation.z += (o.rz || 0) - prev.rz;
-    off[key] = { px: o.px || 0, py: o.py || 0, pz: o.pz || 0, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 };
+    off[key] = { rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 };
   }
 
   #classify(point) {
@@ -1725,8 +1724,10 @@ export class AvatarStage {
     // Life on top of the clip. A baked idle moves the head and hands a few
     // millimetres, which reads as a statue at phone size. A slow weight shift from
     // one leg to the other, a breath and a drifting gaze cost three sines and no
-    // animation, and the figure reads alive while it stands there.
-    if (this.mixer && this.avatar && !this.seated) {
+    // animation, and the figure reads alive while it stands there. Rotations only:
+    // no position, no scale, so it cannot move the body or fight the floor plant.
+    const clipLoaded = this.mixer && this.clips && this.clips[this.baseName];
+    if (clipLoaded && this.avatar && !this.seated) {
       // wall-clock, not accumulated dt: a slow phone must not slow the body down
       const t = performance.now() / 1000;
       // two sines that never line up, so the shift drifts instead of repeating
@@ -1738,34 +1739,24 @@ export class AvatarStage {
       const ch = this.#lifeBone('chest');
       const neck = this.#lifeBone('neck');
       const head = this.#lifeBone('head');
-      if (pel) this.#lifeOffset('pel', pel, { px: sway * 0.022, py: breath * 0.0018, rz: sway * 0.030 });
-      if (sp1) this.#lifeOffset('sp1', sp1, { rz: -sway * 0.034, rx: breath * 0.008 });
-      if (ch) this.#lifeOffset('chest', ch, { rz: -sway * 0.016, rx: breath * 0.012 });
-      if (neck) this.#lifeOffset('neck', neck, { rz: sway * 0.008 });
-      if (head) this.#lifeOffset('head', head, { rz: sway * 0.016, ry: Math.sin(t * 0.19 + 0.6) * 0.040, rx: -breath * 0.006 });
+      // weight on one leg, the spine counter-rolls, the head stays level
+      if (pel) this.#lifeTurn('pel', pel, { rz: sway * 0.034, ry: sway * 0.006 });
+      if (sp1) this.#lifeTurn('sp1', sp1, { rz: -sway * 0.042, rx: breath * 0.008 });
+      if (ch) this.#lifeTurn('ch', ch, { rz: -sway * 0.018, rx: breath * 0.012 });
+      if (neck) this.#lifeTurn('neck', neck, { rz: sway * 0.010 });
+      if (head) this.#lifeTurn('head', head, { rz: sway * 0.018, ry: Math.sin(t * 0.19 + 0.6) * 0.040, rx: -breath * 0.006 });
 
       // Desk stance: the idle clip holds the arms out about half a metre from the
       // spine, which reads as a mannequin behind a desk. Bring them in to the sides
       // and a little forward: shoulder adduction plus a small forward swing, no
       // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
-      const stance = this.swappedBody ? true : (!this.walk && !this.oneShot);
-      // Measured on the swapped bodies: their bind pose holds the hands 38cm out
-      // from the shoulder line, so the Rocketbox numbers leave the arms flapping
-      // in the air. 0.70 rad brings a hand to 13cm from the shoulder, which is
-      // where an arm hangs. Their bones are mirrored, so the sign flips per side.
-      // Measured on a clean load of the GLB, per side, against the true bind pose:
-      // their hands sit 37cm out from the shoulder line, and 0.70 rad brings each
-      // one to 12cm, which is where a relaxed arm hangs. The rig is mirrored, so
-      // the same angle with the opposite sign on each side.
-      const armZ = this.swappedBody ? { L: 0.70, R: 0.70 } : { L: 0.10, R: 0.10 };
-      const armY = this.swappedBody ? 0 : 0.22;
+      const stance = !this.walk && !this.oneShot;
       for (const side of ['L', 'R']) {
         const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
-        const sign = side === 'L' ? -1 : 1;
-        this.#lifeOffset('arm' + side, ua, {
-          rz: stance ? sign * armZ[side] : 0,
-          ry: stance ? (side === 'L' ? armY : -armY) : 0,
+        this.#lifeTurn('arm' + side, ua, {
+          rz: stance ? -0.10 : 0,
+          ry: stance ? (side === 'L' ? 0.22 : -0.22) : 0,
           rx: breath * 0.007
         });
       }
@@ -1789,7 +1780,15 @@ export class AvatarStage {
       } else {
         let lowest = Infinity;
         for (const b of this.feetBones) lowest = Math.min(lowest, b.matrixWorld.elements[13]);
-        if (Number.isFinite(lowest)) this.avatar.position.y -= (lowest - GROUND_Y);
+        if (Number.isFinite(lowest)) {
+          const delta = lowest - GROUND_Y;
+          // One correction per frame, and at most 2cm of it: a plant with no limit is
+          // how a figure walks itself into the floor on a rig whose feet never move.
+          // Below a millimetre it is already standing on the floor and nothing moves.
+          if (Math.abs(delta) > 0.0008) {
+            this.avatar.position.y -= Math.max(-0.02, Math.min(0.02, delta));
+          }
+        }
       }
     }
 
