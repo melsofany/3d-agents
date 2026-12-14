@@ -18,6 +18,8 @@ const LIP_W = 60;
 const LIP_H = 18;
 // face centre used to place the picture in the viewport
 const ANCHOR_X = 1250;
+// show the whole frame: fit the full picture inside the screen; the space around it is a blurred copy of the scene
+const SHOW_WHOLE = true;
 // wall clock on the empty back wall, in image pixels (shows the device's real time)
 // the wall clock in the scene: its white face is repainted and the live hands drawn on it
 const CLOCK_X = 910;
@@ -143,6 +145,10 @@ export class PortraitStage {
 
   // cover the viewport by height and centre the face horizontally
   #layout() {
+    if (SHOW_WHOLE) {
+      const s = Math.min(this.cw / IMG_W, this.ch / IMG_H);
+      return { s, dx: (this.cw - IMG_W * s) / 2, dy: (this.ch - IMG_H * s) / 2 };
+    }
     const s = this.ch / IMG_H;
     const dx = this.cw / 2 - ANCHOR_X * s;
     return { s, dx, dy: 0 };
@@ -173,6 +179,14 @@ export class PortraitStage {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    if (SHOW_WHOLE) {
+      // blurred backdrop: the scene filling the screen behind the whole frame
+      const cs = Math.max(this.cw / IMG_W, this.ch / IMG_H);
+      ctx.save();
+      ctx.filter = 'blur(24px) brightness(0.7)';
+      ctx.drawImage(this.img, (this.cw - IMG_W * cs) / 2, (this.ch - IMG_H * cs) / 2, IMG_W * cs, IMG_H * cs);
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(this.cw / 2, this.ch / 2);
     ctx.rotate(sway);

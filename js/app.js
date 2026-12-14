@@ -4,7 +4,7 @@ import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js?v=2026-12-14cam1';
-import { PortraitStage } from './portrait.js?v=2026-12-14p7';
+import { PortraitStage } from './portrait.js?v=2026-12-14p8';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
