@@ -254,6 +254,10 @@ async function openAgent(id) {
     const greetId = timeGreetingId();
     const greetLine = phraseText(av.id, greetId) || phraseText(av.id, 'greet.1');
     showSubtitle(greetLine || `أهلاً${name}. أنا ${agent.name}. المس أي حتة فيّ أو قولي محتاج إيه.`, 6500);
+    // An agent with no recorded line has to have its first sentence rendered by
+    // the server. Ask for it now, while the room is still settling, so the sound
+    // is ready by the time the figure is.
+    if (greetLine && !phraseUrl(av.id, greetId)) warmSpeech(greetLine);
     speakPhrase(greetId, greetLine || null).catch(() => {});
   } catch (e) {
     console.error(e);
@@ -345,33 +349,68 @@ async function runSpeechQueue() {
   }
 }
 
+// One render per line, however many places ask for it. A line can be warmed
+// before it is spoken and then played from the same promise, so nothing is
+// rendered twice and nothing waits for a request it already made.
+const speechFetches = new Map();   // "agent|text" -> Promise<ArrayBuffer|null>
+
+function fetchSpeechBuf(agent, text) {
+  const key = agent.id + '|' + text;
+  if (speechFetches.has(key)) return speechFetches.get(key);
+  const p = (async () => {
+    const cached = await audioCache.get(agent.id, text);
+    if (cached) return cached;
+    // six minutes: Instinct can take that long to render a line
+    const r = await ttsOnServer({
+      text,
+      voice: agent.serverVoice || '',
+      style: agent.serverVoiceStyle || '',
+      gender: agent.voiceGender || 'female',
+      characterId: agent.character || '',
+      pendingMs: 360000
+    });
+    if (!r || !r.ok || !r.buffer) return null;
+    audioCache.put(agent.id, text, r.buffer).catch(() => {});
+    return r.buffer;
+  })().catch(() => null).then((buf) => {
+    if (!buf) speechFetches.delete(key);       // a failure is not cached forever
+    return buf;
+  });
+  speechFetches.set(key, p);
+  return p;
+}
+
+/** Render a line into the device cache without speaking it. */
+function warmSpeech(text) {
+  if (!store.settings.voice || !text) return null;
+  const agent = store.getAgent(currentAgentId) || {};
+  if (!agent.id) return null;
+  return fetchSpeechBuf(agent, text);
+}
+
 async function speak(text) {
   if (!store.settings.voice || !text) return;
   const agent = store.getAgent(currentAgentId) || {};
-  const voiceId = agent.serverVoice || '';
-  const gender = agent.voiceGender || 'female';
-  const style = agent.serverVoiceStyle || '';
-  const characterId = agent.character || '';
   const chunks = splitSpeech(text);
 
-  for (const line of chunks) {
+  // The next line is rendered while the current one is being spoken, so the gap
+  // between sentences is the speech itself and not another round trip. Two
+  // requests are in flight at most, which the server's own queue can take.
+  if (chunks.length > 1) fetchSpeechBuf(agent, chunks[1]);
+
+  chunks.forEach((line, i) => {
     queueSpeech(async () => {
-      let buf = await audioCache.get(agent.id, line);
-      if (!buf) {
-        voicePill('waiting');
-        // six minutes: Instinct can take that long to render a line
-        const r = await ttsOnServer({ text: line, voice: voiceId, style, gender, characterId, pendingMs: 360000 });
-        if (!r || !r.ok) return;                 // silent, no message to the user
-        buf = r.buffer;
-        audioCache.put(agent.id, line, buf).catch(() => {});
-      }
+      voicePill('waiting');
+      const buf = await fetchSpeechBuf(agent, line);
+      if (!buf) return;                        // silent, no message to the user
+      if (chunks[i + 2]) fetchSpeechBuf(agent, chunks[i + 2]);
       voicePill('ready');
       await withTimeout(player.playArrayBuffer(buf, {
         onLevel: (l) => stage && stage.setLip(l),
         onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
       }), 45000);
     });
-  }
+  });
 }
 
 /**
