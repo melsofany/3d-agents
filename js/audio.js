@@ -168,6 +168,94 @@ export class Player {
     });
   }
 
+  /**
+   * Play raw PCM as it arrives. Each chunk is scheduled on the same gain node the
+   * analyser listens to, so the mouth keeps moving off the real waveform.
+   */
+  async playPcmStream(reader, { sampleRate = 22050, onLevel, onViseme, gain = 1 } = {}) {
+    this.stop();
+    if (!this.unlock()) return false;
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') ctx.resume();
+    this.gain.gain.value = gain;
+    this._onLevel = onLevel;
+    this.#startTick(onLevel, onViseme);
+
+    const FRAME = 2048;                       // ~93 ms at 22050 Hz: small enough to start fast
+    let nextTime = ctx.currentTime + 0.10;    // a short prebuffer so the first frames join up
+    let leftover = new Int16Array(0);
+    let played = false;
+
+    const schedule = (samples) => {
+      if (!samples.length) return;
+      const buf = ctx.createBuffer(1, samples.length, sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) ch[i] = samples[i] / 32768;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.gain);
+      const at = Math.max(nextTime, ctx.currentTime);
+      src.start(at);
+      nextTime = at + buf.duration;
+      played = true;
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value || !value.byteLength) continue;
+        const chunk = new Int16Array(value.buffer, value.byteOffset, Math.floor(value.byteLength / 2));
+        const joined = new Int16Array(leftover.length + chunk.length);
+        joined.set(leftover);
+        joined.set(chunk, leftover.length);
+        let off = 0;
+        while (joined.length - off >= FRAME) {
+          schedule(joined.subarray(off, off + FRAME));
+          off += FRAME;
+        }
+        leftover = joined.slice(off);
+      }
+      if (leftover.length) schedule(leftover);
+    } catch (e) {
+      // the stream ended early: play what arrived instead of dropping the line
+    }
+
+    if (!played) { this.stop(); return false; }
+    const waitMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    this.stop();
+    return true;
+  }
+
+  #startTick(onLevel, onViseme) {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    const tick = () => {
+      if (!this.analyser) return;
+      this.analyser.getByteTimeDomainData(this._time);
+      let sum = 0;
+      for (let i = 0; i < this._time.length; i++) {
+        const v = (this._time[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / this._time.length);
+      const level = Math.min(1, Math.pow(rms * 6.2, 0.72));
+      this.level = level;
+      if (onLevel) onLevel(level);
+      if (onViseme) {
+        if (this.visemes) {
+          const v = this.visemes.process();
+          onViseme(v.viseme, v.confidence, v.state);
+        } else {
+          this.analyser.getByteFrequencyData(this._freq);
+          onViseme(vowelFromSpectrum(this._freq, this.ctx.sampleRate, this.analyser.fftSize));
+        }
+      }
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
   stop() {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
