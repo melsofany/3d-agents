@@ -5,6 +5,7 @@ import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
 import { AvatarStage } from './avatar.js?v=2026-12-14cam1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
+import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-14q1';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
@@ -220,7 +221,7 @@ async function openAgent(id) {
 
   if (!stage) {
     // photoreal portrait by default; ?3d keeps the old 3D character for comparison
-    stage = location.search.includes('3d') ? new AvatarStage($('#stage')) : new PortraitStage($('#stage'));
+    stage = location.search.includes('3d') ? new AvatarStage($('#stage')) : location.search.includes('portrait') ? new PortraitStage($('#stage')) : new PanoramaStage($('#stage'));
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
@@ -240,7 +241,7 @@ async function openAgent(id) {
     await loadPhrases();
     // The clip set is chosen by gender, so it has to be known before the model loads.
     stage.gender = agent.gender || agent.voiceGender || 'female';
-    await stage.load(av.file, (p) => {
+    await stage.load(stage.kind === 'panorama' ? PANORAMA_URL : av.file, (p) => {
       el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
     });
     el.boot.classList.add('hide');
