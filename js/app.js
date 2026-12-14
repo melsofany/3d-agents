@@ -3,7 +3,7 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage, modelUrlFor } from './avatar.js';
+import { AvatarStage, modelUrlFor } from './avatar.js?v=2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
 import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
