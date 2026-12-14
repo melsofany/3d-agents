@@ -218,7 +218,10 @@ export class AvatarStage {
     // Ground-truth ambient occlusion. Without it the room has no contact shading at
     // all and every prop looks pasted on the floor. OutputPass does the tone map and
     // the colour conversion that renderer.render used to do.
+    const lowPower = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.connection?.saveData;
+    this.gtaoAllowed = !lowPower;
     try {
+      if (!this.gtaoAllowed) throw new Error('constrained device: skipping ambient occlusion');
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.gtao = new GTAOPass(this.scene, this.camera, 1, 1);
@@ -1588,7 +1591,35 @@ export class AvatarStage {
     if (!busy && this.frameIndex % 2 === 1) return;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    this.#watchFrameRate();
   };
+
+  /**
+   * A phone that cannot hold 30fps with ambient occlusion should not keep paying for
+   * it. Two slow windows in a row and the composer is dropped for the plain renderer,
+   * which is what the app used before and what every device can draw.
+   */
+  #watchFrameRate() {
+    if (!this.composer) return;
+    const now = performance.now();
+    this.fpsCount = (this.fpsCount || 0) + 1;
+    if (!this.fpsWindowAt) { this.fpsWindowAt = now; return; }
+    const elapsed = now - this.fpsWindowAt;
+    if (elapsed < 2000) return;
+    const fps = (this.fpsCount * 1000) / elapsed;
+    this.fpsCount = 0;
+    this.fpsWindowAt = now;
+    this.lastFps = Math.round(fps);
+    if (fps < 30) {
+      this.slowWindows = (this.slowWindows || 0) + 1;
+      if (this.slowWindows >= 2) {
+        console.warn('[gtao] off: this device holds ' + this.lastFps + 'fps with it');
+        this.composer = null;
+      }
+    } else {
+      this.slowWindows = 0;
+    }
+  }
 
   #update(dt) {
     if (!this.ready) return;
