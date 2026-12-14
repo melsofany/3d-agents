@@ -218,7 +218,6 @@ export class AvatarStage {
     // Ground-truth ambient occlusion. Without it the room has no contact shading at
     // all and every prop looks pasted on the floor. OutputPass does the tone map and
     // the colour conversion that renderer.render used to do.
-    const lowPower = (navigator.deviceMemory && navigator.deviceMemory <= 4) || navigator.connection?.saveData;
     this.gtaoAllowed = !lowPower;
     try {
       if (!this.gtaoAllowed) throw new Error('constrained device: skipping ambient occlusion');
