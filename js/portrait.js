@@ -14,10 +14,10 @@ const LIP_W = 60;
 const LIP_H = 18;
 // face centre used to place the picture in the viewport
 const ANCHOR_X = 540;
-// wrist watch dial in image pixels, covered by a live clock
-const WATCH_X = 629;
-const WATCH_Y = 770;
-const WATCH_R = 15;
+// wall clock on the empty back wall, in image pixels (shows the device's real time)
+const CLOCK_X = 812;
+const CLOCK_Y = 230;
+const CLOCK_R = 62;
 
 export class PortraitStage {
   constructor(canvas) {
@@ -183,43 +183,53 @@ export class PortraitStage {
       ctx.restore();
       if (this.lipPatch) ctx.drawImage(this.lipPatch, LIP_X, LIP_Y + d);
     }
-    this.#drawWatch();
+    this.#drawClock();
     ctx.restore();
   }
 
-  // The wrist watch shows the real time: a dark dial painted over the photo's watch,
-  // with hands from the device clock.
-  #drawWatch() {
+  // A wall clock on the empty back wall, showing the device's real time.
+  #drawClock() {
     const ctx = this.ctx;
-    // only draw when the dial is fully inside the screen, so it never shows as a sliver at the edge
-    const { s, dx } = this.#layout();
-    const sx = WATCH_X * s + dx;
-    if (sx - WATCH_R * s < 0 || sx + WATCH_R * s > this.cw) return;
     const now = new Date();
     const sec = now.getSeconds() + now.getMilliseconds() / 1000;
     const min = now.getMinutes() + sec / 60;
     const hr = (now.getHours() % 12) + min / 60;
+    const R = CLOCK_R;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(WATCH_X, WATCH_Y, WATCH_R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgb(18,18,24)';
+    ctx.arc(CLOCK_X, CLOCK_Y, R, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgb(20,18,26)';
     ctx.fill();
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 5;
     ctx.strokeStyle = 'rgb(212,176,108)';
     ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * 30) * Math.PI / 180 - Math.PI / 2;
+      const r1 = R * 0.8, r2 = R * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(CLOCK_X + Math.cos(a) * r1, CLOCK_Y + Math.sin(a) * r1);
+      ctx.lineTo(CLOCK_X + Math.cos(a) * r2, CLOCK_Y + Math.sin(a) * r2);
+      ctx.lineWidth = i % 3 === 0 ? 4 : 2;
+      ctx.strokeStyle = 'rgb(232,226,240)';
+      ctx.stroke();
+    }
     const hand = (angle, len, width, color) => {
       const a = angle * Math.PI / 180 - Math.PI / 2;
       ctx.beginPath();
-      ctx.moveTo(WATCH_X, WATCH_Y);
-      ctx.lineTo(WATCH_X + Math.cos(a) * len, WATCH_Y + Math.sin(a) * len);
+      ctx.moveTo(CLOCK_X, CLOCK_Y);
+      ctx.lineTo(CLOCK_X + Math.cos(a) * len, CLOCK_Y + Math.sin(a) * len);
       ctx.lineWidth = width;
       ctx.lineCap = 'round';
       ctx.strokeStyle = color;
       ctx.stroke();
     };
-    hand(hr * 30, WATCH_R * 0.5, 2.6, 'rgb(240,240,240)');
-    hand(min * 6, WATCH_R * 0.78, 1.8, 'rgb(240,240,240)');
-    hand(sec * 6, WATCH_R * 0.85, 0.9, 'rgb(168,128,255)');
+    hand(hr * 30, R * 0.5, 6, 'rgb(240,240,244)');
+    hand(min * 6, R * 0.76, 4, 'rgb(240,240,244)');
+    hand(sec * 6, R * 0.84, 1.8, 'rgb(168,128,255)');
+    ctx.beginPath();
+    ctx.arc(CLOCK_X, CLOCK_Y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgb(212,176,108)';
+    ctx.fill();
     ctx.restore();
   }
 }
