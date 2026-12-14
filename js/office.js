@@ -251,6 +251,12 @@ function buildRoom(stage, { models, tex }) {
   rugMat.envMapIntensity = 0.85;
   room.add(rug);
 
+  // The sun comes through the window and lands on the floor in front of the desk.
+  room.add(buildSunPatch(win));
+  // Soft contact shadows: without them the furniture reads as pasted on the parquet.
+  room.add(buildContactShadow(LAYOUT.desk.x, LAYOUT.desk.z, 1.58, 0.86, 0.62));
+  room.add(buildContactShadow(LAYOUT.chair.x, LAYOUT.chair.z, 0.74, 0.74, 0.55));
+
   // Furniture.
   const desk = stand(models.desk, LAYOUT.desk);
   dressMaterials(desk, { cast: true, receive: true, env: 0.9 });
@@ -346,6 +352,85 @@ function buildRoom(stage, { models, tex }) {
   return room;
 }
 
+// Sunlight through the window: four warm panes with the mullions still dark,
+// laid on the floor where the window throws them. Additive so the parquet's own
+// grain shows through the light instead of being painted over.
+function buildSunPatch(win) {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 384;
+  const c = cv.getContext('2d');
+  const pad = 16, gap = 12;
+  const pw = (256 - pad * 2 - gap) / 2;
+  const ph = (384 - pad * 2 - gap) / 2;
+  c.filter = 'blur(7px)';
+  const pane = (x, y) => {
+    const g = c.createLinearGradient(x, y, x + pw, y + ph);
+    g.addColorStop(0, 'rgba(255,232,186,0.95)');
+    g.addColorStop(0.55, 'rgba(255,206,142,0.8)');
+    g.addColorStop(1, 'rgba(255,176,104,0.5)');
+    c.fillStyle = g;
+    c.fillRect(x, y, pw, ph);
+  };
+  pane(pad, pad);
+  pane(pad + pw + gap, pad);
+  pane(pad, pad + ph + gap);
+  pane(pad + pw + gap, pad + ph + gap);
+  c.filter = 'none';
+  // let the far end of the patch fade out so it has no hard edge on the floor
+  c.globalCompositeOperation = 'destination-out';
+  const fade = c.createLinearGradient(0, 0, 0, 384);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(0.6, 'rgba(0,0,0,0.05)');
+  fade.addColorStop(1, 'rgba(0,0,0,0.45)');
+  c.fillStyle = fade;
+  c.fillRect(0, 0, 256, 384);
+  const side = c.createLinearGradient(0, 0, 256, 0);
+  side.addColorStop(0, 'rgba(0,0,0,0.5)');
+  side.addColorStop(0.18, 'rgba(0,0,0,0)');
+  side.addColorStop(0.82, 'rgba(0,0,0,0)');
+  side.addColorStop(1, 'rgba(0,0,0,0.5)');
+  c.fillStyle = side;
+  c.fillRect(0, 0, 256, 384);
+  c.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(win.w * 1.05, 2.15),
+    new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, opacity: 0.72
+    })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.rotation.z = 0.10;
+  mesh.position.set(win.x + 0.52, 0.011, -0.30);
+  mesh.renderOrder = 3;
+  return mesh;
+}
+
+// A soft dark ellipse on the floor under a piece of furniture.
+function buildContactShadow(x, z, w, d, strength = 0.55) {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 6, 64, 64, 62);
+  g.addColorStop(0, 'rgba(0,0,0,0.9)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.45)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: strength, toneMapped: false })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, 0.0135, z);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
 // A small framed print for the wall: a wood frame and a warm abstract canvas.
 function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
   const g = new THREE.Group();
@@ -354,19 +439,61 @@ function buildFramedPrint({ x = 0, y = 1.6, w = 0.6, h = 0.45 } = {}) {
   frame.castShadow = true;
   g.add(frame);
 
+  const W = 512, H = 384;
   const cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 192;
+  cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  const grad = c.createLinearGradient(0, 0, 256, 192);
-  grad.addColorStop(0, '#e8d7bd');
-  grad.addColorStop(0.55, '#c69a6a');
-  grad.addColorStop(1, '#6f5a44');
-  c.fillStyle = grad;
-  c.fillRect(0, 0, 256, 192);
-  c.fillStyle = 'rgba(255,255,255,0.35)';
-  c.beginPath(); c.arc(78, 62, 26, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(60,45,30,0.45)';
-  c.beginPath(); c.moveTo(0, 192); c.lineTo(96, 96); c.lineTo(180, 192); c.closePath(); c.fill();
+  // sky: a low desert sun, warm at the horizon and cooler above it
+  const sky = c.createLinearGradient(0, 0, 0, H * 0.72);
+  sky.addColorStop(0, '#2f4a6b');
+  sky.addColorStop(0.45, '#8a6b7a');
+  sky.addColorStop(0.78, '#d9925f');
+  sky.addColorStop(1, '#f2c089');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, W, H * 0.72);
+  // the sun and its glow
+  const glow = c.createRadialGradient(W * 0.62, H * 0.55, 4, W * 0.62, H * 0.55, 130);
+  glow.addColorStop(0, 'rgba(255,244,214,0.95)');
+  glow.addColorStop(0.25, 'rgba(255,208,140,0.55)');
+  glow.addColorStop(1, 'rgba(255,180,110,0)');
+  c.fillStyle = glow;
+  c.fillRect(0, 0, W, H);
+  c.fillStyle = '#fff3d2';
+  c.beginPath(); c.arc(W * 0.62, H * 0.55, 22, 0, Math.PI * 2); c.fill();
+  // dune ridges, three layers, darker as they come forward
+  const ridge = (base, amp, phase, color) => {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) {
+      const y = base + Math.sin(x / 120 + phase) * amp + Math.sin(x / 47 + phase * 2) * amp * 0.35;
+      c.lineTo(x, y);
+    }
+    c.lineTo(W, H);
+    c.closePath();
+    c.fill();
+  };
+  ridge(H * 0.63, 22, 0.6, '#c08a5e');
+  ridge(H * 0.72, 16, 2.1, '#a06f4c');
+  ridge(H * 0.82, 11, 3.4, '#6f4c37');
+  // two palms on the left, a silhouette
+  c.strokeStyle = '#3b2a20';
+  c.lineWidth = 6;
+  c.beginPath(); c.moveTo(W * 0.16, H); c.quadraticCurveTo(W * 0.15, H * 0.82, W * 0.19, H * 0.66); c.stroke();
+  c.lineWidth = 4;
+  for (const a of [-2.6, -2.0, -1.2, -0.5, 0.2]) {
+    c.beginPath();
+    c.moveTo(W * 0.19, H * 0.66);
+    c.quadraticCurveTo(W * 0.19 + Math.cos(a) * 40, H * 0.66 + Math.sin(a) * 26, W * 0.19 + Math.cos(a) * 74, H * 0.66 + Math.sin(a) * 40);
+    c.stroke();
+  }
+  // a light canvas grain so it reads as a print, not a gradient
+  const img = c.getImageData(0, 0, W, H);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 12;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  c.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
