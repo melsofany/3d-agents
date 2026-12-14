@@ -360,17 +360,16 @@ function fetchSpeechBuf(agent, text) {
   const p = (async () => {
     const cached = await audioCache.get(agent.id, text);
     if (cached) return cached;
-    // Forty seconds in front of the person, then the line is spoken from the
-    // background instead of the screen waiting. The renderer still takes minutes
-    // on a busy queue, so a clip that misses this window is picked up by
-    // catchUpSpeech() and played when it lands.
+    // five and a half minutes: the renderer picks the queue up on a cycle, and a
+    // measured line took 119 seconds to come back. Cutting the wait at two and a
+    // half minutes threw away clips that were nearly done.
     const r = await ttsOnServer({
       text,
       voice: agent.serverVoice || '',
       style: agent.serverVoiceStyle || '',
       gender: agent.voiceGender || 'female',
       characterId: agent.character || '',
-      pendingMs: 40000
+      pendingMs: 330000
     });
     if (!r || !r.ok || !r.buffer) return null;
     audioCache.put(agent.id, text, r.buffer).catch(() => {});
@@ -389,35 +388,6 @@ function warmSpeech(text) {
   const agent = store.getAgent(currentAgentId) || {};
   if (!agent.id) return null;
   return fetchSpeechBuf(agent, text);
-}
-
-// A line whose clip missed the forty-second wait. The same request keeps polling
-// in the background, and the audio plays when it lands - once, and only while the
-// person is still on that agent and nothing newer is talking.
-const catchingUp = new Set();
-
-function catchUpSpeech(agent, text) {
-  const key = agent.id + '|' + text;
-  if (catchingUp.has(key)) return;
-  catchingUp.add(key);
-  ttsOnServer({
-    text,
-    voice: agent.serverVoice || '',
-    style: agent.serverVoiceStyle || '',
-    gender: agent.voiceGender || 'female',
-    characterId: agent.character || '',
-    pendingMs: 300000
-  }).then(async (r) => {
-    if (!r || !r.ok || !r.buffer) return;
-    await audioCache.put(agent.id, text, r.buffer).catch(() => {});
-    if (speech.running) return;                 // a newer line owns the voice now
-    if (agent.id !== currentAgentId) return;    // the screen moved on
-    voicePill('ready');
-    await withTimeout(player.playArrayBuffer(r.buffer, {
-      onLevel: (l) => stage && stage.setLip(l),
-      onViseme: (v, c, s) => stage && stage.setViseme(v, c, s)
-    }), 45000);
-  }).catch(() => {}).finally(() => catchingUp.delete(key));
 }
 
 async function speak(text) {
@@ -456,11 +426,7 @@ async function speak(text) {
       }
       if (!buf) {
         voicePill(null);
-        // The clip is late, not lost. The words are already on screen; say where
-        // the audio is, and let it arrive on its own instead of asking the person
-        // to send the line again.
-        showSubtitle('الصوت لسه بيتحضّر', 7000);
-        catchUpSpeech(agent, line);
+        showSubtitle('الصوت مش جاي دلوقتي — الكلام مكتوب قدامك.', 7000);
         return;
       }
       if (chunks[i + 2]) fetchSpeechBuf(agent, chunks[i + 2]);
