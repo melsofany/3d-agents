@@ -11,7 +11,7 @@
 //   stage.screenMesh    - the raycast target for "tap the monitor"; re-pointed here
 //   stage.renderer      - for PMREM and anisotropy
 //
-// If anything fails to load, the caller keeps the built-in room.
+// An asset failure is reported by the caller; it never draws a second fallback room.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -24,37 +24,32 @@ const BASE = 'assets/env/';
 // Where each piece stands, in metres, in a 7.2 m wide room whose back wall is at
 // z = -2.1. The character stays left of the desk; the lounge fills the right.
 const LAYOUT = {
-  desk: { x: 0.68, z: -1.24, ry: 0.02, w: 1.58 },
-  monitor: { x: 0.43, z: -1.14, ry: 0.10 },
-  lamp: { x: 1.27, z: -1.44, ry: -0.25, w: 0.42 },
-  chair: { x: 0.68, z: -1.65, ry: -0.08, w: 0.72 },
+  desk: { x: 1.05, z: -1.24, ry: 0.02, w: 1.45 },
+  monitor: { x: 1.10, z: -1.14, ry: 0.10 },
+  lamp: { x: 1.52, z: -1.44, ry: -0.25, w: 0.34 },
+  chair: { x: 1.05, z: -1.75, ry: -0.08, w: 0.60 },
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
   plant: { x: 3.06, z: -1.88, ry: 0.5, w: 0.62 },
-  shelf: { x: -1.98, z: -1.94, ry: 0, w: 1.10 },
+  shelf: { x: -2.22, z: -1.94, ry: 0, w: 0.92 },
   plantSmall: { x: 1.12, z: -1.16, w: 0.15 },
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
-  home: { x: -0.34, z: -1.62 },
+  home: { x: 0.0, z: -1.62 },
   flag: { x: 1.20, z: -0.96, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
   lounge: { x: 2.20, z: -0.55 }
 };
 
 const MODELS = {
-  desk: 'desk.glb',
-  chair: 'chair.glb',
   lamp: 'lamp.glb',
   plant: 'plant.glb',
-  plantSmall: 'plant-small.glb',
-  shelf: 'shelf.glb',
-  books: 'books.glb'
+  plantSmall: 'plant-small.glb'
 };
 
 const TEX = {
   floor: ['tex/floor.webp', 'tex/floor_nor.webp', 'tex/floor_arm.webp'],
   wall: ['tex/wall.webp', 'tex/wall_nor.webp', 'tex/wall_arm.webp'],
-  rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp'],
-  window: 'tex/window.webp'
+  rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp']
 };
 
 const HDRI = 'hdri/office_1k.hdr';
@@ -97,10 +92,6 @@ async function loadAssets() {
       models[key] = gltf.scene;
     });
     jobs.push(rgbe.loadAsync(BASE + HDRI).then((t) => { models.hdri = t; }));
-    jobs.push(tex.loadAsync(BASE + TEX.window).then((t) => {
-      t.colorSpace = THREE.SRGBColorSpace;
-      models.window = t;
-    }));
 
     await Promise.all(jobs);
     return { models, tex };
@@ -167,6 +158,87 @@ function disposeTree(root, keep = []) {
 
 /* ------------------------------------------------------------ the room */
 
+function buildReferenceBookcase() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x3a2115, roughness: 0.57 });
+  const recess = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.85 });
+  const light = new THREE.MeshBasicMaterial({ color: 0xffc585, toneMapped: false });
+  const bookColors = [0xd7cec0, 0x29282a, 0xb4aa99, 0xede7dc, 0x5d5348, 0x97918a];
+  const box = (w, h, d, x, y, z, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
+    return m;
+  };
+  box(0.98, 2.65, 0.24, 0, 1.325, -0.05, recess);
+  for (const x of [-0.49, 0.49]) box(0.055, 2.65, 0.31, x, 1.325, 0, wood);
+  box(1.02, 0.58, 0.32, 0, 0.29, 0, wood);
+  box(0.02, 0.54, 0.014, 0, 0.29, 0.17, recess);
+  for (const y of [0.58, 1.14, 1.70, 2.26, 2.62]) {
+    box(1.02, 0.06, 0.32, 0, y, 0, wood);
+    if (y > 0.58) box(0.88, 0.012, 0.02, 0, y - 0.04, 0.13, light);
+  }
+  for (let row = 0; row < 3; row++) {
+    let x = -0.42;
+    for (let i = 0; i < 11; i++) {
+      const width = 0.046 + (i % 3) * 0.007;
+      const height = 0.24 + ((i * 3 + row) % 4) * 0.04;
+      const color = bookColors[(i * 5 + row * 2) % bookColors.length];
+      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.88 });
+      box(width, height, 0.14, x + width / 2, 0.62 + row * 0.56 + height / 2, 0.07, m);
+      x += width + 0.008;
+    }
+  }
+  const glow = new THREE.PointLight(0xffc384, 1.1, 2.2, 2);
+  glow.position.set(0, 2.3, 0.15); g.add(glow);
+  g.position.set(LAYOUT.shelf.x, 0, -1.93);
+  return g;
+}
+
+function buildReferenceDesk() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x452a1a, roughness: 0.5, metalness: 0.04 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.66 });
+  const box = (w, h, d, x, y, z, mat = wood) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
+  };
+  box(1.45, 0.075, 0.70, 0, 0.735, 0);
+  box(0.42, 0.70, 0.60, -0.49, 0.35, 0);
+  box(0.09, 0.70, 0.60, 0.65, 0.35, 0);
+  box(1.35, 0.45, 0.06, 0, 0.42, -0.28, dark);
+  for (const y of [0.24, 0.46, 0.66]) box(0.38, 0.008, 0.012, -0.49, y, 0.309, dark);
+  g.position.set(LAYOUT.desk.x, 0, LAYOUT.desk.z);
+  g.rotation.y = LAYOUT.desk.ry;
+  return g;
+}
+
+function buildReferenceChair() {
+  const g = new THREE.Group();
+  const leather = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.58 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.35, metalness: 0.75 });
+  const box = (w, h, d, x, y, z, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
+    return m;
+  };
+  box(0.58, 0.12, 0.54, 0, 0.46, 0, leather);
+  const back = box(0.57, 0.76, 0.12, 0, 0.86, -0.24, leather);
+  back.rotation.x = -0.08;
+  for (const x of [-0.32, 0.32]) {
+    box(0.06, 0.26, 0.06, x, 0.57, 0.02, metal);
+    box(0.10, 0.055, 0.40, x, 0.70, 0.02, leather);
+  }
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.40, 12), metal);
+  post.position.y = 0.23; g.add(post);
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 2 / 5;
+    const arm = box(0.38, 0.028, 0.035, Math.cos(a) * 0.18, 0.055, Math.sin(a) * 0.18, metal);
+    arm.rotation.y = -a;
+  }
+  g.position.set(LAYOUT.chair.x, 0, LAYOUT.chair.z);
+  return g;
+}
+
 function buildRoom(stage, { models, tex }) {
   const room = new THREE.Group();
   room.name = 'office';
@@ -179,7 +251,7 @@ function buildRoom(stage, { models, tex }) {
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.58, metalness: 0, color: 0x8f7d68,
+    roughness: 0.58, metalness: 0, color: 0x594433,
     clearcoat: 0.24, clearcoatRoughness: 0.42
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8), floorMat);
@@ -194,7 +266,7 @@ function buildRoom(stage, { models, tex }) {
   const wallMat = new THREE.MeshStandardMaterial({
     map: w.diffuse, normalMap: w.normal,
     aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x242831, side: THREE.DoubleSide
+    roughness: 1, metalness: 0, color: 0x14171e, side: THREE.DoubleSide
   });
   const back = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.4), wallMat);
   back.position.set(0, 2.2, -2.1);
@@ -365,7 +437,7 @@ function buildRoom(stage, { models, tex }) {
   // as a black hole in the floor. A brighter tint and a touch of environment do it.
   const rugMat = new THREE.MeshStandardMaterial({
     map: r.diffuse, normalMap: r.normal,
-    roughness: 0.96, metalness: 0, color: 0x8b8f9d
+    roughness: 0.96, metalness: 0, color: 0x60646e
   });
   const rug = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.012, 1.72), rugMat);
   rug.position.set(LAYOUT.lounge.x, 0.006, LAYOUT.lounge.z);
@@ -409,7 +481,6 @@ function buildRoom(stage, { models, tex }) {
   room.add(buildContactShadow(LAYOUT.chair.x, LAYOUT.chair.z, 0.74, 0.74, 0.55));
   room.add(buildContactShadow(LAYOUT.plant.x, LAYOUT.plant.z, 0.66, 0.66, 0.45));
   room.add(buildContactShadow(LAYOUT.shelf.x, LAYOUT.shelf.z, 1.06, 0.5, 0.4));
-  room.add(buildContactShadow(LAYOUT.guestChair.x, LAYOUT.guestChair.z, 0.78, 0.78, 0.5));
   room.add(buildContactShadow(LAYOUT.lounge.x, LAYOUT.lounge.z, 2.95, 2.0, 0.56));
   room.add(buildContactShadow(1.60, -0.90, 0.34, 0.34, 0.45));
   // A skirting board and a socket: the two things every real room has and every
@@ -420,25 +491,11 @@ function buildRoom(stage, { models, tex }) {
   room.add(buildSocket());
 
   // Furniture.
-  const desk = stand(models.desk, LAYOUT.desk);
+  const desk = buildReferenceDesk();
   // a touch more of the room in the desk top, so the window and the screen leave a
   // faint reflection on it instead of a dead grey surface
   dressMaterials(desk, { cast: true, receive: true, env: 1.12 });
   room.add(desk);
-
-  // The desk is one bought model, so its top and its front read as a single grey
-  // plane. A shadow gap along the joint is the detail that makes a desk look built
-  // rather than moulded, and it costs one dark box measured off the model itself.
-  // A little sheen on the desk: the wood catches the window and the LED line.
-  desk.traverse((o2) => {
-    if (!o2.isMesh || !o2.material) return;
-    const mats = Array.isArray(o2.material) ? o2.material : [o2.material];
-    for (const m of mats) {
-      if (m.roughness !== undefined) m.roughness = Math.max(0.3, m.roughness * 0.62);
-      if (m.envMapIntensity !== undefined) m.envMapIntensity = 1.15;
-    }
-  });
-
   const deskBox = new THREE.Box3().setFromObject(desk);
   const gapMat = new THREE.MeshBasicMaterial({ color: 0x14151a });
   const gapW = (deskBox.max.x - deskBox.min.x) * 0.98;
@@ -474,7 +531,7 @@ function buildRoom(stage, { models, tex }) {
   gap.rotation.y = LAYOUT.desk.ry;
   room.add(gap);
 
-  const chair = stand(models.chair, LAYOUT.chair);
+  const chair = buildReferenceChair();
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
   // Where the seat actually is: the chair's own centre, not the spot we placed it
@@ -487,29 +544,11 @@ function buildRoom(stage, { models, tex }) {
   };
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
-  const guestChair = stand(models.chair, LAYOUT.guestChair);
-  dressMaterials(guestChair, { cast: true, receive: true, env: 0.9 });
-  // A different leather and a matte frame, so it does not read as a copy of hers.
-  guestChair.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
-    const m = o.material.clone();
-    if (m.color) m.color.offsetHSL(0.45, -0.15, -0.12);
-    if (m.roughness !== undefined) m.roughness = Math.min(1, (m.roughness || 0.5) + 0.15);
-    o.material = m;
-  });
-  room.add(guestChair);
-
   // A dark L-shaped conversation sofa and a glass coffee table on the right.
   room.add(buildLounge());
 
-  const shelf = stand(models.shelf, LAYOUT.shelf);
-  dressMaterials(shelf, { cast: true, receive: true, env: 0.8 });
+  const shelf = buildReferenceBookcase();
   room.add(shelf);
-
-  const books = stand(models.books, LAYOUT.books);
-  dressMaterials(books, { cast: false, receive: true, env: 0.7 });
-  books.position.y = 0.44;
-  room.add(books);
 
   const plant = stand(models.plant, LAYOUT.plant);
   dressMaterials(plant, { cast: true, receive: true, env: 0.9 });
@@ -1076,7 +1115,7 @@ function buildMonitor(stage) {
   const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
 
-  const screenW = 0.82;
+  const screenW = 0.48;
   const screenH = screenW / (1024 / 640);
   const panelW = screenW + 0.022;
   const panelH = screenH + 0.022;
@@ -1209,11 +1248,21 @@ function applyLighting(stage, hdri) {
 
 export async function mountOffice(stage) {
   if (!stage || !stage.scene || !stage.renderer) throw new Error('no stage');
+  if (stage.officeReady && stage.office) {
+    if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+    if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+    if (stage.avatar) {
+      stage.avatar.position.x = LAYOUT.home.x;
+      stage.avatar.position.z = LAYOUT.home.z;
+    }
+    stage.resetRoomView?.();
+    return stage.office;
+  }
   const { models, tex } = await loadAssets();
 
   const room = buildRoom(stage, { models, tex });
 
-  // Swap atomically: the old room only leaves once the new one is complete.
+  // Keep a single room root: a successful rebuild replaces, never stacks on, it.
   const old = stage.office;
   stage.scene.add(room);
   if (old) {
@@ -1225,7 +1274,7 @@ export async function mountOffice(stage) {
   applyLighting(stage, models.hdri);
   if (typeof stage.enableRoomNavigation === 'function') {
     stage.enableRoomNavigation({
-      center: { x: LAYOUT.home.x, y: 0.88, z: LAYOUT.home.z },
+      center: { x: LAYOUT.home.x, y: 1.42, z: LAYOUT.home.z },
       bounds: { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
       minDistance: 2.7,
       maxDistance: 7.2

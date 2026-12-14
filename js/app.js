@@ -3,7 +3,7 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-14cam2';
+import { AvatarStage } from './avatar.js?v=2026-12-14roomfix1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
@@ -249,13 +249,24 @@ async function openAgent(id) {
     await stage.load(stage.kind === 'scenes' ? SCENE_URLS : stage.kind === 'panorama' ? PANORAMA_URL : av.file, (p) => {
       el.bootText.textContent = p < 1 ? `بجهز ${agent.name}… ${Math.round(p * 100)}%` : 'لحظة…';
     });
+    let roomError = null;
+    if (stage.scene) {
+      el.bootText.textContent = 'بجهز الغرفة…';
+      try {
+        await mountOffice(stage);
+      } catch (e) {
+        roomError = e;
+        console.error('[office] could not load the new room:', e);
+      }
+    }
+    const roomControls = $('#roomControls');
+    const canNavigateRoom = !!stage.roomNav?.enabled;
+    if (roomControls) roomControls.hidden = !canNavigateRoom;
+    document.querySelector('.agent-view')?.classList.toggle('room-controls-on', canNavigateRoom);
     el.boot.classList.add('hide');
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
     setStatus('جاهزة');
-    // The furniture comes after the character, not beside her: on a phone the two
-    // downloads used to race and the figure arrived late. The built-in room holds
-    // the scene until the real one is ready, so nothing flashes empty.
-    if (stage.scene) mountOffice(stage).catch((e) => console.warn('[office] keeping the built-in room:', e));
+    if (roomError) showConnectBar('مش قادر أحمّل الغرفة دلوقتي. اقفل الوكيل وافتحه تاني.');
     startTaskPolling();
     flushOutbox();
     startLiveShot();
@@ -1017,7 +1028,6 @@ function wireStageInput() {
   };
   const pointerPair = () => [...pointers.values()].slice(0, 2);
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const centroid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
   canvas.addEventListener('pointerdown', (e) => {
     player.unlock();
@@ -1027,15 +1037,12 @@ function wireStageInput() {
       gesture = {
         downAt: performance.now(), startX: e.clientX, startY: e.clientY,
         lastX: e.clientX, lastY: e.clientY, dragged: false,
-        pinchDistance: 0, centerX: 0, centerY: 0
+        pinchDistance: 0
       };
     } else if (pointers.size === 2 && gesture) {
       const [a, b] = pointerPair();
-      const c = centroid(a, b);
       gesture.dragged = true;
       gesture.pinchDistance = distance(a, b);
-      gesture.centerX = c.x;
-      gesture.centerY = c.y;
     }
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   });
@@ -1043,7 +1050,13 @@ function wireStageInput() {
     const tap = gesture && !gesture.dragged && pointers.size === 1 && performance.now() - gesture.downAt <= 700;
     pointers.delete(e.pointerId);
     if (pointers.size) {
-      if (gesture) { gesture.dragged = true; gesture.pinchDistance = 0; }
+      if (gesture) {
+        const remaining = pointers.values().next().value;
+        gesture.dragged = true;
+        gesture.pinchDistance = 0;
+        gesture.lastX = remaining.x;
+        gesture.lastY = remaining.y;
+      }
       return;
     }
     if (tap && stage && !state.loadingAvatar) {
@@ -1069,15 +1082,11 @@ function wireStageInput() {
       point.y = e.clientY;
       if (pointers.size >= 2 && gesture) {
         const [a, b] = pointerPair();
-        const c = centroid(a, b);
         const d = distance(a, b);
         if (gesture.pinchDistance) {
-          stage?.zoomRoom?.(d - gesture.pinchDistance);
-          stage?.panRoomByPixels?.(c.x - gesture.centerX, c.y - gesture.centerY);
+          stage?.zoomRoom?.(gesture.pinchDistance - d);
         }
         gesture.pinchDistance = d;
-        gesture.centerX = c.x;
-        gesture.centerY = c.y;
         gesture.dragged = true;
       } else if (gesture) {
         if (!gesture.dragged && Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 6) gesture.dragged = true;
@@ -1099,22 +1108,34 @@ function wireStageInput() {
     e.preventDefault();
     stage.zoomRoom(e.deltaY);
   }, { passive: false });
+  $('#roomControls')?.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-room-action]');
+    if (!button || !stage?.roomNav?.enabled) return;
+    e.preventDefault();
+    const step = 48;
+    switch (button.dataset.roomAction) {
+      case 'turn-left': stage.orbitRoom(step, 0); break;
+      case 'turn-right': stage.orbitRoom(-step, 0); break;
+      case 'tilt-up': stage.orbitRoom(0, -step); break;
+      case 'tilt-down': stage.orbitRoom(0, step); break;
+      case 'zoom-in': stage.zoomRoom(-120); break;
+      case 'zoom-out': stage.zoomRoom(120); break;
+      case 'reset': stage.resetRoomView?.(); break;
+    }
+  });
   canvas.addEventListener('keydown', (e) => {
     if (!stage?.roomNav?.enabled) return;
     const key = e.key.toLowerCase();
-    let forward = 0, strafe = 0;
-    if (key === 'w' || key === 'arrowup') forward = 1;
-    else if (key === 's' || key === 'arrowdown') forward = -1;
-    else if (key === 'a' || key === 'arrowleft') strafe = -1;
-    else if (key === 'd' || key === 'arrowright') strafe = 1;
+    const step = e.shiftKey ? 64 : 48;
+    if (key === 'arrowleft') stage.orbitRoom(step, 0);
+    else if (key === 'arrowright') stage.orbitRoom(-step, 0);
+    else if (key === 'arrowup') stage.orbitRoom(0, -step);
+    else if (key === 'arrowdown') stage.orbitRoom(0, step);
+    else if (key === '+' || key === '=') stage.zoomRoom(-120);
+    else if (key === '-') stage.zoomRoom(120);
+    else if (key === '0') stage.resetRoomView?.();
     else return;
     e.preventDefault();
-    const yaw = stage.roomNav.yaw || 0;
-    const step = e.shiftKey ? 0.48 : 0.28;
-    stage.moveRoomTarget(
-      (Math.sin(yaw) * forward + Math.cos(yaw) * strafe) * step,
-      (-Math.cos(yaw) * forward + Math.sin(yaw) * strafe) * step
-    );
   });
 }
 

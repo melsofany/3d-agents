@@ -287,8 +287,8 @@ export class AvatarStage {
     rim.position.set(-0.6, 2.6, -2.6);
     this.scene.add(rim);
 
+    this.#initLiveScreen();
     this.#addContactShadow();
-    this.#buildOffice();
     this.#resize();
     window.addEventListener('resize', () => this.#resize());
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this.#resize());
@@ -296,170 +296,7 @@ export class AvatarStage {
   }
 
 
-  // A painted dusk skyline for the window, so the room reads as a real place.
-  #windowTexture() {
-    if (this._winTex) return this._winTex;
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 340;
-    const ctx = c.getContext('2d');
-    const sky = ctx.createLinearGradient(0, 0, 0, 340);
-    sky.addColorStop(0, '#243a5e');
-    sky.addColorStop(0.45, '#3f5f8f');
-    sky.addColorStop(0.75, '#8fa7c4');
-    sky.addColorStop(1, '#c9b79a');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 512, 340);
-
-    // sun glow low on the horizon
-    const glow = ctx.createRadialGradient(370, 250, 10, 370, 250, 190);
-    glow.addColorStop(0, 'rgba(255, 214, 160, .55)');
-    glow.addColorStop(1, 'rgba(255, 214, 160, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 512, 340);
-
-    // distant buildings
-    let x = 0;
-    let seed = 7;
-    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-    while (x < 512) {
-      const w = 26 + rnd() * 44;
-      const h = 40 + rnd() * 120;
-      ctx.fillStyle = 'rgba(22, 32, 48, .82)';
-      ctx.fillRect(x, 340 - h, w, h);
-      ctx.fillStyle = 'rgba(255, 226, 170, .35)';
-      for (let wy = 340 - h + 10; wy < 330; wy += 16) {
-        for (let wx = x + 6; wx < x + w - 6; wx += 12) {
-          if (rnd() > 0.55) ctx.fillRect(wx, wy, 4, 6);
-        }
-      }
-      x += w + 6 + rnd() * 14;
-    }
-    this._winTex = new THREE.CanvasTexture(c);
-    this._winTex.colorSpace = THREE.SRGBColorSpace;
-    return this._winTex;
-  }
-
-  // A simple office so the agent stands somewhere real: floor, wall, window,
-  // desk, chair, lamp and a plant. All built from primitives, no downloads.
-
-  // Procedural surface textures, drawn once on a canvas: wood planks, plaster and woven fabric.
-  // They give the room the fine variation real surfaces have, which flat colour never does.
-  #surfaceTexture(kind, w = 512, h = 512) {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const g = c.getContext('2d');
-    let seed = kind.length * 9301 + 49297;
-    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-    if (kind === 'wood') {
-      g.fillStyle = '#6b5240'; g.fillRect(0, 0, w, h);
-      const plank = h / 4;
-      for (let p = 0; p < 4; p++) {
-        const base = 92 + rnd() * 26;
-        g.fillStyle = `rgb(${base + 10},${base - 14},${base - 34})`;
-        g.fillRect(0, p * plank, w, plank);
-        for (let i = 0; i < 90; i++) {
-          const y = p * plank + rnd() * plank;
-          g.strokeStyle = `rgba(40,25,15,${0.05 + rnd() * 0.12})`;
-          g.lineWidth = 0.6 + rnd() * 1.6;
-          g.beginPath();
-          g.moveTo(0, y);
-          for (let x = 0; x <= w; x += 32) g.lineTo(x, y + Math.sin(x * 0.02 + i) * (1 + rnd() * 2.5));
-          g.stroke();
-        }
-        g.fillStyle = 'rgba(20,12,8,0.7)';
-        g.fillRect(0, p * plank, w, 2);
-      }
-    } else if (kind === 'plaster') {
-      g.fillStyle = '#8a8f9b'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 9000; i++) {
-        const v = 110 + rnd() * 40;
-        g.fillStyle = `rgba(${v},${v},${v + 6},${0.12 + rnd() * 0.12})`;
-        g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
-      }
-    } else { // fabric weave
-      g.fillStyle = '#4a5160'; g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) {
-        const v = 30 + rnd() * 26;
-        g.fillStyle = `rgba(${v},${v + 4},${v + 12},0.5)`;
-        g.fillRect(x, y, 3, 1.4 + rnd());
-        g.fillStyle = `rgba(${v + 14},${v + 18},${v + 26},0.25)`;
-        g.fillRect(x, y + 1, 1.4 + rnd(), 3);
-      }
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
-    return t;
-  }
-
-  #buildOffice() {
-    const room = new THREE.Group();
-
-    const floorTex = this.#surfaceTexture('wood', 1024, 1024);
-    floorTex.repeat.set(3, 3);
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, color: 0x6c5846, roughness: 0.6, metalness: 0 });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0;
-    room.add(floor);
-
-    const wallTex = this.#surfaceTexture('plaster', 512, 512);
-    wallTex.repeat.set(3, 2);
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0x4a5160, roughness: 0.95, metalness: 0 });
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.2), wallMat);
-    back.position.set(0, 2.1, -2.1);
-    room.add(back);
-
-    // window with a soft sky glow
-    const winMat = new THREE.MeshStandardMaterial({
-      map: this.#windowTexture(),
-      emissive: 0xffffff,
-      emissiveMap: this.#windowTexture(),
-      emissiveIntensity: 0.55,
-      roughness: 1,
-      metalness: 0
-    });
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.25), winMat);
-    win.position.set(-1.55, 1.85, -2.06);
-    room.add(win);
-
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b3240, roughness: 0.7, metalness: 0.2 });
-    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.07, 0.09), frameMat);
-    frameTop.position.set(-1.55, 2.51, -2.04);
-    const frameBottom = frameTop.clone(); frameBottom.position.y = 1.19;
-    const frameSideL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.36, 0.09), frameMat);
-    frameSideL.position.set(-2.57, 1.85, -2.04);
-    const frameSideR = frameSideL.clone(); frameSideR.position.x = -0.53;
-    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.3, 0.07), frameMat);
-    mullion.position.set(-1.55, 1.85, -2.03);
-    room.add(frameTop, frameBottom, frameSideL, frameSideR, mullion);
-
-    // desk
-    const woodTex = this.#surfaceTexture('wood', 512, 512);
-    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.45, metalness: 0.02 });
-    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.66), woodMat);
-    deskTop.position.set(-0.80, 0.74, -0.95);
-    room.add(deskTop);
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6, metalness: 0.3 });
-    [[-1.50, -1.24], [-0.12, -1.24], [-1.50, -0.68], [-0.12, -0.68]].forEach(([x, z]) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), legMat);
-      leg.position.set(x, 0.36, z);
-      room.add(leg);
-    });
-
-    // monitor on the desk: a real screen that shows what the agent is doing
-    const monW = 0.92, monH = 0.55;
-    const monGroup = new THREE.Group();
-    monGroup.position.set(-0.52, 0.77, -0.80);
-    monGroup.rotation.y = 0.40;
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.02, 18), new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.6, metalness: 0.4 }));
-    stand.position.y = 0.01;
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.03), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 0.6, metalness: 0.4 }));
-    pole.position.set(0, 0.08, -0.03);
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(monW + 0.05, monH + 0.05, 0.025), new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.55, metalness: 0.35 }));
-    bezel.position.set(0, 0.15 + monH / 2, 0);
-
+  #initLiveScreen() {
     this.screenCanvas = document.createElement('canvas');
     this.screenCanvas.width = 1024;
     this.screenCanvas.height = 640;
@@ -467,146 +304,8 @@ export class AvatarStage {
     this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
     this.screenTexture.colorSpace = THREE.SRGBColorSpace;
     this.screenTexture.anisotropy = 8;
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(monW, monH),
-      new THREE.MeshBasicMaterial({ map: this.screenTexture, toneMapped: false })
-    );
-    screen.position.set(0, 0.15 + monH / 2, 0.014);
-    this.screenMesh = screen;
-    monGroup.add(stand, pole, bezel, screen);
-    room.add(monGroup);
-    this.monitor = monGroup;
     this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
     this.#redrawWhenFontsReady();
-
-    // chair: a rounded upholstered seat and back on a five-star base, not stacked boxes
-    const chairMat = new THREE.MeshStandardMaterial({ map: this.#surfaceTexture('fabric', 256, 256), roughness: 0.88, metalness: 0.02 });
-    const chair = new THREE.Group();
-    chair.position.set(-1.7, 0, -0.85);
-    chair.rotation.y = 0.12;
-    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.23, 0.07, 28), chairMat);
-    seat.position.y = 0.47;
-    const chairBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.34, 6, 16), chairMat);
-    chairBack.scale.set(1, 1, 0.22);
-    chairBack.position.set(0, 0.84, -0.23);
-    chairBack.rotation.x = -0.12;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 12), legMat);
-    post.position.y = 0.26;
-    chair.add(seat, chairBack, post);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), legMat);
-      arm.rotation.z = Math.PI / 2;
-      arm.rotation.y = -a;
-      arm.position.set(Math.cos(a) * 0.13, 0.05, Math.sin(a) * 0.13);
-      const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.5 }));
-      wheel.position.set(Math.cos(a) * 0.26, 0.03, Math.sin(a) * 0.26);
-      chair.add(arm, wheel);
-    }
-    room.add(chair);
-
-    // desk lamp with warm glow
-    const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), legMat);
-    lampArm.position.set(-1.42, 0.96, -1.12);
-    lampArm.rotation.z = 0.25;
-    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.13, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide }));
-    shade.position.set(-1.34, 1.14, -1.12);
-    shade.rotation.z = -0.35;
-    room.add(lampArm, shade);
-
-    const lampLight = new THREE.PointLight(0xffd9a8, 6.5, 3.2, 2);
-    lampLight.position.set(-1.34, 1.08, -1.10);
-    room.add(lampLight);
-
-    // plant
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.9 }));
-    pot.position.set(1.35, 0.11, -1.55);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x376b4c, roughness: 0.82 });
-    const plant = new THREE.Group();
-    plant.position.set(1.35, 0.2, -1.55);
-    room.add(pot, plant);
-    const foliage = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 12, 10), leafMat, 8);
-    const leafPose = new THREE.Object3D();
-    for (let i = 0; i < 7; i++) {
-      const angle = i * (Math.PI * 2 / 7);
-      leafPose.position.set(Math.cos(angle) * 0.14, 0.28 + (i % 3) * 0.08, Math.sin(angle) * 0.12);
-      leafPose.rotation.set(Math.sin(angle) * 0.32, 0, -Math.cos(angle) * 0.42);
-      leafPose.scale.set(0.55, 1.7, 0.42);
-      leafPose.updateMatrix();
-      foliage.setMatrixAt(i, leafPose.matrix);
-    }
-    leafPose.position.set(0, 0.42, 0);
-    leafPose.rotation.set(0, 0, 0);
-    leafPose.scale.set(0.75, 1.55, 0.65);
-    leafPose.updateMatrix();
-    foliage.setMatrixAt(7, leafPose.matrix);
-    foliage.instanceMatrix.needsUpdate = true;
-    plant.add(foliage);
-
-    // rug to ground the composition
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshStandardMaterial({ map: this.#surfaceTexture('fabric', 512, 512), color: 0x6a4f48, roughness: 0.98 }));
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(0, 0.002, -0.3);
-    room.add(rug);
-
-    // a floating shelf with a few objects
-    const decorPose = new THREE.Object3D();
-    const shelfMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.5, metalness: 0.02 });
-    const shelves = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, 0.045, 0.24), shelfMat, 2);
-    [1.16, 1.78].forEach((y, i) => {
-      decorPose.position.set(2.05, y, -1.93);
-      decorPose.rotation.set(0, 0, 0);
-      decorPose.scale.set(1, 1, 1);
-      decorPose.updateMatrix();
-      shelves.setMatrixAt(i, decorPose.matrix);
-    });
-    shelves.instanceMatrix.needsUpdate = true;
-    room.add(shelves);
-    const brackets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.18, 0.035), legMat, 4);
-    let bracketIndex = 0;
-    for (const y of [1.16, 1.78]) {
-      for (const x of [1.42, 2.67]) {
-        decorPose.position.set(x, y - 0.1, -1.92);
-        decorPose.updateMatrix();
-        brackets.setMatrixAt(bracketIndex++, decorPose.matrix);
-      }
-    }
-    brackets.instanceMatrix.needsUpdate = true;
-    room.add(brackets);
-    const bookColors = [0x415366, 0x71584a, 0x334b48, 0x786844, 0x4b4962, 0x81615a];
-    const books = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.42, 0.16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 }), bookColors.length);
-    bookColors.forEach((color, i) => {
-      decorPose.position.set(1.55 + i * 0.12, 1.35 + (i % 3) * 0.02, -1.96);
-      decorPose.scale.set(1, (0.34 + (i % 3) * 0.045) / 0.42, 1);
-      decorPose.updateMatrix();
-      books.setMatrixAt(i, decorPose.matrix);
-      books.setColorAt(i, new THREE.Color(color));
-    });
-    books.instanceMatrix.needsUpdate = true;
-    if (books.instanceColor) books.instanceColor.needsUpdate = true;
-    room.add(books);
-    const shelfPlantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.075, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0xa56f52, roughness: 0.82 }));
-    shelfPlantPot.position.set(2.48, 1.28, -1.96);
-    const shelfPlant = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), leafMat);
-    shelfPlant.position.set(2.48, 1.44, -1.96);
-    shelfPlant.scale.set(1, 1.25, 0.8);
-    room.add(shelfPlantPot, shelfPlant);
-
-    // Keyboard, notebook and cup complement the live task monitor already in the scene.
-    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.018, 0.12), new THREE.MeshStandardMaterial({ color: 0x252c35, roughness: 0.62, metalness: 0.12 }));
-    keyboard.position.set(-0.67, 0.79, -0.70);
-    const notebook = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.025, 0.19), new THREE.MeshStandardMaterial({ color: 0x9a765a, roughness: 0.8 }));
-    notebook.position.set(-0.35, 0.79, -1.08);
-    notebook.rotation.y = -0.16;
-    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0xd0c3ad, roughness: 0.3, metalness: 0.02 }));
-    mug.position.set(-0.38, 0.84, -0.60);
-    const mugCoffee = new THREE.Mesh(new THREE.CircleGeometry(0.052, 16), new THREE.MeshStandardMaterial({ color: 0x302018, roughness: 0.2 }));
-    mugCoffee.rotation.x = -Math.PI / 2;
-    mugCoffee.position.set(-0.38, 0.902, -0.60);
-    room.add(keyboard, notebook, mug, mugCoffee);
-
-    this.office = room;
-    this.scene.add(room);
   }
 
   #addContactShadow() {
@@ -633,8 +332,14 @@ export class AvatarStage {
     this.renderer.setSize(w, h, false);
     if (this.composer) this.composer.setSize(w, h);
     this.camera.aspect = w / h;
+    if (this.roomNav?.enabled) {
+      const horizontal = THREE.MathUtils.degToRad(67);
+      const vertical = 2 * Math.atan(Math.tan(horizontal / 2) / this.camera.aspect);
+      this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 110);
+    }
     this.camera.updateProjectionMatrix();
-    this.#frame();
+    if (this.roomNav?.enabled) this.#applyRoomCamera();
+    else this.#frame();
   }
 
   #frame() {
@@ -1609,15 +1314,21 @@ export class AvatarStage {
   enableRoomNavigation({ center, bounds, minDistance = 2.7, maxDistance = 7.2 } = {}) {
     const c = center || { x: 0, y: 0.88, z: -1.6 };
     const target = new THREE.Vector3(c.x || 0, c.y ?? 0.88, c.z || 0);
+    // Start from a room-wide, eye-level view, not the close portrait framing.
+    this.camera.position.set(0, 1.7, 3.35);
     const offset = this.camera.position.clone().sub(target);
     const distance = Math.max(0.1, offset.length());
+    const yaw = Math.atan2(offset.x, offset.z);
+    const pitch = Math.asin(THREE.MathUtils.clamp(offset.y / distance, -1, 1));
+    const initialDistance = THREE.MathUtils.clamp(distance, minDistance, maxDistance);
     this.roomNav = {
       enabled: true,
-      active: false,
+      active: true,
       target,
-      yaw: Math.atan2(offset.x, offset.z),
-      pitch: Math.asin(THREE.MathUtils.clamp(offset.y / distance, -1, 1)),
-      distance: THREE.MathUtils.clamp(distance, minDistance, maxDistance),
+      yaw,
+      pitch,
+      distance: initialDistance,
+      initial: { yaw, pitch, distance: initialDistance },
       minDistance,
       maxDistance,
       bounds: bounds || { minX: -2.4, maxX: 2.6, minZ: -1.8, maxZ: 4.4 },
@@ -1625,6 +1336,7 @@ export class AvatarStage {
     };
     this.canvas.style.touchAction = 'none';
     this.canvas.tabIndex = 0;
+    this.#resize();
   }
 
   #applyRoomCamera() {
@@ -1647,8 +1359,8 @@ export class AvatarStage {
     this.screenFocus = false;
     this.focusAmount = 0;
     this.screenFocusTarget = null;
-    nav.yaw -= dx * 0.0055;
-    nav.pitch = THREE.MathUtils.clamp(nav.pitch - dy * 0.005, -0.62, 0.62);
+    nav.yaw -= dx * 0.0034;
+    nav.pitch = THREE.MathUtils.clamp(nav.pitch - dy * 0.0034, -0.58, 0.58);
     this.#applyRoomCamera();
   }
 
@@ -1663,19 +1375,17 @@ export class AvatarStage {
     this.#applyRoomCamera();
   }
 
-  moveRoomTarget(dx, dz) {
+  resetRoomView() {
     const nav = this.roomNav;
     if (!nav?.enabled) return;
     nav.active = true;
-    nav.target.x = THREE.MathUtils.clamp(nav.target.x + dx, nav.bounds.minX, nav.bounds.maxX);
-    nav.target.z = THREE.MathUtils.clamp(nav.target.z + dz, nav.bounds.minZ, nav.bounds.maxZ);
+    nav.yaw = nav.initial.yaw;
+    nav.pitch = nav.initial.pitch;
+    nav.distance = nav.initial.distance;
+    this.screenFocus = false;
+    this.focusAmount = 0;
+    this.screenFocusTarget = null;
     this.#applyRoomCamera();
-  }
-
-  panRoomByPixels(dx, dy) {
-    if (!this.roomNav?.enabled) return;
-    const scale = this.roomNav.distance / Math.max(1, this.canvas.clientWidth) * 1.8;
-    this.moveRoomTarget(-dx * scale, dy * scale);
   }
 
   #loop = () => {

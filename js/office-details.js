@@ -13,81 +13,40 @@ function part(parent, geometry, material, x, y, z, castShadow = true) {
   return mesh;
 }
 
-function buildSign({ x = 0.62, y = 2.82, z = -2.005, w = 1.95, h = 0.36 } = {}) {
-  const group = new THREE.Group();
-  const frame = standard(0x28231d, 0.38, 0.72);
-  const trim = standard(0xb88d48, 0.32, 0.76);
-  part(group, new THREE.BoxGeometry(w + 0.18, h + 0.16, 0.075), frame, 0, 0, 0);
-  part(group, new THREE.BoxGeometry(w + 0.10, h + 0.08, 0.02), trim, 0, 0, 0.045, false);
-  part(group, new THREE.BoxGeometry(w + 0.04, h + 0.025, 0.018), standard(0x0b0e13, 0.34, 0.28), 0, 0, 0.058, false);
-
+function buildSign({ x = 0.1, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  bg.addColorStop(0, '#151923');
-  bg.addColorStop(0.5, '#0d1119');
-  bg.addColorStop(1, '#171a20');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '700 108px Georgia, "Times New Roman", serif';
-  ctx.shadowColor = 'rgba(248, 210, 139, 0.92)';
-  ctx.shadowBlur = 24;
-  ctx.fillStyle = '#fff1d2';
-  ctx.fillText('AL-KHEDIVI', canvas.width / 2, canvas.height / 2 + 1);
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(222, 177, 99, 0.72)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(72, 214);
-  ctx.lineTo(canvas.width - 72, 214);
-  ctx.stroke();
+  canvas.width = 1024; canvas.height = 256;
+  const c = canvas.getContext('2d');
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '500 140px Arial, sans-serif';
+  c.lineJoin = 'round'; c.lineWidth = 5;
+  c.shadowColor = '#ffd298'; c.shadowBlur = 24;
+  c.strokeStyle = '#ffe8bf';
+  c.strokeText('AL-KHEDIVI', 512, 128);
+  c.shadowBlur = 0; c.lineWidth = 2; c.strokeStyle = '#fff9e8';
+  c.strokeText('AL-KHEDIVI', 512, 128);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  const text = new THREE.Mesh(
-    new THREE.PlaneGeometry(w, h),
-    new THREE.MeshBasicMaterial({ map: texture, toneMapped: false })
-  );
-  text.position.z = 0.071;
-  group.add(text);
-  group.position.set(x, y, z);
-  return group;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, depthWrite: false, toneMapped: false
+  }));
+  mesh.position.set(x, y, z);
+  return mesh;
 }
 
-function buildDoor({ x = -0.92, z = -2.015, w = 0.88, h = 2.26 } = {}) {
+function buildDoor({ x = -1.34, z = -2.015, w = 0.70, h = 2.28 } = {}) {
   const group = new THREE.Group();
-  const wood = standard(0x342719, 0.52, 0.12);
-  const dark = standard(0x16181c, 0.42, 0.38);
-  const brass = standard(0xc59a55, 0.27, 0.82);
-  const trim = standard(0x6e5132, 0.44, 0.46);
-
-  part(group, new THREE.BoxGeometry(w + 0.18, h + 0.16, 0.12), dark, 0, h / 2, 0);
-  part(group, new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.085), trim, 0, h / 2, 0.055);
-  part(group, new THREE.BoxGeometry(w, h, 0.07), wood, 0, h / 2, 0.10);
-
-  // Recessed panels and fine vertical grain make the leaf read as dark timber.
-  for (const py of [0.47, 1.28, 1.93]) {
-    const ph = py === 1.93 ? 0.36 : 0.57;
-    part(group, new THREE.BoxGeometry(w - 0.16, ph, 0.018), dark, 0, py, 0.145, false);
-    part(group, new THREE.BoxGeometry(w - 0.21, ph - 0.05, 0.014), wood, 0, py, 0.157, false);
-  }
+  const wood = standard(0x382317, 0.56, 0.05);
+  const trim = standard(0x171719, 0.55, 0.1);
+  const grain = standard(0x4a2d1d, 0.65, 0);
+  const brass = standard(0xa5855e, 0.3, 0.65);
+  part(group, new THREE.BoxGeometry(w + 0.12, h + 0.09, 0.10), trim, 0, h / 2, 0);
+  part(group, new THREE.BoxGeometry(w, h, 0.07), wood, 0, h / 2, 0.065);
   for (let i = -3; i <= 3; i++) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.012, h - 0.12, 0.008), standard(0x604527, 0.65, 0.05));
-    slat.position.set(i * 0.11, h / 2, 0.161);
-    group.add(slat);
+    part(group, new THREE.BoxGeometry(0.01, h - 0.04, 0.003), grain, i * 0.09, h / 2, 0.102, false);
   }
-  const handleStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 12), brass);
-  handleStem.rotation.x = Math.PI / 2;
-  handleStem.position.set(w * 0.34, 1.04, 0.19);
-  group.add(handleStem);
-  part(group, new THREE.SphereGeometry(0.032, 16, 12), brass, w * 0.34, 1.04, 0.24);
-  const lock = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), dark);
-  lock.position.set(w * 0.34, 0.91, 0.18);
-  group.add(lock);
+  part(group, new THREE.BoxGeometry(0.035, 0.13, 0.035), brass, w * 0.34, 1.04, 0.12);
   group.position.set(x, 0, z);
   return group;
 }
@@ -111,20 +70,12 @@ export function buildRoomArchitecture() {
   const group = new THREE.Group();
   const darkPanel = standard(0x10141c, 0.55, 0.28);
   const wood = standard(0x392a1e, 0.56, 0.08);
-  const brass = standard(0x987344, 0.36, 0.7);
+  const warmLine = new THREE.MeshBasicMaterial({ color: 0xffd39b, toneMapped: false });
 
-  // A charcoal feature wall behind the main sign, edged with narrow walnut slats.
-  part(group, new THREE.BoxGeometry(2.36, 2.72, 0.075), darkPanel, 0.62, 2.12, -2.035);
-  part(group, new THREE.BoxGeometry(2.5, 0.045, 0.085), brass, 0.62, 0.78, -2.015, false);
-  part(group, new THREE.BoxGeometry(2.5, 0.045, 0.085), brass, 0.62, 3.46, -2.015, false);
+  // Centered charcoal sign wall, bordered by the warm vertical light in the photo.
+  part(group, new THREE.BoxGeometry(1.70, 3.50, 0.075), darkPanel, 0.1, 1.75, -2.035);
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const x = 0.62 + side * (1.33 + i * 0.115);
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.052, 2.78, 0.055), wood);
-      slat.position.set(x, 2.12, -2.02);
-      slat.castShadow = true;
-      group.add(slat);
-    }
+    part(group, new THREE.BoxGeometry(0.028, 3.48, 0.035), warmLine, 0.1 + side * 0.85, 1.75, -1.985, false);
   }
 
   group.add(buildDoor());
@@ -159,7 +110,7 @@ export function buildRoomArchitecture() {
   warm.position.set(1.2, 3.86, -1.0);
   group.add(warm);
   const signGlow = new THREE.PointLight(0xffcf84, 0.55, 2.5, 2);
-  signGlow.position.set(0.62, 2.82, -1.75);
+  signGlow.position.set(0, 2.72, -1.75);
   group.add(signGlow);
 
   // Small recessed downlights bring warm pools of light to the desk and seating zone.

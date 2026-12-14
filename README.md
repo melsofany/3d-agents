@@ -9,7 +9,7 @@ Built for iPhone Safari and installed to the home screen.
 ## What works in this first version
 
 - **Agent roster** — cards for each agent (avatar, name, role). Add an agent, delete one, or edit its name/role/tone. Everything is stored on the device.
-- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in the AL-KHEDIVI-inspired room, approximately 7.2 × 8 × 4.4 m. The scene combines the existing desk, chair, bookshelf, plants and herringbone parquet assets with a lit wall sign, dark wood panels, door, L-shaped sofas, coffee table, rug, night city window and curved blue/warm ceiling LEDs. The interactive avatar remains the only person in the room. Drag to orbit, pinch or scroll to zoom, use two-finger drag or WASD/arrow keys to pan, tap the character to react and tap the live screen to focus it. The panorama remains available with `?panorama`.
+- **3D character stage** — full-body human avatars (Microsoft Rocketbox) in the AL-KHEDIVI-inspired room, approximately 7.2 × 8 × 4.4 m. The scene combines the desk, chair, bookshelf, plants and herringbone parquet assets with a lit wall sign, dark wood panels, door, L-shaped sofas, coffee table, rug, night city window and curved blue/warm ceiling LEDs. The interactive avatar remains the only person in the room. Drag or use the on-screen arrows to orbit; pinch, scroll or tap the +/- buttons to zoom; use reset to restore the view. Tap the character to react and tap the live screen to focus it. The panorama remains available with `?panorama`.
 - **Touch reactions** — raycasting against the real skeleton, so a tap is classified as head, hair, face, shoulder, arm, hand, chest, waist or leg, and each region plays its own animation, facial expression and spoken line. Sensitive regions get a calm, respectful refusal. Per-region cooldowns stop accidental repeats.
 - **Chat + voice** — recorded Arabic phrases when available, server-generated speech with device speech as a fallback, and speech recognition where the browser supports it (text entry remains available). Audio-driven lip-sync uses the speaking level and vowel visemes.
 - **Memory** — a configurable persona plus persistent facts and conversation history per agent, stored in `localStorage`. You can read and delete what an agent remembers.
@@ -42,7 +42,7 @@ The bundled avatars are Microsoft Rocketbox conversions (MIT, see `assets/LICENS
 
 ## The office (`assets/env/`)
 
-The room combines CC0 scanned furniture and surface textures with custom Three.js architecture and lounge geometry. The layout is based on the supplied AL-KHEDIVI office reference; dimensions are chosen for a compact, navigable app scene rather than measured from a floor plan.
+The room combines CC0 surface textures and selected props (lamp and plants) with custom Three.js architecture and furniture. The desk, chair and bookcase are built in code so the scene does not stack new furniture over the former room. The layout is based on the supplied AL-KHEDIVI office reference; dimensions are chosen for a compact, navigable app scene rather than measured from a floor plan.
 
 | Asset | File | Source | License |
 | --- | --- | --- | --- |
@@ -58,6 +58,8 @@ The room combines CC0 scanned furniture and surface textures with custom Three.j
 | Wool carpet (rug) | `assets/env/tex/rug*` | [Poly Haven — dirty_carpet](https://polyhaven.com/a/dirty_carpet) | CC0 |
 | HDRI environment | `assets/env/hdri/office_1k.hdr` | [Poly Haven — venice_sunset](https://polyhaven.com/a/venice_sunset) | CC0 |
 | Night city in the window | procedural canvas in `js/office.js` | generated in-app | project code |
+
+The desk, chair, bookshelf and books GLB files listed above remain in the repository for attribution, but the current room builds those furnishings procedurally and does not load those legacy models.
 
 The GLBs are 1k-texture Poly Haven downloads, then optimised with glTF-Transform: meshopt geometry compression, WebP textures, and mesh simplification on the plant and the book set. Together they are ~2.6 MB and ~80k triangles, down from ~22 MB / ~300k. `js/office.js` places the scanned assets; `js/office-details.js` builds the custom door, sign, ceiling coves and lounge seating. The character, its animation and the live monitor stay in `js/avatar.js`.
 

@@ -79,6 +79,50 @@ body { overflow: hidden; }
   touch-action: none;
 }
 
+.room-controls {
+  position: absolute;
+  left: max(10px, var(--safe-l));
+  bottom: calc(var(--dock-h) + 10px);
+  z-index: 6;
+  direction: ltr;
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(3, 40px);
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 18px;
+  background: rgba(7, 11, 18, .72);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  backdrop-filter: blur(16px) saturate(130%);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .32);
+  touch-action: manipulation;
+}
+.room-controls[hidden] { display: none; }
+.room-controls button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .10);
+  border-radius: 12px;
+  background: rgba(29, 37, 51, .88);
+  color: #f4ead7;
+  font: 600 20px/1 -apple-system, "SF Arabic", "Geeza Pro", "Segoe UI", sans-serif;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .12s ease, background .15s ease, border-color .15s ease;
+}
+.room-controls button:active { transform: scale(.92); background: rgba(104, 79, 54, .9); }
+.room-controls button:focus-visible { outline: 2px solid #e7c58b; outline-offset: 2px; }
+.room-controls [data-room-action="tilt-up"] { grid-column: 2; grid-row: 1; }
+.room-controls [data-room-action="zoom-in"] { grid-column: 3; grid-row: 1; }
+.room-controls [data-room-action="turn-left"] { grid-column: 1; grid-row: 2; }
+.room-controls [data-room-action="reset"] { grid-column: 2; grid-row: 2; }
+.room-controls [data-room-action="turn-right"] { grid-column: 3; grid-row: 2; }
+.room-controls [data-room-action="zoom-out"] { grid-column: 1; grid-row: 3; }
+.room-controls [data-room-action="tilt-down"] { grid-column: 2; grid-row: 3; }
+
 .ambient {
   position: absolute;
   left: 50%;
@@ -175,6 +219,7 @@ body { overflow: hidden; }
   pointer-events: none;
   z-index: 4;
 }
+.agent-view.room-controls-on .subtitle-wrap { padding-left: 164px; }
 
 .subtitle {
   max-width: 340px;
