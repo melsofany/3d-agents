@@ -50,11 +50,11 @@ const el = {
   voicePill: $('#voicePill'),
   agentName: $('#agentName'),
   subtitle: $('#subtitle'),
-  quick: $('#quick'),
-  dock: $('.dock'),
+  tabs: $('#tabs'),
+  tabPanel: $('#tabPanel'),
+  tabPanelTitle: $('#tabPanelTitle'),
   mic: $('#btnMic'),
   mute: $('#btnMute'),
-  kb: $('#btnKeyboard'),
   composer: $('#composer'),
   input: $('#input'),
   send: $('#btnSend'),
@@ -71,15 +71,6 @@ const state = {
   subtitleTimer: null,
   loadingAvatar: false
 };
-
-const QUICK = [
-  'الوقت كام؟',
-  'التاريخ النهاردة',
-  'افتكري إن…',
-  'إنت فاكر إيه عني؟',
-  'بتعرف تعمل إيه؟',
-  'قوليلي نكتة'
-];
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -222,7 +213,7 @@ async function openAgent(id) {
   el.agentName.textContent = agent.name;
   el.chatTitle.textContent = agent.name;
   document.documentElement.style.setProperty('--accent', agent.accent || '#7aa2ff');
-  renderQuick();
+  showAssistantTab();
   el.mute.classList.toggle('off', !store.settings.voice);
   el.subtitle.textContent = '';
 
@@ -964,45 +955,44 @@ function newClientId() {
 
 /* ---------------------------------------------------------------- composer */
 
+// The text input is always on screen, so "open" just focuses it and "close" clears it.
 function openComposer() {
-  el.composer.hidden = false;
-  el.dock.style.opacity = '0';
-  el.dock.style.pointerEvents = 'none';
   setTimeout(() => el.input.focus(), 60);
 }
 
 function closeComposer() {
-  el.composer.hidden = true;
   el.input.value = '';
-  el.dock.style.opacity = '1';
-  el.dock.style.pointerEvents = 'auto';
 }
 
 /* ------------------------------------------------------------------- wiring */
 
-function renderQuick() {
-  el.quick.innerHTML = '';
-  for (const q of QUICK) {
-    const b = document.createElement('button');
-    b.className = 'chip';
-    b.type = 'button';
-    b.textContent = q;
-    b.addEventListener('click', () => {
-      player.unlock();
-      if (q === 'افتكري إن…') {
-        openComposer();
-        el.input.value = 'افتكري إن ';
-        el.input.setSelectionRange(el.input.value.length, el.input.value.length);
-        return;
-      }
-      // Start the server and the speech request now, not after the reply arrives:
-      // the first sound is what the user is waiting on.
-      warmUp();
-      ttsOnServer({ text: q, voice: (store.getAgent(currentAgentId) || {}).serverVoice || '' }).catch(() => {});
-      send(q);
-    });
-    el.quick.appendChild(b);
+/* ------------------------------------------------------------ section tabs */
+
+// The four section tabs open an empty panel (title + back arrow). The assistant tab is home.
+function showAssistantTab() {
+  el.tabPanel.hidden = true;
+  setTabActive('assistant');
+}
+
+function setTabActive(name) {
+  for (const t of el.tabs.querySelectorAll('.tab')) {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('is-active', on);
+    if (on) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
   }
+}
+
+function wireTabs() {
+  el.tabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    if (btn.dataset.tab === 'assistant') { showAssistantTab(); return; }
+    el.tabPanelTitle.textContent = btn.querySelector('span').textContent;
+    el.tabPanel.hidden = false;
+    setTabActive(btn.dataset.tab);
+  });
+  $('#btnTabBack').addEventListener('click', showAssistantTab);
 }
 
 function wireStageInput() {
@@ -1085,11 +1075,6 @@ function wireVoiceInput() {
     store.setSettings({ voice: on });
     el.mute.classList.toggle('off', !on);
     if (!on) player.stop();
-  });
-
-  el.kb.addEventListener('click', () => {
-    if (el.composer.hidden) openComposer();
-    else closeComposer();
   });
 
   el.send.addEventListener('click', () => {
@@ -1277,6 +1262,7 @@ function boot() {
 
   wireSettings();
   wireVoiceInput();
+  wireTabs();
 
   document.addEventListener('pointerdown', () => { player.unlock(); }, { once: true });
   warmUp();
