@@ -112,3 +112,32 @@ export function installSwap(root) {
   });
   return { bones, aliases };
 }
+
+// ---- 3. animation ---------------------------------------------------------------
+// The pack bodies ship in a posed state and with no animation of their own: measured
+// on procurement-m-01.glb, Spine2 sits at 41.7 degrees, so the character loads bent
+// over. The fix is a real idle authored for this skeleton, and the one we ship is a
+// Mixamo idle (three.js examples, MIT) whose bones are named the way this rig's bones
+// arrive before installSwap renames them. This maps a clip's tracks onto the renamed
+// bones, keeps rotations only, and drops position/scale: the hip height belongs to
+// the model and the vertical belongs to the floor plant, so an idle from a taller rig
+// cannot move the figure.
+export const MIXAMO_IDLE_URL = 'assets/animations/mixamo-idle.glb';
+
+export function retargetToBip(clip) {
+  if (!clip || !clip.tracks) return null;
+  const out = clip.clone();
+  out.tracks = out.tracks.map((t) => {
+    const dot = t.name.lastIndexOf('.');
+    const node = dot > 0 ? t.name.slice(0, dot) : t.name;
+    const prop = dot > 0 ? t.name.slice(dot + 1) : 'quaternion';
+    if (prop !== 'quaternion') return null;      // rotations only, on purpose
+    const mapped = BONE_ALIAS[node] || BONE_ALIAS_NORM[norm(node)];
+    if (!mapped) return null;                    // eyes, finger tips, helpers
+    t.name = mapped + '.' + prop;
+    return t;
+  }).filter(Boolean);
+  out.name = 'idle';
+  out.resetDuration();
+  return out.tracks.length ? out : null;
+}

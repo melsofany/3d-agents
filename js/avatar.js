@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap } from './avatar-swap.js';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -808,12 +808,15 @@ export class AvatarStage {
     // the real GLB, binding them to a swapped body folds the character into a ball,
     // both idle and idle_breathe. A swapped body therefore plays no clip and lives
     // on the procedural layer alone, which drives bones by role.
-    const wantClips = SWAPPED_BODIES.has(url) ? null : clipsUrlFor(this.gender);
+    // A swapped body plays a Mixamo idle retargeted onto its bones. It is the only
+    // thing that stands the figure up: the pack ships posed, not in a bind pose.
+    const wantClips = SWAPPED_BODIES.has(url) ? MIXAMO_IDLE_URL : clipsUrlFor(this.gender);
     if (!wantClips) {
       this.clips = {};
       this.clipsKey = null;
       this.baseAction = null;
     }
+    this.clipsAreRetargeted = wantClips === MIXAMO_IDLE_URL;
     if (wantClips && (!this.clips || this.clipsKey !== wantClips)) {
       try {
         let clipGltf = null;
@@ -838,7 +841,9 @@ export class AvatarStage {
         this.clips = {};
         const available = new Set();
         this.avatar.traverse(o => available.add(o.name));
-        for (const clip of clipGltf.animations) {
+        for (const raw of clipGltf.animations) {
+          const clip = this.clipsAreRetargeted ? retargetToBip(raw) : raw;
+          if (!clip) continue;
           // keep only clips whose tracks actually bind to this skeleton
           const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
           if (usable.length < clip.tracks.length * 0.5) continue;
@@ -856,6 +861,28 @@ export class AvatarStage {
     } else if (this.clips.idle) {
       this.baseAction = this.mixer.clipAction(this.clips.idle);
       this.baseAction.play();
+    }
+
+    // A retargeted idle changes the figure's shape: the pack loads bent over, and the
+    // pose below is a standing one. Measure and frame again on the posed figure, or
+    // the scale and the floor offset are taken from the wrong pose.
+    if (this.clipsAreRetargeted && this.baseAction) {
+      this.mixer.update(0);
+      this.avatar.updateMatrixWorld(true);
+      const pb = new THREE.Box3().setFromObject(this.avatar);
+      const ph = pb.getSize(new THREE.Vector3()).y;
+      if (ph > 0) {
+        const k = 1.72 / ph;
+        if (Math.abs(k - 1) > 0.02) this.avatar.scale.multiplyScalar(k);
+      }
+      this.avatar.updateMatrixWorld(true);
+      const pb2 = new THREE.Box3().setFromObject(this.avatar);
+      this.height = pb2.getSize(new THREE.Vector3()).y;
+      this.avatar.position.y -= pb2.min.y;
+      this.feetBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
+        .map(n => this.regions.get(n)).filter(Boolean);
+      this.shadowMesh.scale.setScalar(this.height * 0.5);
+      this.#frame();
     }
 
     this.mixer.addEventListener('finished', () => this.#endOneShot());
