@@ -29,7 +29,7 @@ const LAYOUT = {
   // and it sits left of centre so she can stand behind it and still face the phone.
   desk: { x: -0.62, z: -1.24, ry: 0.05, w: 1.44 },
   // The monitor takes the desk's left side, so it never covers her face.
-  monitor: { x: -0.92, z: -1.14, ry: 0.26 },
+  monitor: { x: -1.12, z: -1.06, ry: 0.30 },
   lamp: { x: -1.22, z: -1.44, ry: -0.30, w: 0.42 },
   // Her chair is behind the desk, on the desk's right half.
   chair: { x: 0.20, z: -1.54, ry: -0.32, w: 0.68 },
@@ -40,10 +40,7 @@ const LAYOUT = {
   books: { x: 1.50, z: -1.90, ry: 0, w: 0.88 },
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
-  // In front of the desk, not behind it: the monitor sits at z -1.14 and used to
-  // cut across the body from waist to chest. Standing clear of the desk's front
-  // edge (z -0.94) puts the whole figure in view with the desk behind it.
-  home: { x: 0.34, z: -0.72 },
+  home: { x: -0.34, z: -1.62 },
   art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
   // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
   // clear of the screen and of her.

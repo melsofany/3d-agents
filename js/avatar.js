@@ -664,11 +664,7 @@ export class AvatarStage {
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.20) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
-    // The figure does not always stand at the origin: in front of the desk it is
-    // 0.72m closer to the camera, which framed it a third too large. Back the
-    // camera off by the same distance so the framing holds wherever it stands.
-    const standZ = this.home && Number.isFinite(this.home.z) ? this.home.z : 0;
-    this.camera.position.set(0, h * 0.50, dist + standZ);
+    this.camera.position.set(0, h * 0.50, dist);
     this.camera.lookAt(this.#lookX(), h * 0.47, 0);
     this.baseDist = dist;
   }
