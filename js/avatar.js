@@ -1802,7 +1802,7 @@ export class AvatarStage {
       for (const side of ['L', 'R']) {
         const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
-        const sign = side === 'L' ? 1 : -1;
+        const sign = side === 'L' ? -1 : 1;
         this.#lifeTurn('arm' + side, ua, {
           rz: stance ? sign * armZ : 0,
           ry: stance ? (side === 'L' ? armY : -armY) : 0,

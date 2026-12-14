@@ -134,10 +134,6 @@ export function retargetToBip(clip, restOf) {
     if (prop !== 'quaternion') return null;      // rotations only, on purpose
     const mapped = BONE_ALIAS[node] || BONE_ALIAS_NORM[norm(node)];
     if (!mapped) return null;                    // eyes, finger tips, helpers
-    // The arms are left to the stance layer: the pack's shoulder line is mirrored and
-    // wider than the source rig's, so a retargeted arm rotation crosses the hands in
-    // front of the body. Held at rest and turned down by the measured stance, they hang.
-    if (/_(UpperArm|ForeArm|Hand|Clavicle|Finger\d+)$/.test(mapped)) return null;
     // The clip carries each bone's rotation relative to its own rest pose, so it can
     // be laid onto a rig whose rest pose is different: this rig's rest is the frame
     // the relative rotation is applied in. Without this the figure folds, because the
