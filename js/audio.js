@@ -182,8 +182,10 @@ export class Player {
     this.#startTick(onLevel, onViseme);
 
     const FRAME = 2048;                       // ~93 ms at 22050 Hz: small enough to start fast
-    let nextTime = ctx.currentTime + 0.10;    // a short prebuffer so the first frames join up
-    let leftover = new Int16Array(0);
+    const PREBUFFER = 0.25;                   // enough lead that one slow chunk does not break the line
+    let nextTime = ctx.currentTime + PREBUFFER;
+    let pending = new Uint8Array(0);          // the odd byte of a chunk, waiting for its partner
+    let carry = new Int16Array(0);            // samples that did not fill a whole frame yet
     let played = false;
 
     const schedule = (samples) => {
@@ -191,12 +193,18 @@ export class Player {
       const buf = ctx.createBuffer(1, samples.length, sampleRate);
       const ch = buf.getChannelData(0);
       for (let i = 0; i < samples.length; i++) ch[i] = samples[i] / 32768;
+      const now = ctx.currentTime;
+      // If the stream fell behind the clock, carry on from now with a tiny gap
+      // instead of starting a buffer on top of the one still playing.
+      if (nextTime < now) nextTime = now + 0.02;
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(this.gain);
-      const at = Math.max(nextTime, ctx.currentTime);
-      src.start(at);
-      nextTime = at + buf.duration;
+      src.start(nextTime);
+      nextTime += buf.duration;
+      if (!this._nodes) this._nodes = [];
+      this._nodes.push(src);
+      if (this._nodes.length > 64) this._nodes = this._nodes.slice(-32);
       played = true;
     };
 
@@ -205,18 +213,29 @@ export class Player {
         const { value, done } = await reader.read();
         if (done) break;
         if (!value || !value.byteLength) continue;
-        const chunk = new Int16Array(value.buffer, value.byteOffset, Math.floor(value.byteLength / 2));
-        const joined = new Int16Array(leftover.length + chunk.length);
-        joined.set(leftover);
-        joined.set(chunk, leftover.length);
+        // 16-bit PCM arrives in network chunks of any length. A chunk with an odd
+        // number of bytes leaves half a sample behind: keep that byte for the next
+        // chunk instead of dropping it, or every later sample is byte-swapped and
+        // the rest of the line is noise.
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+        const merged = new Uint8Array(pending.length + bytes.length);
+        merged.set(pending);
+        merged.set(bytes, pending.length);
+        const even = merged.length - (merged.length % 2);
+        // merged owns its buffer and starts at 0, so this never hits an odd offset.
+        const samples = new Int16Array(merged.buffer, 0, even / 2);
+        pending = merged.slice(even);
+        const joined = new Int16Array(carry.length + samples.length);
+        joined.set(carry);
+        joined.set(samples, carry.length);
         let off = 0;
         while (joined.length - off >= FRAME) {
           schedule(joined.subarray(off, off + FRAME));
           off += FRAME;
         }
-        leftover = joined.slice(off);
+        carry = joined.slice(off);
       }
-      if (leftover.length) schedule(leftover);
+      if (carry.length) schedule(carry);
     } catch (e) {
       // the stream ended early: play what arrived instead of dropping the line
     }
@@ -257,6 +276,10 @@ export class Player {
   }
 
   stop() {
+    if (this._nodes && this._nodes.length) {
+      for (const node of this._nodes) { try { node.stop(); } catch (e) { /* already finished */ } }
+      this._nodes = [];
+    }
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
     if (this.source) {
