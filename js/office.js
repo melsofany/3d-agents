@@ -34,7 +34,7 @@ const LAYOUT = {
   plantSmall: { x: 1.12, z: -1.16, w: 0.15 },
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
-  home: { x: 0.0, z: -1.62 },
+  home: { x: 0.0, z: -0.20 },
   flag: { x: 1.20, z: -0.96, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
   lounge: { x: 2.20, z: -0.55 }
@@ -244,15 +244,15 @@ function buildRoom(stage, { models, tex }) {
   room.name = 'office';
 
   // Floor: real herringbone parquet, tiled so one 1.4 m patch repeats.
-  const f = pbrTextures(tex, TEX.floor, { repeat: 5 });
+  const f = pbrTextures(tex, TEX.floor, { repeat: 3 });
   // Polished parquet: a little less rough and a little more of the room in it, so
   // the window and the bright wall leave a soft sheen on the foreground floor
   // instead of a flat orange field.
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.58, metalness: 0, color: 0x594433,
-    clearcoat: 0.24, clearcoatRoughness: 0.42
+    roughness: 0.58, metalness: 0, color: 0xc79a66,
+    clearcoat: 0.14, clearcoatRoughness: 0.48
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -550,6 +550,13 @@ function buildRoom(stage, { models, tex }) {
   const shelf = buildReferenceBookcase();
   room.add(shelf);
 
+  // The reference has a second, slimmer lit book bay just to the right of the sign.
+  // A scaled companion shelf fills that otherwise blank wall without crossing the desk.
+  const rightShelf = buildReferenceBookcase();
+  rightShelf.position.set(1.90, 0, -1.93);
+  rightShelf.scale.set(0.82, 1, 1);
+  room.add(rightShelf);
+
   const plant = stand(models.plant, LAYOUT.plant);
   dressMaterials(plant, { cast: true, receive: true, env: 0.9 });
   room.add(plant);
@@ -592,7 +599,8 @@ function buildRoom(stage, { models, tex }) {
   room.add(flag);
   stage.monitor = monitor;
 
-  // Home position: behind her desk. avatar.js reads this for idle, walk and stand.
+  // Home position: in front of the desk, centred in the reference composition.
+  // avatar.js reads this for idle, walk and stand.
   stage.home = { x: LAYOUT.home.x, z: LAYOUT.home.z };
   if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
   if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);

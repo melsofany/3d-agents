@@ -333,7 +333,7 @@ export class AvatarStage {
     if (this.composer) this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     if (this.roomNav?.enabled) {
-      const horizontal = THREE.MathUtils.degToRad(67);
+      const horizontal = THREE.MathUtils.degToRad(72);
       const vertical = 2 * Math.atan(Math.tan(horizontal / 2) / this.camera.aspect);
       this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 110);
     }
@@ -1315,7 +1315,7 @@ export class AvatarStage {
     const c = center || { x: 0, y: 0.88, z: -1.6 };
     const target = new THREE.Vector3(c.x || 0, c.y ?? 0.88, c.z || 0);
     // Start from a room-wide, eye-level view, not the close portrait framing.
-    this.camera.position.set(0, 1.7, 3.35);
+    this.camera.position.set(c.x, 1.7, c.z + 4.9);
     const offset = this.camera.position.clone().sub(target);
     const distance = Math.max(0.1, offset.length());
     const yaw = Math.atan2(offset.x, offset.z);
@@ -1359,8 +1359,8 @@ export class AvatarStage {
     this.screenFocus = false;
     this.focusAmount = 0;
     this.screenFocusTarget = null;
-    nav.yaw -= dx * 0.0034;
-    nav.pitch = THREE.MathUtils.clamp(nav.pitch - dy * 0.0034, -0.58, 0.58);
+    nav.yaw -= dx * 0.0054;
+    nav.pitch = THREE.MathUtils.clamp(nav.pitch - dy * 0.0048, -0.58, 0.58);
     this.#applyRoomCamera();
   }
 

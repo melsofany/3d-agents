@@ -1112,7 +1112,7 @@ function wireStageInput() {
     const button = e.target.closest('button[data-room-action]');
     if (!button || !stage?.roomNav?.enabled) return;
     e.preventDefault();
-    const step = 48;
+    const step = 56;
     switch (button.dataset.roomAction) {
       case 'turn-left': stage.orbitRoom(step, 0); break;
       case 'turn-right': stage.orbitRoom(-step, 0); break;

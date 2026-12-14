@@ -20,7 +20,7 @@
 <link rel="apple-touch-startup-image" href="icons/splash-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)">
 <link rel="apple-touch-startup-image" href="icons/splash-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)">
 
-<link rel="stylesheet" href="css/styles.css?v=2026-12-14roomfix1">
+<link rel="stylesheet" href="css/styles.css?v=2026-12-14roomfix2">
 <script type="importmap">
 {
   "imports": {
@@ -65,13 +65,12 @@
     <div class="ambient"></div>
     <div class="grain"></div>
     <div class="room-controls" id="roomControls" role="group" aria-label="التحكم في زاوية الغرفة" hidden>
-      <button type="button" data-room-action="tilt-up" aria-label="ارفع زاوية الكاميرا" title="ارفع زاوية الكاميرا">↑</button>
-      <button type="button" data-room-action="zoom-in" aria-label="تكبير" title="تكبير">+</button>
       <button type="button" data-room-action="turn-left" aria-label="لف يسار" title="لف يسار">←</button>
-      <button type="button" data-room-action="reset" aria-label="إعادة ضبط زاوية الغرفة" title="إعادة ضبط">↺</button>
-      <button type="button" data-room-action="turn-right" aria-label="لف يمين" title="لف يمين">→</button>
       <button type="button" data-room-action="zoom-out" aria-label="تصغير" title="تصغير">−</button>
-      <button type="button" data-room-action="tilt-down" aria-label="اخفض زاوية الكاميرا" title="اخفض زاوية الكاميرا">↓</button>
+      <button type="button" data-room-action="reset" aria-label="إعادة ضبط زاوية الغرفة" title="إعادة ضبط">↺</button>
+      <button type="button" data-room-action="zoom-in" aria-label="تكبير" title="تكبير">+</button>
+      <button type="button" data-room-action="turn-right" aria-label="لف يمين" title="لف يمين">→</button>
+      <span class="room-hint">اسحب لتدوير الغرفة · إصبعان للتقريب</span>
     </div>
 
     <header class="topbar">
@@ -295,6 +294,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=2026-12-14roomfix1"></script>
+<script type="module" src="js/app.js?v=2026-12-14roomfix2"></script>
 </body>
 </html>
