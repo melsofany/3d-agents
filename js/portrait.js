@@ -16,10 +16,11 @@ const LIP_X = 546;
 const LIP_Y = 350;
 const LIP_W = 60;
 const LIP_H = 18;
-// face centre used to place the picture in the viewport
-const ANCHOR_X = 1250;
-// show the whole frame: fit the full picture inside the screen; the space around it is a blurred copy of the scene
-const SHOW_WHOLE = true;
+// the character's centre in image pixels: the picture is placed around this point
+const ANCHOR_X = 1010;
+// The phone screen is much taller than the 3:2 scene, so the picture fills the
+// stage and the sides are cropped. One picture, no second copy behind it.
+const SHOW_WHOLE = false;
 // wall clock on the empty back wall, in image pixels (shows the device's real time)
 // the wall clock in the scene: its white face is repainted and the live hands drawn on it
 const CLOCK_X = 910;
@@ -143,15 +144,13 @@ export class PortraitStage {
     if (this.ready) this.#draw(performance.now());
   }
 
-  // cover the viewport by height and centre the face horizontally
+  // fill the stage and keep the character in the middle of it
   #layout() {
-    if (SHOW_WHOLE) {
-      const s = Math.min(this.cw / IMG_W, this.ch / IMG_H);
-      return { s, dx: (this.cw - IMG_W * s) / 2, dy: (this.ch - IMG_H * s) / 2 };
-    }
-    const s = this.ch / IMG_H;
-    const dx = this.cw / 2 - ANCHOR_X * s;
-    return { s, dx, dy: 0 };
+    const s = Math.max(this.cw / IMG_W, this.ch / IMG_H);
+    // never show past an edge of the picture: clamp the offset to the crop window
+    const dx = Math.min(0, Math.max(this.cw - IMG_W * s, this.cw / 2 - ANCHOR_X * s));
+    const dy = (this.ch - IMG_H * s) / 2;
+    return { s, dx, dy };
   }
 
   #start() {
