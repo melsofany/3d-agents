@@ -1770,7 +1770,9 @@ export class AvatarStage {
     // animation, and the figure reads alive while it stands there. Rotations only:
     // no position, no scale, so it cannot move the body or fight the floor plant.
     const clipLoaded = this.mixer && this.clips && this.clips[this.baseName];
-    if (clipLoaded && this.avatar && !this.seated) {
+    // A swapped body has no Rocketbox clip, but it does have an idle, and the life layer
+    // is what puts its hands at its sides: the pack's idle holds them together in front.
+    if ((clipLoaded || this.swappedBody) && this.avatar && !this.seated) {
       // wall-clock, not accumulated dt: a slow phone must not slow the body down
       const t = performance.now() / 1000;
       // two sines that never line up, so the shift drifts instead of repeating
@@ -1794,18 +1796,20 @@ export class AvatarStage {
       // and a little forward: shoulder adduction plus a small forward swing, no
       // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
       const stance = !this.walk && !this.oneShot;
-      // Measured per rig: the pack's arms hang 37cm out from the shoulder line, so the
-      // Rocketbox numbers leave them crossed in front; 0.70 rad brings each hand to
-      // 12cm, which is where an arm hangs. Their bones are mirrored, hence the sign.
-      const armZ = this.swappedBody ? 0.70 : 0.10;
-      const armY = this.swappedBody ? 0 : 0.22;
+      // Measured on the pack rig, one side at a time: from the idle's clasped hands, the
+      // left arm needs ry -0.60 / rz +0.20 to bring its hand to 0.97m beside the hip, and
+      // the right arm the mirrored ry +0.60 / rz -0.20 to 0.94m. Read off the hand's
+      // world height and distance from the body, not guessed from the sign.
+      const armTurn = this.swappedBody
+        ? { L: { ry: -0.60, rz: 0.20 }, R: { ry: 0.60, rz: -0.20 } }
+        : { L: { ry: 0.22, rz: -0.10 }, R: { ry: -0.22, rz: 0.10 } };
       for (const side of ['L', 'R']) {
         const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
         if (!ua) continue;
-        const sign = side === 'L' ? -1 : 1;
+        const turn = armTurn[side];
         this.#lifeTurn('arm' + side, ua, {
-          rz: stance ? sign * armZ : 0,
-          ry: stance ? (side === 'L' ? armY : -armY) : 0,
+          rz: stance ? turn.rz : 0,
+          ry: stance ? turn.ry : 0,
           rx: breath * 0.007
         });
       }
