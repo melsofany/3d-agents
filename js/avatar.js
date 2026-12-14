@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=7';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=8';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -889,14 +889,17 @@ export class AvatarStage {
         this.height = (headY - lowest) * 1.08;
         // the first normalisation was measured on the pack's bent pose, which is
         // shorter than a standing figure, so the standing height sets the scale
-        const k = 1.72 / this.height;
+        // 1.69 is the height the Rocketbox bodies report, and the framing maths is built
+        // on it: matching it puts the pack body in the same place in the frame instead
+        // of a head-height higher.
+        const k = 1.69 / this.height;
         if (Math.abs(k - 1) > 0.05) {
           this.avatar.scale.multiplyScalar(k);
           this.avatar.updateMatrixWorld(true);
           let l2 = Infinity;
           for (const b of feet) l2 = Math.min(l2, boneY(b));
           if (Number.isFinite(l2)) this.avatar.position.y -= (l2 - GROUND_Y);
-          this.height = 1.72;
+          this.height = 1.69;
         }
       }
       this.feetBones = feet;
@@ -1834,9 +1837,19 @@ export class AvatarStage {
             // Both hands are aimed at one height below the hips, not at one direction:
             // this rig's right shoulder sits 22cm higher than its left, so a shared
             // direction leaves the right hand 15cm higher. A shared target cannot.
-            const target = new THREE.Vector3(hips.x + sgn * 0.19, hips.y - 0.16, hips.z + 0.02);
+            this._armDY = this._armDY || { L: 0, R: 0 };
+            const wantY = hips.y - 0.16;
+            const target = new THREE.Vector3(hips.x + sgn * 0.19, wantY + this._armDY[side], hips.z + 0.02);
             aimAt(ua, hand, target);
             aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
+            // aiming a direction does not land a hand: this rig's right shoulder sits 22cm
+            // higher, so the same aim leaves that hand higher. The miss is fed back into
+            // the target, so both hands settle at one height within a few frames.
+            const handY = hand.getWorldPosition(new THREE.Vector3()).y;
+            const err = wantY - handY;
+            if (Number.isFinite(err)) {
+              this._armDY[side] = Math.max(-0.5, Math.min(0.5, this._armDY[side] + err * 0.5));
+            }
           }
         }
         // The clip animates the thighs, so the narrower stance is multiplied onto the
