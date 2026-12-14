@@ -40,7 +40,10 @@ const LAYOUT = {
   books: { x: 1.50, z: -1.90, ry: 0, w: 0.88 },
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
-  home: { x: -0.34, z: -1.62 },
+  // In front of the desk, not behind it: the monitor sits at z -1.14 and used to
+  // cut across the body from waist to chest. Standing clear of the desk's front
+  // edge (z -0.94) puts the whole figure in view with the desk behind it.
+  home: { x: 0.34, z: -0.72 },
   art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
   // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
   // clear of the screen and of her.
