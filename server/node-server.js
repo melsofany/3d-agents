@@ -2,7 +2,9 @@
 // It adapts Node's http request/response to the Web Request/Response the worker uses.
 
 import http from 'node:http';
+import { Readable } from 'node:stream';
 import worker from './worker.js';
+import { startPiper } from './piper.js';
 
 const port = process.env.PORT || 10000;
 
@@ -20,9 +22,16 @@ const server = http.createServer(async (req, res) => {
     const response = await worker.fetch(request, process.env);
     const headers = {};
     response.headers.forEach((v, k) => { headers[k] = v; });
-    const buf = Buffer.from(await response.arrayBuffer());
     res.writeHead(response.status, headers);
-    res.end(buf);
+    // Speech arrives as a stream while it is being generated, so the first
+    // chunk leaves this server the moment piper produces it. Buffering the
+    // whole clip here would give the app the same multi-second silence it had
+    // when the voice came from a renderer somewhere else.
+    if (response.body) {
+      Readable.fromWeb(response.body).pipe(res);
+    } else {
+      res.end(Buffer.from(await response.arrayBuffer()));
+    }
   } catch (e) {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'server_error', message: String(e && e.message || e) }));
@@ -40,6 +49,9 @@ if (selfUrl) {
 }
 
 server.listen(port, () => {
+  // Load the voice once at boot: the first line after a deploy should not pay
+  // for the model load that every later line skips.
+  startPiper(process.env);
   console.log(`agents backend listening on ${port}`);
   console.log('audio: instinct only (no external tts provider)');
   console.log('bridge token:', process.env.BRIDGE_TOKEN ? 'set' : 'MISSING');
