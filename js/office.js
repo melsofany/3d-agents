@@ -29,7 +29,7 @@ const LAYOUT = {
   // and it sits left of centre so she can stand behind it and still face the phone.
   desk: { x: -0.62, z: -1.24, ry: 0.05, w: 1.44 },
   // The monitor takes the desk's left side, so it never covers her face.
-  monitor: { x: -1.12, z: -1.06, ry: 0.30 },
+  monitor: { x: -0.92, z: -1.14, ry: 0.26 },
   lamp: { x: -1.22, z: -1.44, ry: -0.30, w: 0.42 },
   // Her chair is behind the desk, on the desk's right half.
   chair: { x: 0.20, z: -1.54, ry: -0.32, w: 0.68 },
@@ -336,7 +336,6 @@ function buildRoom(stage, { models, tex }) {
 
   // Home position: behind her desk. avatar.js reads this for idle, walk and stand.
   stage.home = { x: LAYOUT.home.x, z: LAYOUT.home.z };
-  if (stage.reframe) stage.reframe();
   if (stage.rootOffset) stage.rootOffset.set(LAYOUT.home.x, 0, LAYOUT.home.z);
   if (stage.rootTarget) stage.rootTarget.set(LAYOUT.home.x, 0, LAYOUT.home.z);
   if (stage.avatar) {

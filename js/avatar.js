@@ -10,23 +10,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap } from './avatar-swap.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
-// The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
-// names, so avatar-swap.js renames them to the Bip01_* / AK_* names the rest of
-// this file reads. A roster entry the map does not name keeps the Rocketbox
-// body, which needs no adapter.
-const MODEL_URLS = {
-  layla: 'assets/models/agents/secretary-f-01.glb',
-  hala: 'assets/models/agents/analyst-f-01.glb',
-  karim: 'assets/models/agents/procurement-m-01.glb',
-  accountant: 'assets/models/agents/accountant-m-01.glb',
-  supervisor: 'assets/models/agents/site-supervisor-m-01.glb',
-  security: 'assets/models/agents/security-m-01.glb'
-};
-const SWAPPED_BODIES = new Set(Object.values(MODEL_URLS));
-export const modelUrlFor = (id) => MODEL_URLS[id] || MODEL_URL;
 const CLIPS_URL = 'assets/animations/female-clips.glb';
 const CLIPS_URL_MALE = 'assets/animations/male-clips.glb';
 // The clip set follows the character's gender: the same 25 clip names, so the
@@ -150,19 +135,6 @@ function skinMaterialFrom(src) {
 }
 
 const normBone = (name) => String(name || '').replace(/\s+/g, '_');
-
-// The procedural life layer drives a few bones by role rather than by name, so it
-// survives a rig swap: Rocketbox names first, then the Mixamo-style names most new
-// models ship with. A rig missing a role simply gets no motion for that role.
-const LIFE_BONES = {
-  pelvis: ['Bip01_Pelvis', 'Hips', 'mixamorigHips', 'Pelvis', 'pelvis'],
-  spine: ['Bip01_Spine1', 'Spine1', 'mixamorigSpine1', 'spine_01', 'Spine'],
-  chest: ['Bip01_Spine2', 'Spine2', 'mixamorigSpine2', 'spine_02', 'Chest'],
-  neck: ['Bip01_Neck', 'Neck', 'mixamorigNeck', 'neck'],
-  head: ['Bip01_Head', 'Head', 'mixamorigHead', 'head'],
-  armL: ['Bip01_L_UpperArm', 'LeftArm', 'mixamorigLeftArm', 'upperarm_l', 'Left_UpperArm'],
-  armR: ['Bip01_R_UpperArm', 'RightArm', 'mixamorigRightArm', 'upperarm_r', 'Right_UpperArm']
-};
 
 const EXPRESSIONS = {
   neutral: {},
@@ -653,9 +625,6 @@ export class AvatarStage {
     this.#frame();
   }
 
-  /** Re-frame after the room moves the figure to its standing spot. */
-  reframe() { if (this.ready) this.#frame(); }
-
   #frame() {
     if (!this.height) return;
     const h = this.height;
@@ -707,18 +676,12 @@ export class AvatarStage {
 
   async load(url = MODEL_URL, onProgress) {
     this.modelUrl = url;   // so a wrong body in a room is one line away from being seen
-    this.swappedBody = SWAPPED_BODIES.has(url);
     const loader = this.#loader();
     this.#resetAvatar();
 
     const gltf = await loader.loadAsync(url, (e) => {
       if (onProgress && e.total) onProgress(Math.min(0.99, e.loaded / e.total));
     });
-
-    // Before anything reads a bone or a shape name: the pack bodies arrive with
-    // Mixamo bone names and ARKit morph names. The Rocketbox body is already
-    // spelled the way this file expects and is left untouched.
-    if (SWAPPED_BODIES.has(url)) installSwap(gltf.scene);
 
     this.avatar = gltf.scene;
     this.avatar.traverse((o) => {
@@ -804,17 +767,8 @@ export class AvatarStage {
 
     // animation set (loaded once, reused across avatars)
     this.mixer = new THREE.AnimationMixer(this.avatar);
-    // The clip sets are authored for the Rocketbox rig. Measured in the browser on
-    // the real GLB, binding them to a swapped body folds the character into a ball,
-    // both idle and idle_breathe. A swapped body therefore plays no clip and lives
-    // on the procedural layer alone, which drives bones by role.
-    const wantClips = SWAPPED_BODIES.has(url) ? null : clipsUrlFor(this.gender);
-    if (!wantClips) {
-      this.clips = {};
-      this.clipsKey = null;
-      this.baseAction = null;
-    }
-    if (wantClips && (!this.clips || this.clipsKey !== wantClips)) {
+    const wantClips = clipsUrlFor(this.gender);
+    if (!this.clips || this.clipsKey !== wantClips) {
       try {
         let clipGltf = null;
         try {
@@ -941,9 +895,7 @@ export class AvatarStage {
    * camera follows when she leaves the frame, and she walks back on her own.
    */
   walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
-    // A swapped body has no walk cycle: moving it would slide a figure with its
-    // arms in the bind pose across the room, which is worse than standing still.
-    if (!this.ready || !this.clips || this.swappedBody) return false;
+    if (!this.ready || !this.clips) return false;
     if (this.oneShot) return false;
     // Offsets are from her home spot, so a walk keeps her in the same part of the room.
     this.walk = { phase: 'out', t0: performance.now(), x: this.home.x + x, z: this.home.z + z, pauseMs };
@@ -1587,35 +1539,6 @@ export class AvatarStage {
     return { region: this.#classify(point), point };
   }
 
-  // One bone per role, resolved once per loaded model.
-  #lifeBone(role) {
-    if (this._lifeFor !== this.avatar) { this._lifeFor = this.avatar; this._lifeMap = {}; this._lifeOff = {}; }
-    const map = this._lifeMap;
-    if (role in map) return map[role];
-    let bone = null;
-    for (const name of LIFE_BONES[role] || []) {
-      bone = this.regions.get(name) || this.regions.get(normBone(name)) || null;
-      if (bone) break;
-    }
-    map[role] = bone;
-    return bone;
-  }
-
-  // Offset a bone on top of whatever the clip did to it, without drifting: last
-  // frame's offset is taken back before this frame's is added, so a bone the clip
-  // never touches still returns to its own value instead of creeping.
-  #lifeOffset(key, bone, o) {
-    const off = this._lifeOff || (this._lifeOff = {});
-    const prev = off[key] || { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 };
-    bone.position.x += (o.px || 0) - prev.px;
-    bone.position.y += (o.py || 0) - prev.py;
-    bone.position.z += (o.pz || 0) - prev.pz;
-    bone.rotation.x += (o.rx || 0) - prev.rx;
-    bone.rotation.y += (o.ry || 0) - prev.ry;
-    bone.rotation.z += (o.rz || 0) - prev.rz;
-    off[key] = { px: o.px || 0, py: o.py || 0, pz: o.pz || 0, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 };
-  }
-
   #classify(point) {
     const h = this.height || 1.7;
     const tmp = new THREE.Vector3();
@@ -1722,56 +1645,64 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
-    // Life on top of the clip. A baked idle moves the head and hands a few
+    // Life on top of the clip. The Rocketbox idle moves the head and hands a few
     // millimetres, which reads as a statue at phone size. A slow weight shift from
-    // one leg to the other, a breath and a drifting gaze cost three sines and no
+    // one leg to the other plus a slightly deeper breath costs two sines and no
     // animation, and the figure reads alive while it stands there.
-    // OFF for a swapped body until the drift is understood: the figure was sliding
-    // and then dropping to the floor on a phone, and a still figure is usable while
-    // a sliding one is not.
-    if (this.mixer && this.avatar && !this.seated && !this.swappedBody) {
-      // wall-clock, not accumulated dt: a slow phone must not slow the body down
+    if (this.mixer && this.avatar && this.regions && !this.seated) {
+      // wall-clock, not accumulated dt: a slow phone must not slow the sway down
       const t = performance.now() / 1000;
-      // two sines that never line up, so the shift drifts instead of repeating
-      const sway = Math.sin(t * 0.47) * 0.62 + Math.sin(t * 0.29 + 1.7) * 0.38;
-      const br = Math.sin(t * 1.27);
-      const breath = br > 0 ? br : br * 0.72;      // in a touch faster than out
-      const pel = this.#lifeBone('pelvis');
-      const sp1 = this.#lifeBone('spine');
-      const ch = this.#lifeBone('chest');
-      const neck = this.#lifeBone('neck');
-      const head = this.#lifeBone('head');
-      if (pel) this.#lifeOffset('pel', pel, { px: sway * 0.022, py: breath * 0.0018, rz: sway * 0.030 });
-      if (sp1) this.#lifeOffset('sp1', sp1, { rz: -sway * 0.034, rx: breath * 0.008 });
-      if (ch) this.#lifeOffset('chest', ch, { rz: -sway * 0.016, rx: breath * 0.012 });
-      if (neck) this.#lifeOffset('neck', neck, { rz: sway * 0.008 });
-      if (head) this.#lifeOffset('head', head, { rz: sway * 0.016, ry: Math.sin(t * 0.19 + 0.6) * 0.040, rx: -breath * 0.006 });
-
-      // Desk stance: the idle clip holds the arms out about half a metre from the
-      // spine, which reads as a mannequin behind a desk. Bring them in to the sides
-      // and a little forward: shoulder adduction plus a small forward swing, no
-      // elbow IK (a solved elbow bends backwards and looks broken). Standing still.
-      const stance = this.swappedBody ? true : (!this.walk && !this.oneShot);
-      // Measured on the swapped bodies: their bind pose holds the hands 38cm out
-      // from the shoulder line, so the Rocketbox numbers leave the arms flapping
-      // in the air. 0.70 rad brings a hand to 13cm from the shoulder, which is
-      // where an arm hangs. Their bones are mirrored, so the sign flips per side.
-      // Measured on a clean load of the GLB, per side, against the true bind pose:
-      // their hands sit 37cm out from the shoulder line, and 0.70 rad brings each
-      // one to 12cm, which is where a relaxed arm hangs. The rig is mirrored, so
-      // the same angle with the opposite sign on each side.
-      const armZ = this.swappedBody ? { L: 0.70, R: 0.70 } : { L: 0.10, R: 0.10 };
-      const armY = this.swappedBody ? 0 : 0.22;
-      for (const side of ['L', 'R']) {
-        const ua = this.#lifeBone(side === 'L' ? 'armL' : 'armR');
-        if (!ua) continue;
-        const sign = side === 'L' ? -1 : 1;
-        this.#lifeOffset('arm' + side, ua, {
-          rz: stance ? sign * armZ[side] : 0,
-          ry: stance ? (side === 'L' ? armY : -armY) : 0,
-          rx: breath * 0.007
-        });
+      const sway = Math.sin(t * 0.55);      // ~11 s: lean left, then right
+      const breath = Math.sin(t * 1.35);    // ~4.6 s: in, out
+      const pel = this.regions.get('Bip01_Pelvis');
+      const sp1 = this.regions.get('Bip01_Spine1');
+      const head = this.regions.get('Bip01_Head');
+      // Undo last frame's offset before adding this one: the mixer rewrites the
+      // bones the clip drives, but a bone it does not drive would otherwise drift
+      // a little further every frame.
+      const prev = this.idleLifeOffset || { px: 0, py: 0, pz: 0, psc: 1, spz: 0, sps: 1, hz: 0 };
+      if (pel) {
+        pel.position.x -= prev.px;
+        pel.position.y -= prev.py;
+        pel.rotation.z -= prev.pz;
+        pel.scale.y /= prev.psc;
       }
+      if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
+      if (head) head.rotation.z -= prev.hz;
+
+      const px = sway * 0.022;
+      const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
+      const pz = sway * 0.032;
+      const psc = 1;
+      const spz = -sway * 0.038;
+      const sps = 1 + breath * 0.009;
+      const hz = sway * 0.018;
+      if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
+      if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
+      if (head) head.rotation.z += hz;
+      this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
+    }
+
+    // Desk stance: the idle clip holds the arms out about half a metre from the
+    // spine, which reads as a mannequin behind a desk. Bring them in to the sides
+    // and a little forward: shoulder adduction plus a small forward swing, no elbow
+    // IK (a solved elbow bends backwards and looks broken). Standing still only.
+    if (this.mixer && this.regions && !this.seated && !this.walk && !this.oneShot) {
+      const prevArms = this.stanceOffset || {};
+      for (const side of ['L', 'R']) {
+        const ua = this.regions.get(`Bip01_${side}_UpperArm`);
+        if (!ua) continue;
+        const prev = prevArms[side] || { z: 0, y: 0 };
+        // undo last frame first, so a bone the clip does not drive cannot drift
+        ua.rotation.z -= prev.z;
+        ua.rotation.y -= prev.y;
+        const dz = -0.10;
+        const dy = side === 'L' ? 0.22 : -0.22;
+        ua.rotation.z += dz;
+        ua.rotation.y += dy;
+        prevArms[side] = { z: dz, y: dy };
+      }
+      this.stanceOffset = prevArms;
     }
 
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
