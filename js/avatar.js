@@ -6,6 +6,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ExpressionController, EXPRESSION_NAMES } from './expressions.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 const CLIPS_URL = 'assets/animations/female-clips.glb';
@@ -210,6 +214,31 @@ export class AvatarStage {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.05, 30);
+
+    // Ground-truth ambient occlusion. Without it the room has no contact shading at
+    // all and every prop looks pasted on the floor. OutputPass does the tone map and
+    // the colour conversion that renderer.render used to do.
+    try {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.gtao = new GTAOPass(this.scene, this.camera, 1, 1);
+      this.gtao.output = GTAOPass.OUTPUT.Default;
+      this.gtao.blendIntensity = 0.85;
+      this.gtao.updateGtaoMaterial({
+        radius: 0.30, distanceExponent: 1.0, thickness: 0.6, scale: 1.0,
+        samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false
+      });
+      this.gtao.updatePdMaterial({
+        lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4,
+        radiusExponent: 1, rings: 2, samples: 12
+      });
+      this.composer.addPass(this.gtao);
+      this.composer.addPass(new OutputPass());
+    } catch (e) {
+      console.warn('[gtao] falling back to the plain renderer', e);
+      this.composer = null;
+      this.gtao = null;
+    }
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -588,6 +617,7 @@ export class AvatarStage {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
+    if (this.composer) this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.#frame();
@@ -1556,7 +1586,8 @@ export class AvatarStage {
       this.focusAmount > 0.002 || this.gesture.until > performance.now() ||
       this.pointer.distanceToSquared(this.pointerTarget) > 1e-5;
     if (!busy && this.frameIndex % 2 === 1) return;
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   };
 
   #update(dt) {
