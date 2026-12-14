@@ -10,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=6';
+import { installSwap, retargetToBip, MIXAMO_IDLE_URL } from './avatar-swap.js?v=7';
 
 const MODEL_URL = 'assets/models/agent-layla.glb';
 // The HumanForge bodies, one per role. Each ships a Mixamo rig and ARKit shape
@@ -664,8 +664,11 @@ export class AvatarStage {
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.20) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
-    this.camera.position.set(0, h * 0.50, dist);
-    this.camera.lookAt(this.#lookX(), h * 0.47, 0);
+    // 10cm higher than the desk-height framing: the desk top is at 0.75 and the camera
+    // sat at 0.86, so the feet could never be in shot. The look target comes down with
+    // it, which keeps the head in frame.
+    this.camera.position.set(0, h * 0.50 + 0.10, dist);
+    this.camera.lookAt(this.#lookX(), h * 0.47 - 0.04, 0);
     this.baseDist = dist;
   }
 
@@ -1748,8 +1751,8 @@ export class AvatarStage {
     // follow the figure when it walks, so it never leaves the frame
     this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
     this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
-    this.camera.position.y = this.height * 0.50 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
+    this.camera.position.y = this.height * 0.50 + 0.10 + this.pointer.y * this.height * 0.012;
+    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47 - 0.04, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
@@ -1808,12 +1811,13 @@ export class AvatarStage {
         // are solved; after that the stored local rotations ride the spine's breathing.
         if ((this._armSolve = (this._armSolve || 0) + 1) < 120) {
           this.avatar.updateMatrixWorld(true);
-          const aim = (bone, tip, out, fore) => {
-            const from = new THREE.Vector3(), to = new THREE.Vector3();
-            bone.getWorldPosition(from);
-            tip.getWorldPosition(to);
+          const pelvis = this.regions.get('Bip01_Pelvis');
+          const hips = pelvis ? pelvis.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.95, 0);
+          const aimAt = (bone, tip, target) => {
+            const from = bone.getWorldPosition(new THREE.Vector3());
+            const to = tip.getWorldPosition(new THREE.Vector3());
             const dirNow = to.sub(from).normalize();
-            const want = new THREE.Vector3(out, -1, fore).normalize();
+            const want = target.clone().sub(from).normalize();
             const qDelta = new THREE.Quaternion().setFromUnitVectors(dirNow, want);
             const parentQ = new THREE.Quaternion(), worldQ = new THREE.Quaternion();
             bone.parent.getWorldQuaternion(parentQ);
@@ -1827,8 +1831,12 @@ export class AvatarStage {
             const hand = this.regions.get('Bip01_' + side + '_Hand');
             if (!ua || !fa || !hand) continue;
             const sgn = side === 'L' ? 1 : -1;
-            aim(ua, hand, sgn * 0.13, 0.02);
-            aim(fa, hand, sgn * 0.02, 0.06);
+            // Both hands are aimed at one height below the hips, not at one direction:
+            // this rig's right shoulder sits 22cm higher than its left, so a shared
+            // direction leaves the right hand 15cm higher. A shared target cannot.
+            const target = new THREE.Vector3(hips.x + sgn * 0.19, hips.y - 0.16, hips.z + 0.02);
+            aimAt(ua, hand, target);
+            aimAt(fa, hand, target.clone().setZ(target.z + 0.06));
           }
         }
         // The clip animates the thighs, so the narrower stance is multiplied onto the
