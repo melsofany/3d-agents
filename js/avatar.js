@@ -664,11 +664,10 @@ export class AvatarStage {
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
     const dH = (h * 0.20) / Math.tan(hFov / 2);
     const dist = Math.max(dV, dH);
-    // 10cm higher than the desk-height framing: the desk top is at 0.75 and the camera
-    // sat at 0.86, so the feet could never be in shot. The look target comes down with
-    // it, which keeps the head in frame.
-    this.camera.position.set(0, h * 0.50 + 0.10, dist);
-    this.camera.lookAt(this.#lookX(), h * 0.47 - 0.04 + (this.swappedBody ? 0.055 : 0), 0);
+    // Back to main's framing: the pack body is normalised to the old body's real 1.72m,
+    // so it needs no camera compensation of its own.
+    this.camera.position.set(0, h * 0.50, dist);
+    this.camera.lookAt(this.#lookX(), h * 0.47, 0);
     this.baseDist = dist;
   }
 
@@ -889,18 +888,17 @@ export class AvatarStage {
         this.height = (headY - lowest) * 1.08;
         // the first normalisation was measured on the pack's bent pose, which is
         // shorter than a standing figure, so the standing height sets the scale
-        // 1.69 is the height the Rocketbox bodies report, and the framing maths is built
-        // on it. The pack body is drawn 6% larger than the old one at that height (its
-        // bones reach further past the mesh), so it is normalised to 1.588 to occupy the
-        // same pixels: measured head-to-toe 180px against the old body's 180px.
-        const k = 1.588 / this.height;
+        // 1.72 is the height the old Rocketbox body really is, and the framing maths is
+        // built on it. The pack body is normalised to that real height rather than to a
+        // number picked to match an old screenshot: at 1.72 her legs clear the desk.
+        const k = 1.72 / this.height;
         if (Math.abs(k - 1) > 0.05) {
           this.avatar.scale.multiplyScalar(k);
           this.avatar.updateMatrixWorld(true);
           let l2 = Infinity;
           for (const b of feet) l2 = Math.min(l2, boneY(b));
           if (Number.isFinite(l2)) this.avatar.position.y -= (l2 - GROUND_Y);
-          this.height = 1.69;
+          this.height = 1.72;
         }
       }
       this.feetBones = feet;
@@ -1756,7 +1754,7 @@ export class AvatarStage {
     this.camFollowX = damp(this.camFollowX || 0, (this.avatar ? this.avatar.position.x : 0) * 0.6, 3.2, dt);
     this.camera.position.x = this.pointer.x * this.height * 0.035 + this.camFollowX;
     this.camera.position.y = this.height * 0.50 + 0.10 + this.pointer.y * this.height * 0.012;
-    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47 - 0.04 + (this.swappedBody ? 0.055 : 0), 0);
+    this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
 
     // optional close-up on the monitor so its text is readable on a phone
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);

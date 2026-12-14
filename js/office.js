@@ -40,7 +40,9 @@ const LAYOUT = {
   books: { x: 1.50, z: -1.90, ry: 0, w: 0.88 },
   window: { x: -0.86, y: 1.86, w: 1.30, h: 0.94 },
   // She stands behind her desk, not in the middle of the room.
-  home: { x: -0.34, z: -1.62 },
+  // 30cm forward of the old spot: at the pack body's real height this is where her
+  // legs and shoes clear the desk's front panel instead of hiding behind it.
+  home: { x: -0.34, z: -1.32 },
   art: { x: 0.44, y: 1.62, w: 0.66, h: 0.50 },
   // A small desk flag on a metal stand, on the desk's right corner: 23cm tall,
   // clear of the screen and of her.
