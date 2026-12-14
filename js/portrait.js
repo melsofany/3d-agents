@@ -2,24 +2,42 @@
 // use either one. The mouth opens from the audio level that app.js already passes in
 // through setLip(); js/audio.js and js/api.js are not touched.
 
-const IMG_URL = 'assets/portrait/noor.webp?v=2026-12-14p1';
-const IMG_W = 1086;
-const IMG_H = 950;
+const IMG_URL = 'assets/portrait/scene-office.webp?v=2026-12-14p7';
+const LOGO_URL = 'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6';
+// The mouth-open effect smears the lower lip on a still photo, so it is off for now.
+// The mouth stays as the photo shows it until a proper talking-head method is in place.
+const LIP_SYNC = false;
+const IMG_W = 1920;
+const IMG_H = 1280;
 // mouth in image pixels, measured on the source portrait
-const MOUTH_X = 530;
-const MOUTH_Y = 383;
-const LIP_X = 476;
-const LIP_Y = 384;
-const LIP_W = 108;
-const LIP_H = 24;
+const MOUTH_X = 576;
+const MOUTH_Y = 352;
+const LIP_X = 546;
+const LIP_Y = 350;
+const LIP_W = 60;
+const LIP_H = 18;
 // face centre used to place the picture in the viewport
-const ANCHOR_X = 510;
+const ANCHOR_X = 1250;
+// show the whole frame: fit the full picture inside the screen; the space around it is a blurred copy of the scene
+const SHOW_WHOLE = true;
+// wall clock on the empty back wall, in image pixels (shows the device's real time)
+// the wall clock in the scene: its white face is repainted and the live hands drawn on it
+const CLOCK_X = 910;
+const CLOCK_Y = 225;
+const CLOCK_R = 54;
+// desk flag with the company logo, in image pixels
+const FLAG_X = 866;
+const FLAG_Y = 700;
+const FLAG_W = 88;
+const FLAG_H = 80;
 
 export class PortraitStage {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.img = new Image();
+    this.logo = new Image();
+    this.logo.src = LOGO_URL;
     this.ready = false;
     this.scene = null;               // no 3D scene: office.js is skipped
     this.lip = 0;
@@ -102,7 +120,7 @@ export class PortraitStage {
     const ix = (clientX - rect.left - dx) / s;
     const iy = (clientY - rect.top - dy) / s;
     if (ix < 0 || ix > IMG_W || iy < 0 || iy > IMG_H) return null;
-    const region = iy < 430 ? 'head' : iy < 700 ? 'chest' : 'body';
+    const region = iy < 480 ? 'head' : iy < 800 ? 'chest' : 'body';
     return { region };
   }
 
@@ -127,6 +145,10 @@ export class PortraitStage {
 
   // cover the viewport by height and centre the face horizontally
   #layout() {
+    if (SHOW_WHOLE) {
+      const s = Math.min(this.cw / IMG_W, this.ch / IMG_H);
+      return { s, dx: (this.cw - IMG_W * s) / 2, dy: (this.ch - IMG_H * s) / 2 };
+    }
     const s = this.ch / IMG_H;
     const dx = this.cw / 2 - ANCHOR_X * s;
     return { s, dx, dy: 0 };
@@ -157,6 +179,14 @@ export class PortraitStage {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    if (SHOW_WHOLE) {
+      // blurred backdrop: the scene filling the screen behind the whole frame
+      const cs = Math.max(this.cw / IMG_W, this.ch / IMG_H);
+      ctx.save();
+      ctx.filter = 'blur(24px) brightness(0.7)';
+      ctx.drawImage(this.img, (this.cw - IMG_W * cs) / 2, (this.ch - IMG_H * cs) / 2, IMG_W * cs, IMG_H * cs);
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(this.cw / 2, this.ch / 2);
     ctx.rotate(sway);
@@ -167,9 +197,9 @@ export class PortraitStage {
     ctx.drawImage(this.img, 0, 0, IMG_W, IMG_H);
 
     const lip = this.lip;
-    if (lip > 0.03) {
+    if (LIP_SYNC && lip > 0.03) {
       // drop the jaw: dark mouth interior, then slide the lower lip down over it
-      const d = 7 * lip;                       // jaw drop in image pixels
+      const d = 5 * lip;                       // jaw drop in image pixels
       ctx.save();
       ctx.filter = 'blur(2px)';
       ctx.fillStyle = 'rgb(54,16,22)';
@@ -179,6 +209,79 @@ export class PortraitStage {
       ctx.restore();
       if (this.lipPatch) ctx.drawImage(this.lipPatch, LIP_X, LIP_Y + d);
     }
+    this.#drawClock();
+    ctx.restore();
+  }
+
+  // A desk flag with the company logo, standing on the desk at the right.
+  #drawFlag() {
+    const ctx = this.ctx;
+    const cx = FLAG_X + FLAG_W / 2;
+    const baseY = FLAG_Y + FLAG_H + 62;
+    ctx.save();
+    // base
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY, 36, 6, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,20,24,0.9)';
+    ctx.fill();
+    // pole
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, FLAG_Y + FLAG_H);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgb(200,200,208)';
+    ctx.stroke();
+    // card with the logo
+    ctx.beginPath();
+    ctx.rect(FLAG_X, FLAG_Y, FLAG_W, FLAG_H);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    if (this.logo.complete && this.logo.naturalWidth) {
+      ctx.drawImage(this.logo, FLAG_X + 4, FLAG_Y + 4, FLAG_W - 8, FLAG_H - 8);
+    }
+    ctx.restore();
+  }
+
+  // A wall clock on the empty back wall, showing the device's real time.
+  #drawClock() {
+    const ctx = this.ctx;
+    const now = new Date();
+    const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+    const min = now.getMinutes() + sec / 60;
+    const hr = (now.getHours() % 12) + min / 60;
+    const R = CLOCK_R;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CLOCK_X, CLOCK_Y, R, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgb(246,244,238)';
+    ctx.fill();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * 30) * Math.PI / 180 - Math.PI / 2;
+      const r1 = R * 0.8, r2 = R * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(CLOCK_X + Math.cos(a) * r1, CLOCK_Y + Math.sin(a) * r1);
+      ctx.lineTo(CLOCK_X + Math.cos(a) * r2, CLOCK_Y + Math.sin(a) * r2);
+      ctx.lineWidth = i % 3 === 0 ? 4 : 2;
+      ctx.strokeStyle = 'rgb(30,28,36)';
+      ctx.stroke();
+    }
+    const hand = (angle, len, width, color) => {
+      const a = angle * Math.PI / 180 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(CLOCK_X, CLOCK_Y);
+      ctx.lineTo(CLOCK_X + Math.cos(a) * len, CLOCK_Y + Math.sin(a) * len);
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    hand(hr * 30, R * 0.5, 5, 'rgb(30,28,36)');
+    hand(min * 6, R * 0.76, 3.2, 'rgb(30,28,36)');
+    hand(sec * 6, R * 0.84, 1.4, 'rgb(150,110,230)');
+    ctx.beginPath();
+    ctx.arc(CLOCK_X, CLOCK_Y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgb(30,28,36)';
+    ctx.fill();
     ctx.restore();
   }
 }
