@@ -3,9 +3,9 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage, modelUrlFor } from './avatar.js?v=2026-12-14p';
+import { AvatarStage, modelUrlFor } from './avatar.js';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-14p';
+import { mountOffice } from './office.js';
 import { AudioCache } from './audiocache.js';
 import { apiBase, setApiBase, setBridgeToken, bridgeToken, ttsOnServer, health, getTask, getActivity,
   searchWeb, warmUp, chatReply, bridgeStatus } from './api.js';
@@ -214,7 +214,6 @@ async function openAgent(id) {
 
   if (!stage) {
     stage = new AvatarStage($('#stage'));
-    window.__stage = stage;   // TEMP preview diagnostic
     // debug hook for automated checks only: ?debug exposes the stage on window
     if (location.search.includes('debug')) window.__stage = stage;
     if (location.search.includes('debug')) window.__send = send;
