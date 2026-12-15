@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v79-layla-materials';
+const VERSION = 'layla-v80-room-materials';
 const SHELL = [
   './',
   'index.html',
@@ -37,16 +37,25 @@ const SHELL = [
   'assets/env/shelf.glb',
   'assets/env/books.glb',
   'assets/env/hdri/night_interior_1k.hdr',
-  'assets/env/tex/floor.webp',
-  'assets/env/tex/floor_nor.webp',
-  'assets/env/tex/floor_arm.webp',
-  'assets/env/tex/wall.webp',
-  'assets/env/tex/wall_nor.webp',
-  'assets/env/tex/wall_arm.webp',
+  'assets/env/tex/4-floor.webp',
+  'assets/env/tex/5-floor_nor.webp',
+  'assets/env/tex/6-floor_arm.webp',
+  'assets/env/tex/7-wall.webp',
+  'assets/env/tex/8-wall_nor.webp',
+  'assets/env/tex/9-wall_arm.webp',
   'assets/env/tex/rug.webp',
   'assets/env/tex/rug_nor.webp',
   'assets/env/tex/rug_arm.webp',
   'assets/env/tex/window.webp',
+  'assets/env/tex/18-fabric.webp',
+  'assets/env/tex/19-fabric_nor.webp',
+  'assets/env/tex/20-fabric_arm.webp',
+  'assets/env/tex/21-wood.webp',
+  'assets/env/tex/22-wood_nor.webp',
+  'assets/env/tex/23-wood_arm.webp',
+  'assets/env/tex/2-metal.webp',
+  'assets/env/tex/metal_nor.webp',
+  'assets/env/tex/3-metal_arm.webp',
   'assets/audio/manifest.json',
   'manifest.webmanifest',
   'vendor/three.module.js',
