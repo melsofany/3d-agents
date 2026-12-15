@@ -86,14 +86,15 @@ const LAYOUT = {
   clock: { pos: [3.19, 2.02, -0.9], ry: -Math.PI / 2 },
   door: { pos: [1.5, 0, -2.78], ry: 0 },
   window: { pos: [-3.19, 1.55, 0.4], ry: Math.PI / 2 },
-  ceiling: { pos: [0, ROOM.h, 0], ry: 0 },
+  ceiling: { pos: [0, ROOM.h, 0], ry: 0, scale: [2, 1, 2] },
+  wall: { pos: [-1.6, 0, -2.75], ry: 0 },
   laptop: { pos: [-1.55, 0.76, -1.62], ry: Math.PI },
   notebook: { pos: [-0.95, 0.76, -1.5], ry: 0.3 }
 };
 
 const VIEWS = {
-  default: { pos: [-0.15, 1.5, 2.35], target: [-1.5, 1.15, -1.9], fov: 58 },
-  close: { pos: [-0.35, 1.35, 0.55], target: [-1.5, 0.95, -1.7], fov: 50 }
+  default: { pos: [0.1, 1.55, 2.45], target: [-1.1, 1.05, -1.7], fov: 62 },
+  close: { pos: [0.15, 1.25, 1.15], target: [-1.45, 0.8, -1.55], fov: 48 }
 };
 
 
@@ -322,19 +323,19 @@ function buildShell(scene, tex) {
 }
 
 function addLights(scene) {
-  const hemi = new THREE.HemisphereLight(0x6b5745, 0x1a1512, 0.55);
+  const hemi = new THREE.HemisphereLight(0x8a7360, 0x241b15, 1.15);
   scene.add(hemi);
 
   // The ceiling coves are the room's own light: three warm points under the slab.
   const cove = [[-1.8, 2.72, -1.4], [1.8, 2.72, -1.4], [0, 2.72, 1.6]];
   for (const [x, y, z] of cove) {
-    const l = new THREE.PointLight(0xffc48a, 9, 7, 2);
+    const l = new THREE.PointLight(0xffc48a, 16, 8, 2);
     l.position.set(x, y, z);
     scene.add(l);
   }
 
   // Daylight through the window, from the left wall.
-  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.55);
+  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.9);
   sun.position.set(-5, 3.2, 1.5);
   sun.target.position.set(0.5, 0.8, -0.5);
   sun.castShadow = true;
@@ -360,7 +361,7 @@ export async function mount() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.25;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -387,6 +388,7 @@ export async function mount() {
       if (where) {
         pivot.position.set(...where.pos);
         pivot.rotation.y = where.ry || 0;
+        if (where.scale) pivot.scale.set(...where.scale);
       }
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
@@ -405,6 +407,15 @@ export async function mount() {
     }));
 
   await Promise.all(Object.entries(MODELS).map(([k, p]) => load(k, p)));
+
+  // The wall is a single 3 m panel, so a second copy closes the back of the room.
+  const wallPanel = scene.getObjectByName('wall');
+  if (wallPanel) {
+    const twin = wallPanel.clone(true);
+    twin.name = 'wall2';
+    twin.position.set(1.6, 0, -2.75);
+    scene.add(twin);
+  }
 
   const clock = new THREE.Clock();
   function frame() {
