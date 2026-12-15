@@ -243,7 +243,7 @@ function buildReferenceBookcase(mats) {
   // Real walnut, not a flat brown: the shelf boards carry the same grain as the desk.
   const wood = mats.wood;
   const recess = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.88, map: mats.wood.map, mapIntensity: 0.35 });
-  const light = new THREE.MeshBasicMaterial({ color: 0xffc585, toneMapped: false });
+  const light = new THREE.MeshBasicMaterial({ color: 0x7a5c3d, toneMapped: false });
   const bookColors = [0xd7cec0, 0x29282a, 0xb4aa99, 0xede7dc, 0x5d5348, 0x97918a];
   const box = (w, h, d, x, y, z, mat) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -269,7 +269,7 @@ function buildReferenceBookcase(mats) {
       x += width + 0.008;
     }
   }
-  const glow = new THREE.PointLight(0xffc384, 1.1, 2.2, 2);
+  const glow = new THREE.PointLight(0xffc384, 0.5, 2.0, 2);
   glow.position.set(0, 2.3, 0.15); g.add(glow);
   g.position.set(LAYOUT.shelf.x, 0, -1.93);
   return g;
@@ -724,7 +724,7 @@ function buildRoom(stage, { models, tex }) {
     shelfBox.max.z - 0.03
   );
   room.add(warmStrip);
-  const shelfGlow = new THREE.PointLight(0xffcf9e, 1.1, 2.4, 2);
+  const shelfGlow = new THREE.PointLight(0xffcf9e, 0.55, 2.2, 2);
   shelfGlow.position.set(warmStrip.position.x, warmStrip.position.y - 0.06, warmStrip.position.z + 0.12);
   room.add(shelfGlow);
 
@@ -1533,4 +1533,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-                                                       }
+             }
