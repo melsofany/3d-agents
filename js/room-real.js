@@ -1,0 +1,383 @@
+// Real room: the fourteen GLB models Ahmed sent, dressed with photographic CC0
+// materials and laid out to match the panorama the room was built from.
+// Standalone page: room-real.html?view=default|close
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const BASE = './assets/room/';
+
+// Model files, kept at their real metric size (Y up, metres).
+const MODELS = {
+  desk: 'models/Desk_HighDetail.glb',
+  chair: 'models/Chair_HighDetail.glb',
+  sofa: 'models/Sofa_HighDetail.glb',
+  shelf: 'models/Bookshelf_HighDetail.glb',
+  table: 'models/CoffeeTable_HighDetail.glb',
+  rug: 'models/Rug_HighDetail.glb',
+  plant: 'models/Plant_HighDetail.glb',
+  ceiling: 'models/Ceiling_HighDetail.glb',
+  wall: 'models/Wall_HighDetail.glb',
+  window: 'models/Window_HighDetail.glb',
+  door: 'models/Door_HighDetail.glb',
+  clock: 'models/Clock_HighDetail.glb',
+  laptop: 'models/Laptop_HighDetail.glb',
+  notebook: 'models/Notebook_HighDetail.glb'
+};
+
+// Photographic sets. Poly Haven ships an ARM map (R = AO, G = roughness,
+// B = metalness); ambientCG ships roughness and metalness as separate greyscale
+// maps and no AO, so those two are used on their own.
+const TEX = {
+  walnut: { diff: 'tex/walnut_diff.jpg', nor: 'tex/walnut_nor.jpg', arm: 'tex/walnut_arm.jpg' },
+  plaster: { diff: 'tex/plaster_diff.jpg', nor: 'tex/plaster_nor.jpg', arm: 'tex/plaster_arm.jpg' },
+  leather: { diff: 'tex/leather_color.jpg', nor: 'tex/leather_nor.jpg', rough: 'tex/leather_rough.jpg' },
+  fabric: { diff: 'tex/fabric_color.jpg', nor: 'tex/fabric_nor.jpg', rough: 'tex/fabric_rough.jpg' },
+  metal: { diff: 'tex/metal_dark_color.jpg', nor: 'tex/metal_dark_nor.jpg', rough: 'tex/metal_dark_rough.jpg', metal: 'tex/metal_dark_metal.jpg' },
+  brass: { diff: 'tex/metal_brass_color.jpg', nor: 'tex/metal_brass_nor.jpg', rough: 'tex/metal_brass_rough.jpg', metal: 'tex/metal_brass_metal.jpg' }
+};
+
+// How many metres one tile of each material covers in the real world. This is
+// what keeps the walnut on the desk reading differently from the walnut on the
+// bookshelf: the repeat is worked out per mesh from its own size.
+const TILE = { walnut: 0.85, plaster: 1.6, leather: 0.42, fabric: 0.65, metal: 0.5, brass: 0.35 };
+
+// Material name inside the GLBs -> texture family. Names are left as they came
+// out of the generator so a whole family can be swapped in one line.
+const FAMILY = {
+  Walnut_Dark: 'walnut',
+  Walnut_Medium: 'walnut',
+  Plaster_Charcoal: 'plaster',
+  Pot_Charcoal: 'plaster',
+  Leather_Black: 'leather',
+  Leather_DarkGrey: 'leather',
+  Cushion_Grey: 'fabric',
+  Rug_Charcoal: 'fabric',
+  Rug_Border: 'fabric',
+  Metal_Black: 'metal',
+  Black_Metal: 'metal',
+  Metal_Chrome: 'metal',
+  Brass: 'brass',
+  Glass: 'glass',
+  Leaf_Green: 'leaf',
+  Leaf_Dark: 'leaf',
+  Stem_Green: 'stem',
+  Soil: 'soil',
+  LED_Warm: 'emissive',
+  Spot_Warm: 'emissive'
+};
+
+// Room shell, metres. The panorama was shot from the desk corner looking across
+// to the sofa, so the desk sits against the back wall on the left and the sofa
+// runs along the right-hand wall.
+const ROOM = { w: 6.4, d: 5.6, h: 2.9 };
+const HALF_W = ROOM.w / 2;
+const HALF_D = ROOM.d / 2;
+
+// Where each piece stands. pos is the centre of its footprint on the floor, ry
+// the turn around the vertical axis.
+const LAYOUT = {
+  desk: { pos: [-1.55, 0, -1.75], ry: 0 },
+  chair: { pos: [-1.55, 0, -0.85], ry: Math.PI },
+  shelf: { pos: [-2.35, 0, -2.55], ry: 0 },
+  sofa: { pos: [2.15, 0, 0.35], ry: -Math.PI / 2 },
+  table: { pos: [0.75, 0, 0.55], ry: 0 },
+  rug: { pos: [0.75, 0, 0.55], ry: 0 },
+  plant: { pos: [-2.6, 0, 1.9], ry: 0.4 },
+  clock: { pos: [3.19, 2.02, -0.9], ry: -Math.PI / 2 },
+  door: { pos: [1.5, 0, -2.78], ry: 0 },
+  window: { pos: [-3.19, 1.55, 0.4], ry: Math.PI / 2 },
+  ceiling: { pos: [0, ROOM.h, 0], ry: 0 },
+  laptop: { pos: [-1.55, 0.76, -1.62], ry: Math.PI },
+  notebook: { pos: [-0.95, 0.76, -1.5], ry: 0.3 }
+};
+
+const VIEWS = {
+  default: { pos: [-0.15, 1.5, 2.35], target: [-1.5, 1.15, -1.9], fov: 58 },
+  close: { pos: [-0.35, 1.35, 0.55], target: [-1.5, 0.95, -1.7], fov: 50 }
+};
+
+const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
+
+function loadTexture(path, srgb) {
+  return new Promise((resolve, reject) => {
+    texLoader.load(BASE + path, (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      resolve(t);
+    }, undefined, reject);
+  });
+}
+
+async function loadTextures() {
+  const out = {};
+  for (const [fam, set] of Object.entries(TEX)) {
+    out[fam] = {};
+    for (const [slot, path] of Object.entries(set)) {
+      out[fam][slot] = await loadTexture(path, slot === 'diff');
+    }
+  }
+  return out;
+}
+
+// One material per mesh so each gets its own repeat: the walnut grain on the
+// desk top and on a bookshelf board have to sit at the same real-world scale.
+function dressMesh(mesh, tex, size) {
+  const src = mesh.material;
+  const name = (src && src.name) || '';
+  const fam = FAMILY[name] || null;
+  const span = Math.max(size.x, size.y, size.z) || 1;
+
+  if (fam === 'glass') {
+    mesh.material = new THREE.MeshPhysicalMaterial({
+      color: 0xdfe7ef, metalness: 0, roughness: 0.05,
+      transmission: 1, thickness: 0.01, ior: 1.45,
+      transparent: true, opacity: 0.35, side: THREE.DoubleSide
+    });
+    return name + ' -> glass';
+  }
+  if (fam === 'emissive') {
+    mesh.material = new THREE.MeshStandardMaterial({
+      color: 0xffd9a8, emissive: 0xffc98a, emissiveIntensity: 2.2, roughness: 1
+    });
+    return name + ' -> emissive';
+  }
+  if (fam === 'leaf' || fam === 'stem' || fam === 'soil') {
+    // No CC0 monstera foliage was supplied, so the plant keeps flat colours with
+    // a little roughness variation from the fabric map. Temporary.
+    const base = fam === 'soil' ? 0x2a1f16 : fam === 'stem' ? 0x3d4a24 : 0x3f5c2c;
+    mesh.material = new THREE.MeshStandardMaterial({ color: base, roughness: 0.75, metalness: 0 });
+    return name + ' -> placeholder ' + fam;
+  }
+  if (!fam) {
+    // Books and anything else without a photographic match keep their own colour.
+    mesh.material = new THREE.MeshStandardMaterial({
+      color: src ? src.color.clone() : 0x888888, roughness: 0.7, metalness: 0.05
+    });
+    return name + ' -> flat';
+  }
+
+  const set = tex[fam];
+  const rep = Math.max(1, span / TILE[fam]);
+  const map = set.diff.clone();
+  map.needsUpdate = true;
+  map.repeat.set(rep, rep);
+  const nor = set.nor.clone();
+  nor.needsUpdate = true;
+  nor.repeat.set(rep, rep);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map,
+    normalMap: nor,
+    color: 0xffffff,
+    roughness: fam === 'metal' || fam === 'brass' ? 0.55 : 0.85,
+    metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
+  });
+  if (set.arm) {
+    const arm = set.arm.clone();
+    arm.needsUpdate = true;
+    arm.repeat.set(rep, rep);
+    mat.roughnessMap = arm;
+    mat.metalnessMap = arm;
+    mat.aoMap = arm;
+    mat.aoMapIntensity = 0.8;
+  }
+  if (set.rough) {
+    const r = set.rough.clone();
+    r.needsUpdate = true;
+    r.repeat.set(rep, rep);
+    mat.roughnessMap = r;
+  }
+  if (set.metal) {
+    const m = set.metal.clone();
+    m.needsUpdate = true;
+    m.repeat.set(rep, rep);
+    mat.metalnessMap = m;
+  }
+  mesh.material = mat;
+  return name + ' -> ' + fam + ' x' + rep.toFixed(1);
+}
+
+function prepare(gltf, key) {
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+
+  // Sit the piece on the floor and centre its footprint, whatever the file's
+  // own origin happened to be.
+  const pivot = new THREE.Group();
+  pivot.name = key;
+  root.position.x -= centre.x;
+  root.position.z -= centre.z;
+  root.position.y -= box.min.y;
+  pivot.add(root);
+  pivot.userData.size = size;
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  return { pivot, size, box };
+}
+
+function buildShell(scene, tex) {
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: tex.plaster.diff.clone(),
+    normalMap: tex.plaster.nor.clone(),
+    roughnessMap: tex.plaster.arm.clone(),
+    metalnessMap: tex.plaster.arm.clone(),
+    aoMap: tex.plaster.arm.clone(),
+    color: 0x9a948e, roughness: 1, metalness: 0, side: THREE.DoubleSide
+  });
+  wallMat.map.repeat.set(ROOM.w / TILE.plaster, ROOM.h / TILE.plaster);
+  wallMat.normalMap.repeat.copy(wallMat.map.repeat);
+  wallMat.roughnessMap.repeat.copy(wallMat.map.repeat);
+  wallMat.metalnessMap.repeat.copy(wallMat.map.repeat);
+  wallMat.aoMap.repeat.copy(wallMat.map.repeat);
+
+  const walls = new THREE.Group();
+  walls.name = 'shell';
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.h), wallMat);
+  back.position.set(0, ROOM.h / 2, -HALF_D);
+  const front = back.clone();
+  front.position.z = HALF_D;
+  front.rotation.y = Math.PI;
+  const left = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.d, ROOM.h), wallMat);
+  left.position.set(-HALF_W, ROOM.h / 2, 0);
+  left.rotation.y = Math.PI / 2;
+  const right = left.clone();
+  right.position.x = HALF_W;
+  right.rotation.y = -Math.PI / 2;
+  for (const m of [back, front, left, right]) {
+    m.receiveShadow = true;
+    walls.add(m);
+  }
+
+  // Floor: the walnut set at a wide repeat stands in for the dark boards.
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: tex.walnut.diff.clone(),
+    normalMap: tex.walnut.nor.clone(),
+    roughnessMap: tex.walnut.arm.clone(),
+    metalnessMap: tex.walnut.arm.clone(),
+    aoMap: tex.walnut.arm.clone(),
+    color: 0x6d5a49, roughness: 0.72, metalness: 0.03
+  });
+  const fr = 8;
+  floorMat.map.repeat.set(fr, fr);
+  floorMat.normalMap.repeat.set(fr, fr);
+  floorMat.roughnessMap.repeat.set(fr, fr);
+  floorMat.metalnessMap.repeat.set(fr, fr);
+  floorMat.aoMap.repeat.set(fr, fr);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  walls.add(floor);
+
+  scene.add(walls);
+  return walls;
+}
+
+function addLights(scene) {
+  const hemi = new THREE.HemisphereLight(0x6b5745, 0x1a1512, 0.55);
+  scene.add(hemi);
+
+  // The ceiling coves are the room's own light: three warm points under the slab.
+  const cove = [[-1.8, 2.72, -1.4], [1.8, 2.72, -1.4], [0, 2.72, 1.6]];
+  for (const [x, y, z] of cove) {
+    const l = new THREE.PointLight(0xffc48a, 9, 7, 2);
+    l.position.set(x, y, z);
+    scene.add(l);
+  }
+
+  // Daylight through the window, from the left wall.
+  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.55);
+  sun.position.set(-5, 3.2, 1.5);
+  sun.target.position.set(0.5, 0.8, -0.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -6;
+  sun.shadow.camera.right = 6;
+  sun.shadow.camera.top = 6;
+  sun.shadow.camera.bottom = -6;
+  sun.shadow.bias = -0.0006;
+  scene.add(sun, sun.target);
+
+  const deskLamp = new THREE.SpotLight(0xffb877, 14, 4.5, 0.75, 0.45, 2);
+  deskLamp.position.set(-1.2, 2.0, -1.2);
+  deskLamp.target.position.set(-1.55, 0.8, -1.75);
+  deskLamp.castShadow = true;
+  scene.add(deskLamp, deskLamp.target);
+}
+
+export async function mount() {
+  const canvas = document.getElementById('room');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0908);
+
+  const view = new URLSearchParams(location.search).get('view') || 'default';
+  const v = VIEWS[view] || VIEWS.default;
+  const camera = new THREE.PerspectiveCamera(v.fov, window.innerWidth / window.innerHeight, 0.05, 60);
+  camera.position.set(...v.pos);
+  camera.lookAt(new THREE.Vector3(...v.target));
+
+  const tex = await loadTextures();
+  buildShell(scene, tex);
+  addLights(scene);
+
+  const report = { models: {}, materials: [] };
+  const load = (key, path) => new Promise((resolve, reject) => {
+    loader.load(BASE + path, (gltf) => {
+      const { pivot, size } = prepare(gltf, key);
+      const where = LAYOUT[key];
+      if (where) {
+        pivot.position.set(...where.pos);
+        pivot.rotation.y = where.ry || 0;
+      }
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) {
+          const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+          const line = dressMesh(o, tex, s);
+          if (!report.materials.includes(line)) report.materials.push(line);
+        }
+      });
+      scene.add(pivot);
+      report.models[key] = {
+        size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)],
+        pos: where ? where.pos : null
+      };
+      resolve(pivot);
+    }, undefined, reject);
+  });
+
+  await Promise.all(Object.entries(MODELS).map(([k, p]) => load(k, p)));
+
+  const clock = new THREE.Clock();
+  function frame() {
+    clock.getDelta();
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  frame();
+
+  window.__room = { scene, camera, renderer, report, THREE };
+  window.__roomReady = true;
+  return window.__room;
+}
+
+mount().catch((e) => {
+  console.error('[room-real]', e);
+  window.__roomError = String(e && e.message ? e.message : e);
+});
