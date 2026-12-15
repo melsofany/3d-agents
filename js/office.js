@@ -17,7 +17,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-15look-materials1';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { buildRoomArchitecture, buildLounge } from './office-details.js?v=2026-12-15room-materials1';
 
 const BASE = 'assets/env/';
 
@@ -50,10 +52,19 @@ const MODELS = {
   plantSmall: 'plant-small.glb'
 };
 
+// Every surface is a photographed material from ambientCG (CC0, no attribution
+// required, free for commercial use): albedo, normal and a packed AO/roughness/
+// metalness map, exactly like the Poly Haven sets the room shipped with, only at a
+// real resolution instead of a 1K placeholder.
+// NOTE: the numeric prefixes are the names the GitHub web uploader gave these files.
+// They should be renamed to floor/wall/fabric/wood/metal before this merges.
 const TEX = {
-  floor: ['tex/floor.webp', 'tex/floor_nor.webp', 'tex/floor_arm.webp'],
-  wall: ['tex/wall.webp', 'tex/wall_nor.webp', 'tex/wall_arm.webp'],
-  rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp']
+  floor: ['tex/4-floor.webp', 'tex/5-floor_nor.webp', 'tex/6-floor_arm.webp'],
+  wall: ['tex/7-wall.webp', 'tex/8-wall_nor.webp', 'tex/9-wall_arm.webp'],
+  rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp'],
+  fabric: ['tex/18-fabric.webp', 'tex/19-fabric_nor.webp', 'tex/20-fabric_arm.webp'],
+  wood: ['tex/21-wood.webp', 'tex/22-wood_nor.webp', 'tex/23-wood_arm.webp'],
+  metal: ['tex/2-metal.webp', 'tex/metal_nor.webp', 'tex/3-metal_arm.webp']
 };
 
 // A warm, dark interior rather than a daylight exterior: the room's own LED coves
@@ -71,19 +82,74 @@ function loader() {
   return l;
 }
 
-function pbrTextures(tl, [map, nor, arm], { repeat = 1 } = {}) {
-  const set = (t, colorSpace) => {
+function pbrTextures(tl, [map, nor, arm], { repeat = 1, repeatX = null, repeatY = null, aniso = 8 } = {}) {
+  const rx = repeatX ?? repeat;
+  const ry = repeatY ?? repeat;
+  const set = (t, colorSpace, sx, sy) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(repeat, repeat);
+    t.repeat.set(sx, sy);
     t.colorSpace = colorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = aniso;
     return t;
   };
-  const diffuse = set(tl.load(BASE + map), THREE.SRGBColorSpace);
-  const normal = set(tl.load(BASE + nor), THREE.NoColorSpace);
-  // Poly Haven packs AO (R), roughness (G) and metalness (B) into one map.
-  const armMap = set(tl.load(BASE + arm), THREE.NoColorSpace);
+  const diffuse = set(tl.load(BASE + map), THREE.SRGBColorSpace, rx, ry);
+  const normal = set(tl.load(BASE + nor), THREE.NoColorSpace, rx, ry);
+  // AO (R), roughness (G) and metalness (B) packed into one map, as before.
+  const armMap = set(tl.load(BASE + arm), THREE.NoColorSpace, rx, ry);
   return { diffuse, normal, arm: armMap };
+}
+
+// A material set built from the photographed textures. Tiles are sized in metres
+// (a parquet tile is ~2.2 m, a plaster patch ~2.4 m), so the grain and the plaster
+// mottle read at the right scale instead of looking like wallpaper.
+function roomMaterials(tex) {
+  const floorT = pbrTextures(tex, TEX.floor, { repeat: ROOM.width / 2.2, aniso: 8 });
+  // The parquet keeps its own albedo: a white tint lets the photographed wood
+  // colour through, where the old flat tint turned it into orange plastic.
+  const floor = new THREE.MeshPhysicalMaterial({
+    map: floorT.diffuse, normalMap: floorT.normal,
+    roughnessMap: floorT.arm, aoMap: floorT.arm,
+    roughness: 1.0, metalness: 0.0, color: 0x9b8574,
+    clearcoat: 0.0, clearcoatRoughness: 0.5
+  });
+  floor.normalScale.set(1.0, 1.0);
+
+  // Painted plaster, tinted down to the room's charcoal. The normal map is what
+  // stops the wall reading as a flat fill under the LED coves.
+  const wallT = pbrTextures(tex, TEX.wall, {
+    repeatX: ROOM.width / 2.4, repeatY: ROOM.height / 2.4, aniso: 8
+  });
+  const wall = new THREE.MeshStandardMaterial({
+    map: wallT.diffuse, normalMap: wallT.normal,
+    aoMap: wallT.arm, roughnessMap: wallT.arm, metalnessMap: wallT.arm,
+    roughness: 1, metalness: 0, color: 0x3c3a3d, side: THREE.DoubleSide
+  });
+
+  // Dark walnut for the desk, the bookcases and the door.
+  const woodT = pbrTextures(tex, TEX.wood, { repeat: 1.4, aniso: 8 });
+  const wood = new THREE.MeshStandardMaterial({
+    map: woodT.diffuse, normalMap: woodT.normal,
+    roughnessMap: woodT.arm, aoMap: woodT.arm,
+    roughness: 0.62, metalness: 0.0, color: 0xb9a894
+  });
+
+  // Upholstery weave for the sofa and the cushions.
+  const fabricT = pbrTextures(tex, TEX.fabric, { repeat: 2.2, aniso: 8 });
+  const fabric = new THREE.MeshStandardMaterial({
+    map: fabricT.diffuse, normalMap: fabricT.normal,
+    roughnessMap: fabricT.arm, aoMap: fabricT.arm,
+    roughness: 0.94, metalness: 0.0, color: 0x6d737f
+  });
+
+  // Brushed steel for the chair base, the table legs and the door handle.
+  const metalT = pbrTextures(tex, TEX.metal, { repeat: 1.2, aniso: 4 });
+  const metal = new THREE.MeshStandardMaterial({
+    map: metalT.diffuse, normalMap: metalT.normal,
+    roughnessMap: metalT.arm, metalnessMap: metalT.arm, aoMap: metalT.arm,
+    roughness: 1.0, metalness: 1.0, color: 0x9fa5ad
+  });
+
+  return { floor, wall, wood, fabric, metal };
 }
 
 async function loadAssets() {
@@ -165,10 +231,11 @@ function disposeTree(root, keep = []) {
 
 /* ------------------------------------------------------------ the room */
 
-function buildReferenceBookcase() {
+function buildReferenceBookcase(mats) {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x3a2115, roughness: 0.57 });
-  const recess = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.85 });
+  // Real walnut, not a flat brown: the shelf boards carry the same grain as the desk.
+  const wood = mats.wood;
+  const recess = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.88, map: mats.wood.map, mapIntensity: 0.35 });
   const light = new THREE.MeshBasicMaterial({ color: 0xffc585, toneMapped: false });
   const bookColors = [0xd7cec0, 0x29282a, 0xb4aa99, 0xede7dc, 0x5d5348, 0x97918a];
   const box = (w, h, d, x, y, z, mat) => {
@@ -201,10 +268,10 @@ function buildReferenceBookcase() {
   return g;
 }
 
-function buildReferenceDesk() {
+function buildReferenceDesk(mats) {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6545, map: woodGrainTexture('horizontal'), roughness: 0.50, metalness: 0.01 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x20140f, roughness: 0.66 });
+  const wood = mats.wood;
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d1410, roughness: 0.7, map: mats.wood.map, mapIntensity: 0.4 });
   const box = (w, h, d, x, y, z, mat = wood) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -219,10 +286,11 @@ function buildReferenceDesk() {
   return g;
 }
 
-function buildReferenceChair() {
+function buildReferenceChair(mats) {
   const g = new THREE.Group();
+  // Black leather keeps its own look; the base and the arms are real brushed steel.
   const leather = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.58 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.35, metalness: 0.75 });
+  const metal = mats.metal;
   const box = (w, h, d, x, y, z, mat) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -249,18 +317,10 @@ function buildReferenceChair() {
 function buildRoom(stage, { models, tex }) {
   const room = new THREE.Group();
   room.name = 'office';
+  const mats = roomMaterials(tex);
 
   // Floor: real herringbone parquet, tiled at a room-scale board size.
-  const f = pbrTextures(tex, TEX.floor, { repeat: 5 });
-  // Polished parquet: a little less rough and a little more of the room in it, so
-  // the window and the bright wall leave a soft sheen on the foreground floor
-  // instead of a flat orange field.
-  const floorMat = new THREE.MeshPhysicalMaterial({
-    map: f.diffuse, normalMap: f.normal,
-    roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.84, metalness: 0.01, color: 0x70513a,
-    clearcoat: 0.0, clearcoatRoughness: 0.5
-  });
+  const floorMat = mats.floor;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.z = ROOM.centerZ;
@@ -271,13 +331,8 @@ function buildRoom(stage, { models, tex }) {
   floorMat.envMapIntensity = 0.0;
   room.add(floor);
 
-  // Walls: painted plaster, kept dark so the character and the window carry it.
-  const w = pbrTextures(tex, TEX.wall, { repeat: 7 });
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: w.diffuse, normalMap: w.normal,
-    aoMap: w.arm, roughnessMap: w.arm, metalnessMap: w.arm,
-    roughness: 1, metalness: 0, color: 0x29282a, side: THREE.DoubleSide
-  });
+  // Walls: photographed plaster, kept dark so the character and the window carry it.
+  const wallMat = mats.wall;
   const back = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.height), wallMat);
   back.position.set(0, ROOM.height / 2, ROOM.backZ);
   back.receiveShadow = true;
@@ -292,7 +347,7 @@ function buildRoom(stage, { models, tex }) {
   }
 
   // Wood slats, the illuminated AL-KHEDIVI sign, full room shell and curved coves.
-  room.add(buildRoomArchitecture());
+  room.add(buildRoomArchitecture(mats));
 
   // Window: a night city view, framed into the left end of the back wall.
   const win = LAYOUT.window;
@@ -442,7 +497,7 @@ function buildRoom(stage, { models, tex }) {
   room.add(stack);
 
   // Rug: a wool carpet, thin enough to sit under the feet without a gap.
-  const r = pbrTextures(tex, TEX.rug, { repeat: 1 });
+  const r = pbrTextures(tex, TEX.rug, { repeat: 1, aniso: 8 });
   // Wool under a window: it should read as a lit fabric with a visible weave, not
   // as a black hole in the floor. A brighter tint and a touch of environment do it.
   const rugMat = new THREE.MeshStandardMaterial({
@@ -501,7 +556,7 @@ function buildRoom(stage, { models, tex }) {
   room.add(buildSocket());
 
   // Furniture.
-  const desk = buildReferenceDesk();
+  const desk = buildReferenceDesk(mats);
   // a touch more of the room in the desk top, so the window and the screen leave a
   // faint reflection on it instead of a dead grey surface
   dressMaterials(desk, { cast: true, receive: true, env: 1.12 });
@@ -541,7 +596,7 @@ function buildRoom(stage, { models, tex }) {
   gap.rotation.y = LAYOUT.desk.ry;
   room.add(gap);
 
-  const chair = buildReferenceChair();
+  const chair = buildReferenceChair(mats);
   dressMaterials(chair, { cast: true, receive: true, env: 0.9 });
   room.add(chair);
   // Where the seat actually is: the chair's own centre, not the spot we placed it
@@ -555,15 +610,15 @@ function buildRoom(stage, { models, tex }) {
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
   // A dark L-shaped conversation sofa and a glass coffee table on the right.
-  room.add(buildLounge(LAYOUT.lounge));
+  room.add(buildLounge(LAYOUT.lounge, mats));
 
-  const shelf = buildReferenceBookcase();
+  const shelf = buildReferenceBookcase(mats);
   shelf.scale.x = 0.92;
   room.add(shelf);
 
   // The reference has a second, slimmer lit book bay just to the right of the sign.
   // A scaled companion shelf fills that otherwise blank wall without crossing the desk.
-  const rightShelf = buildReferenceBookcase();
+  const rightShelf = buildReferenceBookcase(mats);
   rightShelf.position.set(1.90, 0, -1.93);
   rightShelf.scale.set(0.82, 1, 1);
   room.add(rightShelf);
@@ -1278,6 +1333,122 @@ function applyLighting(stage, hdri) {
   if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.2 : 1.05;
 }
 
+/* ---------------------------------------------------------- post effects */
+
+// Film grain and a vignette, run after the tone map so they sit in display space
+// where film grain actually lives. The grain is monochrome and weaker in the
+// highlights, the way a real emulsion behaves.
+const GrainVignetteShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGrain: { value: 0.045 },
+    uVignette: { value: 0.55 },
+    uAspect: { value: 1 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uGrain;
+    uniform float uVignette;
+    uniform float uAspect;
+    varying vec2 vUv;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+      // one grain sample per pixel, re-seeded every frame, and damped in the lights
+      float n = hash(vUv * vec2(1920.0 * uAspect, 1920.0) + fract(uTime) * 91.7) - 0.5;
+      c.rgb += n * uGrain * (1.0 - 0.7 * clamp(luma, 0.0, 1.0));
+      // vignette: an ellipse that matches the frame, so it darkens the corners of a
+      // phone screen the way a lens does and leaves the middle alone
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+      float d = length(p) / length(vec2(0.5 * uAspect, 0.5));
+      float v = smoothstep(0.35, 1.0, d);
+      c.rgb *= mix(1.0, 1.0 - 0.42 * v, uVignette);
+      gl_FragColor = vec4(c.rgb, c.a);
+    }
+  `
+};
+
+// The room's photographic finish. It rides on the composer avatar.js already owns
+// (GTAO + OutputPass), so the app's own watchdog can still drop the whole chain on a
+// phone that cannot hold 30 fps, and nothing here edits avatar.js.
+function installPostFX(stage) {
+  const composer = stage.composer;
+  if (!composer || !Array.isArray(composer.passes)) return null;
+  if (stage.__roomPostFX) return stage.__roomPostFX;
+  const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
+  const w = Math.max(2, Math.round(size.x));
+  const h = Math.max(2, Math.round(size.y));
+
+  // Bloom that only the light sources reach: the cove LEDs, the lamp bulb, the sign.
+  // Threshold is high on purpose, so the parquet and the wall never glow.
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w * 0.5, h * 0.5), 0.26, 0.5, 0.86);
+  const grade = new ShaderPass(GrainVignetteShader);
+  grade.uniforms.uAspect.value = w / h;
+
+  const passes = composer.passes;
+  const outIdx = passes.findIndex((p) => p && p.constructor && p.constructor.name === 'OutputPass');
+  if (outIdx >= 0) composer.insertPass(bloom, outIdx);
+  else composer.addPass(bloom);
+  composer.addPass(grade);
+
+  // The pass owns its own clock: no extra animation loop for one uniform.
+  const renderGrade = grade.render.bind(grade);
+  grade.render = (...args) => {
+    const s = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
+    grade.uniforms.uTime.value = performance.now() / 1000;
+    grade.uniforms.uAspect.value = s.x / Math.max(1, s.y);
+    renderGrade(...args);
+  };
+
+  stage.__roomPostFX = { bloom, grade };
+  return stage.__roomPostFX;
+}
+
+/* ------------------------------------------------------------- the lens */
+
+// The room is shot at eye level through a normal lens. The walk-around camera
+// defaults to a 72-degree horizontal view, which on a 390x844 phone works out to
+// ~110 degrees vertically: that is a GoPro, not a photograph, and it bends the room.
+// 62 degrees vertically is what a phone's own camera looks like in portrait.
+const ROOM_VFOV = 62;
+
+function applyRoomLens(stage) {
+  const cam = stage.camera;
+  if (!cam) return;
+  // Force the fov through the one call every resize path goes through, so a window
+  // resize cannot quietly put the fisheye back.
+  const base = cam.updateProjectionMatrix.bind(cam);
+  cam.updateProjectionMatrix = () => {
+    if (stage.roomNav?.enabled) cam.fov = ROOM_VFOV;
+    base();
+  };
+  if (stage.roomNav?.enabled) {
+    // A slightly low, closer eye line: 1.62 m is standing eye height, and 6.4 m back
+    // frames the desk, the figure and the sign the way the reference photo does.
+    const nav = stage.roomNav;
+    nav.distance = Math.min(nav.maxDistance, Math.max(nav.minDistance, 6.4));
+    nav.pitch = Math.asin(THREE.MathUtils.clamp((1.62 - nav.target.y) / nav.distance, -1, 1));
+    nav.initial = { yaw: nav.yaw, pitch: nav.pitch, distance: nav.distance };
+    stage.resetRoomView?.();
+  }
+  cam.fov = ROOM_VFOV;
+  cam.updateProjectionMatrix();
+}
+
 /* ---------------------------------------------------------------- mount */
 
 export async function mountOffice(stage) {
@@ -1313,6 +1484,8 @@ export async function mountOffice(stage) {
   stage.office = room;
 
   applyLighting(stage, models.hdri);
+  applyRoomLens(stage);
+  installPostFX(stage);
   if (typeof stage.enableRoomNavigation === 'function') {
     stage.enableRoomNavigation({
       center: { x: LAYOUT.home.x, y: 1.42, z: LAYOUT.home.z },
@@ -1333,4 +1506,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-}
+      }
