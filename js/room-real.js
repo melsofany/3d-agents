@@ -336,6 +336,13 @@ function buildShell(scene, tex) {
   floor.receiveShadow = true;
   walls.add(floor);
 
+  // The ceiling model covers only its own 3.2 m panel; this closes the rest of the
+  // lid just above it, in the same plaster, so no black void shows at the edges.
+  const lid = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), wallMat);
+  lid.rotation.x = Math.PI / 2;
+  lid.position.y = ROOM.h + 0.09;
+  walls.add(lid);
+
 
   scene.add(walls);
   return walls;
