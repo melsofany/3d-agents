@@ -4,6 +4,33 @@ const standard = (color, roughness = 0.7, metalness = 0) => new THREE.MeshStanda
   color, roughness, metalness
 });
 
+// Rounded box: furniture edges in a real room are never razor sharp, and that one
+// 90-degree corner is what makes a box read as a render. Built in place from a
+// segmented box: every vertex is snapped onto the rounded-box surface, so the flat
+// faces stay flat and only the edges and corners roll. Radius is clamped so a thin
+// sheet of paper still works.
+function rbox(w, h, d, r = 0.01, seg = 3) {
+  const rr = Math.max(0.0015, Math.min(r, Math.min(w, h, d) / 2 - 0.0008));
+  const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg);
+  const pos = g.attributes.position;
+  const hx = w / 2 - rr, hy = h / 2 - rr, hz = d / 2 - rr;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const cx = Math.max(-hx, Math.min(hx, x));
+    const cy = Math.max(-hy, Math.min(hy, y));
+    const cz = Math.max(-hz, Math.min(hz, z));
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-6) {
+      const k = rr / len;
+      pos.setXYZ(i, cx + dx * k, cy + dy * k, cz + dz * k);
+    }
+  }
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
 export function woodGrainTexture(direction = 'horizontal') {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
@@ -81,38 +108,49 @@ function buildDoor(mats, { x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
   const trim = standard(0x171719, 0.62, 0.08);
   const inset = standard(0x39271c, 0.62, 0.02);
   const brass = mats.metal;   // dark brushed metal, not bright steel
-  part(group, new THREE.BoxGeometry(w + 0.14, h + 0.12, 0.11), trim, 0, h / 2, 0);
-  part(group, new THREE.BoxGeometry(w, h, 0.07), wood, 0, h / 2, 0.065);
+  part(group, rbox(w + 0.14, h + 0.12, 0.11, 0.012), trim, 0, h / 2, 0);
+  part(group, rbox(w, h, 0.07, 0.01), wood, 0, h / 2, 0.065);
   const panelW = w - 0.16;
   const panelH = h - 0.72;
   const panelY = h * 0.54;
   for (const y of [panelY - panelH / 2, panelY + panelH / 2]) {
-    part(group, new THREE.BoxGeometry(panelW, 0.014, 0.008), inset, 0, y, 0.106, false);
+    part(group, rbox(panelW, 0.014, 0.008, 0.004), inset, 0, y, 0.106, false);
   }
   for (const x of [-panelW / 2, panelW / 2]) {
-    part(group, new THREE.BoxGeometry(0.014, panelH, 0.008), inset, x, panelY, 0.106, false);
+    part(group, rbox(0.014, panelH, 0.008, 0.004), inset, x, panelY, 0.106, false);
   }
   const handleX = w * 0.34;
   const handleY = 1.06;
-  part(group, new THREE.BoxGeometry(0.055, 0.16, 0.012), brass, handleX, handleY, 0.112, false);
-  part(group, new THREE.BoxGeometry(0.105, 0.018, 0.022), brass, handleX + 0.045, handleY + 0.012, 0.125, false);
+  part(group, rbox(0.055, 0.16, 0.012, 0.005), brass, handleX, handleY, 0.112, false);
+  part(group, rbox(0.105, 0.018, 0.022, 0.007), brass, handleX + 0.045, handleY + 0.012, 0.125, false);
   group.position.set(x, 0, z);
   return group;
 }
 
-function addCeilingRing(parent, rx, rz, y, color, radius, centerZ = 1.9) {
+function addCove(parent, rx, rz, y, color, centerZ = 2.7) {
   const points = [];
   for (let i = 0; i < 96; i++) {
     const a = (i / 96) * Math.PI * 2;
     points.push(new THREE.Vector3(rx * Math.cos(a), y, centerZ + rz * Math.sin(a)));
   }
   const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.45);
-  const mesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 192, radius, 8, true),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.45), toneMapped: false })
+  // A recessed cove, not a neon tube. The dark lip sits below the light so the
+  // ceiling reads as a groove with a wash inside it, and the light itself is a
+  // wide, dim band instead of a bright line.
+  const lip = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 192, 0.028, 6, true),
+    new THREE.MeshBasicMaterial({ color: 0x0b0c0e, toneMapped: false })
   );
-  mesh.frustumCulled = false;
-  parent.add(mesh);
+  lip.position.y = -0.055;
+  lip.frustumCulled = false;
+  parent.add(lip);
+
+  const band = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 192, 0.065, 6, true),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.42), toneMapped: false })
+  );
+  band.frustumCulled = false;
+  parent.add(band);
 }
 
 export function buildRoomArchitecture(mats) {
@@ -128,7 +166,7 @@ export function buildRoomArchitecture(mats) {
   const warmLine = new THREE.MeshBasicMaterial({ color: 0xffd39b, toneMapped: false });
 
   // Centered charcoal sign wall, bordered by the warm vertical light in the photo.
-  part(group, new THREE.BoxGeometry(1.70, 3.50, 0.075), darkPanel, 0.2, 1.75, -2.035);
+  part(group, rbox(1.70, 3.50, 0.075, 0.014), darkPanel, 0.2, 1.75, -2.035);
   for (const side of [-1, 1]) {
     part(group, new THREE.BoxGeometry(0.028, 3.48, 0.035), warmLine, 0.2 + side * 0.85, 1.75, -1.985, false);
   }
@@ -158,9 +196,9 @@ export function buildRoomArchitecture(mats) {
   group.add(ceiling);
 
   // Curved double LED coves: cool blue outside, warm white inside.
-  addCeilingRing(group, 4.42, 4.55, 4.29, 0x76b2f2, 0.022, 2.7);
-  addCeilingRing(group, 3.82, 3.86, 4.27, 0xffe3bd, 0.018, 2.7);
-  addCeilingRing(group, 3.12, 3.18, 4.26, 0x8fc4f5, 0.012, 2.7);
+  addCove(group, 4.42, 4.55, 4.30, 0x76b2f2, 2.7);
+  addCove(group, 3.82, 3.86, 4.29, 0xffe3bd, 2.7);
+  addCove(group, 3.12, 3.18, 4.28, 0x8fc4f5, 2.7);
   const blue = new THREE.PointLight(0x76b2f2, 1.0, 8.4, 2);
   blue.position.set(-2.0, 3.92, 2.1);
   group.add(blue);
@@ -189,36 +227,56 @@ export function buildRoomArchitecture(mats) {
 
 function buildSofa(mats, { x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x45464a } = {}) {
   const sofa = new THREE.Group();
-  // Woven upholstery instead of a flat grey box: the weave catches the cove light
-  // and the seams read as fabric at phone size.
+  // A sofa is not one box: a plinth, a frame, a back, two arms, three seat
+  // cushions and three back pillows, each with its own size and its own small
+  // tilt. The rounded edges are what let the weave catch the light along them.
   const fabric = mats.fabric.clone();
   fabric.color.set(color);
-  const pillowFabric = mats.fabric.clone();
-  pillowFabric.color.set(0x8a8073);
-  const seam = standard(0x252a33, 0.9, 0.02);
   const feet = mats.metal;
   const wood = mats.wood;
 
-  part(sofa, new THREE.BoxGeometry(w, 0.32, depth), wood, 0, 0.28, 0);
-  part(sofa, new THREE.BoxGeometry(w - 0.12, 0.20, depth - 0.12), fabric, 0, 0.48, 0.06);
-  part(sofa, new THREE.BoxGeometry(w - 0.04, 0.60, 0.19), fabric, 0, 0.81, -depth / 2 + 0.10);
+  part(sofa, rbox(w, 0.26, depth, 0.018), wood, 0, 0.25, 0);
+  part(sofa, rbox(w - 0.06, 0.13, depth - 0.06, 0.03), fabric, 0, 0.43, 0.02);
+
+  const back = part(sofa, rbox(w - 0.02, 0.58, 0.20, 0.035), fabric, 0, 0.79, -depth / 2 + 0.10);
+  back.rotation.x = -0.055;
+
   for (const side of [-1, 1]) {
-    part(sofa, new THREE.BoxGeometry(0.19, 0.56, depth), fabric, side * (w / 2 - 0.095), 0.57, 0.005);
-    part(sofa, new THREE.BoxGeometry(0.12, 0.025, depth - 0.08), seam, side * (w / 2 - 0.095), 0.86, 0.005, false);
+    part(sofa, rbox(0.20, 0.50, depth, 0.03), fabric, side * (w / 2 - 0.10), 0.65, 0.005);
     for (const zf of [-depth * 0.34, depth * 0.34]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.19, 12), feet);
-      leg.position.set(side * (w / 2 - 0.16), 0.095, zf);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.026, 0.16, 12), feet);
+      leg.position.set(side * (w / 2 - 0.16), 0.08, zf);
       sofa.add(leg);
     }
   }
-  const cushionW = (w - 0.34) / 2;
-  for (const side of [-1, 1]) {
-    const cushion = part(sofa, new THREE.BoxGeometry(cushionW, 0.16, depth - 0.29), fabric, side * (cushionW / 2 + 0.04), 0.59, 0.09);
+
+  // Three separate seat cushions, deliberately not identical.
+  const inner = w - 0.40;
+  const widths = [inner * 0.345, inner * 0.325, inner * 0.31];
+  let cursor = -inner / 2;
+  for (let i = 0; i < 3; i++) {
+    const cw = widths[i];
+    const cushion = part(sofa, rbox(cw - 0.016, 0.17, depth - 0.26, 0.045, 3), fabric,
+      cursor + cw / 2, 0.595, 0.07);
     cushion.material = fabric.clone();
-    cushion.material.color.offsetHSL(0, 0.025, 0.025);
-    const pillow = part(sofa, new THREE.BoxGeometry(cushionW * 0.78, 0.43, 0.13), pillowFabric, side * (cushionW / 2 + 0.03), 0.88, -depth / 2 + 0.23);
-    pillow.rotation.x = -0.08;
+    cushion.material.color.offsetHSL(0, 0.02, 0.018 * i);
+    cushion.rotation.z = (i - 1) * 0.012;
+    cursor += cw;
   }
+
+  // Three back pillows, different sizes and angles, so the back is not a wall.
+  const pillowMat = fabric.clone();
+  pillowMat.color.offsetHSL(0, -0.03, 0.05);
+  const pillowW = [0.40, 0.36, 0.42];
+  let px = -inner / 2 + 0.02;
+  for (let i = 0; i < 3; i++) {
+    const pw = Math.min(pillowW[i], inner / 3 - 0.02);
+    const p = part(sofa, rbox(pw, 0.35 + (i % 2) * 0.05, 0.14, 0.055, 3), pillowMat,
+      px + pw / 2, 0.76 + (i % 2) * 0.03, -depth / 2 + 0.24);
+    p.rotation.set(-0.14 + i * 0.035, (i - 1) * 0.10, (i - 1) * 0.05);
+    px += pw + 0.02;
+  }
+
   sofa.position.set(x, 0, z);
   sofa.rotation.y = rotation;
   return sofa;
@@ -229,14 +287,14 @@ function buildCoffeeTable(mats, x = 2.05, z = -0.26) {
   const metal = mats.metal;
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x26313e, roughness: 0.16, metalness: 0.35, transparent: true, opacity: 0.8, clearcoat: 0.9, clearcoatRoughness: 0.12 });
   const wood = mats.wood;
-  part(table, new THREE.BoxGeometry(1.12, 0.055, 0.62), glass, 0, 0.39, 0);
-  part(table, new THREE.BoxGeometry(0.86, 0.035, 0.43), wood, 0, 0.20, 0);
+  part(table, rbox(1.12, 0.055, 0.62, 0.018), glass, 0, 0.39, 0);
+  part(table, rbox(0.86, 0.035, 0.43, 0.01), wood, 0, 0.20, 0);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.38, 12), metal);
     leg.position.set(sx * 0.47, 0.19, sz * 0.24);
     table.add(leg);
   }
-  const book = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.16), standard(0x74533b, 0.88, 0));
+  const book = new THREE.Mesh(rbox(0.22, 0.025, 0.16, 0.005), standard(0x74533b, 0.88, 0));
   book.position.set(-0.27, 0.43, 0.04);
   table.add(book);
   const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), standard(0xb9a77e, 0.28, 0.28));
