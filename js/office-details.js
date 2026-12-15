@@ -138,16 +138,16 @@ function addCove(parent, rx, rz, y, color, centerZ = 2.7) {
   // ceiling reads as a groove with a wash inside it, and the light itself is a
   // wide, dim band instead of a bright line.
   const lip = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 192, 0.028, 6, true),
-    new THREE.MeshBasicMaterial({ color: 0x0b0c0e, toneMapped: false })
+    new THREE.TubeGeometry(curve, 192, 0.034, 6, true),
+    new THREE.MeshBasicMaterial({ color: 0x08090b, toneMapped: false })
   );
-  lip.position.y = -0.055;
+  lip.position.y = -0.032;
   lip.frustumCulled = false;
   parent.add(lip);
 
   const band = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 192, 0.065, 6, true),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.42), toneMapped: false })
+    new THREE.TubeGeometry(curve, 192, 0.026, 6, true),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.26), toneMapped: false })
   );
   band.frustumCulled = false;
   parent.add(band);
