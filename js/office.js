@@ -1284,7 +1284,7 @@ function applyLighting(stage, hdri) {
 // equirectangular picture: it becomes the background and, through PMREM, the
 // environment that lights the figure. `?room=mesh` (the default) is the modelled
 // room exactly as it was, so the two can be compared from the same URL.
-const PANO_URL = 'assets/panorama/office-360.jpg';
+const PANO_URL = 'assets/panorama/2-office-360.jpg';
 const ROOM_MODE = /[?&]room=pano/.test(location.search) ? 'pano' : 'mesh';
 // Where the picture looks: the equirect's centre column sits at +x in the scene, and
 // the room's default view looks down -z, so a quarter turn puts the photo's own
@@ -1339,6 +1339,79 @@ function contactShadow(stage) {
   };
   follow();
   return mesh;
+}
+
+// The name on the wall and the flag on the desk are real objects in front of the
+// photo, not painted into it: the lettering stays sharp at any distance and the flag
+// carries the company's actual logo. Both sit in world space, so turning the camera
+// moves them out of frame instead of dragging them along.
+const NAME_ART = 'assets/panorama/3-wall-name-c3094730.png';
+const LOGO_ART = 'assets/panorama/4-logo-main-d9465565.png';
+const NAME_AT = { dist: 3.20, y: 2.02, w: 1.55, h: 0.39 };
+const FLAG_AT = { dist: 1.22, side: 0.34, y: 0.76, pole: 0.30, w: 0.15, h: 0.10 };
+
+function wallName(stage, yaw) {
+  const tl = new THREE.TextureLoader();
+  return tl.loadAsync(NAME_ART).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = stage.renderer ? stage.renderer.capabilities.getMaxAnisotropy() : 1;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, color: 0xffffff, toneMapped: false
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(NAME_AT.w, NAME_AT.h), mat);
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    mesh.position.set(fx * NAME_AT.dist, NAME_AT.y, fz * NAME_AT.dist);
+    mesh.rotation.y = yaw;
+    mesh.renderOrder = 4;
+    stage.scene.add(mesh);
+    stage.__panoName = mesh;
+    return mesh;
+  }).catch(() => null);
+}
+
+function deskFlag(stage, yaw) {
+  const tl = new THREE.TextureLoader();
+  return tl.loadAsync(LOGO_ART).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const group = new THREE.Group();
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    // "side" walks the flag along the desk's own axis so it sits on the edge of the
+    // picture's desk instead of in the middle of the frame.
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);
+    group.position.set(
+      fx * FLAG_AT.dist + sx * FLAG_AT.side,
+      FLAG_AT.y,
+      fz * FLAG_AT.dist + sz * FLAG_AT.side
+    );
+    group.rotation.y = yaw;
+
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0035, 0.0035, FLAG_AT.pole, 10),
+      new THREE.MeshStandardMaterial({ color: 0x6a5a44, metalness: 0.85, roughness: 0.35 })
+    );
+    pole.position.y = FLAG_AT.pole / 2;
+    group.add(pole);
+
+    const cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(FLAG_AT.w, FLAG_AT.h),
+      new THREE.MeshStandardMaterial({
+        map: tex, transparent: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0
+      })
+    );
+    cloth.position.set(FLAG_AT.w / 2 + 0.004, FLAG_AT.pole - FLAG_AT.h / 2 - 0.01, 0);
+    group.add(cloth);
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.026, 0.008, 16),
+      new THREE.MeshStandardMaterial({ color: 0x3a3128, metalness: 0.6, roughness: 0.45 })
+    );
+    base.position.y = 0.004;
+    group.add(base);
+
+    stage.scene.add(group);
+    stage.__panoFlag = group;
+    return group;
+  }).catch(() => null);
 }
 
 async function applyPanoramaMode(stage, room) {
@@ -1434,6 +1507,8 @@ async function applyPanoramaMode(stage, room) {
   });
 
   contactShadow(stage);
+  wallName(stage, P.yaw);
+  deskFlag(stage, P.yaw);
 
   if (stage.renderer) stage.renderer.toneMappingExposure = P.exposure;
   const vig = document.createElement('div');
