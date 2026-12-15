@@ -1341,13 +1341,59 @@ function contactShadow(stage) {
   return mesh;
 }
 
+// The character was modelled reclining on the sofa and every clip in the GLB keeps
+// it there, so in photo mode it is stood up by aiming the rig's own bones at world
+// directions after the animation has run. The mixer is frozen at the same time: a
+// running clip would pull the pose back down on the next frame.
+function standFigure(stage) {
+  const av = stage.avatar;
+  if (!av) return;
+  const V = av.position.constructor;
+  const Q = av.quaternion.constructor;
+  const aim = (name, dx, dy, dz) => {
+    const bone = av.getObjectByName(name);
+    if (!bone || !bone.parent) return;
+    const p = new V();
+    const c = new V();
+    bone.getWorldPosition(p);
+    const child = bone.children && bone.children[0];
+    if (child && child.getWorldPosition) child.getWorldPosition(c);
+    else {
+      const m = bone.matrixWorld.elements;
+      c.set(p.x + m[4] * 0.05, p.y + m[5] * 0.05, p.z + m[6] * 0.05);
+    }
+    const cur = c.sub(p).normalize();
+    const want = new V(dx, dy, dz).normalize();
+    const q = new Q().setFromUnitVectors(cur, want);
+    const world = q.multiply(bone.getWorldQuaternion(new Q()));
+    const parent = bone.parent.getWorldQuaternion(new Q());
+    bone.quaternion.copy(parent.invert().multiply(world));
+    bone.updateMatrixWorld(true);
+  };
+  aim('mixamorigSpine', 0, 1, 0);
+  aim('mixamorigSpine1', 0, 1, 0);
+  aim('mixamorigSpine2', 0, 1, 0);
+  aim('mixamorigNeck', 0, 1, 0);
+  aim('mixamorigHead', 0, 1, 0);
+  aim('mixamorigLeftUpLeg', -0.08, -1, 0.02);
+  aim('mixamorigRightUpLeg', 0.08, -1, 0.02);
+  aim('mixamorigLeftLeg', 0, -1, 0.06);
+  aim('mixamorigRightLeg', 0, -1, 0.06);
+  aim('mixamorigLeftFoot', 0, -0.15, 1);
+  aim('mixamorigRightFoot', 0, -0.15, 1);
+  aim('mixamorigLeftArm', -0.14, -1, 0.04);
+  aim('mixamorigRightArm', 0.14, -1, 0.04);
+  aim('mixamorigLeftForeArm', -0.10, -1, 0.10);
+  aim('mixamorigRightForeArm', 0.10, -1, 0.10);
+}
+
 // The name on the wall and the flag on the desk are real objects in front of the
 // photo, not painted into it: the lettering stays sharp at any distance and the flag
 // carries the company's actual logo. Both sit in world space, so turning the camera
 // moves them out of frame instead of dragging them along.
 const NAME_ART = 'assets/panorama/3-wall-name-c3094730.png';
 const LOGO_ART = 'assets/panorama/4-logo-main-d9465565.png';
-const NAME_AT = { dist: 4.28, side: 1.52, y: 1.61, w: 1.55, h: 0.39 };
+const NAME_AT = { dist: 4.28, side: 1.55, y: 1.60, w: 2.20, h: 0.55 };
 const FLAG_AT = { dist: 0.97, side: 0.36, y: 0.41, pole: 0.30, w: 0.15, h: 0.09 };
 
 function wallName(stage, yaw, origin) {
@@ -1454,7 +1500,8 @@ async function applyPanoramaMode(stage, room) {
   // that puts the desk straight ahead come from where the picture was taken.
   const P = stage.__pano = Object.assign({
     yaw: PANO_YAW, pitch: -0.02, height: 1.42,
-    stand: 3.14, exposure: 1.15, vignette: 0.34
+    stand: 3.14, exposure: 1.15, vignette: 0.34,
+    spot: { x: -1.25, z: -0.15 }, face: -Math.PI / 2 + 0.25
   }, stage.__pano || {});
   // The figure keeps the spot the room gave it; the camera steps back from there
   // along the view axis. Placing the camera instead of the figure also means the
@@ -1477,10 +1524,22 @@ async function applyPanoramaMode(stage, room) {
     cam.rotation.set(-(nav ? nav.pitch : 0), (nav ? nav.yaw : 0), 0, 'YXZ');
     cam.updateMatrixWorld(true);
   };
+  // The figure stands on the floor beside the desk, facing across the room, and
+  // the pose is re-applied right before every draw: the app's own reset and any
+  // late animation frame would otherwise put it back on the sofa.
+  const stand = () => {
+    const av = stage.avatar;
+    if (!av) return;
+    av.position.set(P.spot.x, 0, P.spot.z);
+    av.rotation.y = P.face;
+    av.updateMatrixWorld(true);
+    standFigure(stage);
+  };
+  if (stage.mixer) stage.mixer.timeScale = 0;
   const wrap = (obj, key) => {
     if (!obj || typeof obj[key] !== 'function') return;
     const orig = obj[key].bind(obj);
-    obj[key] = (...a) => { pose(); return orig(...a); };
+    obj[key] = (...a) => { pose(); stand(); return orig(...a); };
   };
   wrap(stage.composer, 'render');
   wrap(stage.renderer, 'render');
