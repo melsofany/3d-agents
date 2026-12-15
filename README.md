@@ -96,3 +96,14 @@ vendor/               three.js r160 + loaders (no CDN, no build step)
 ## License
 
 Code: MIT. Avatars: Microsoft Rocketbox, MIT — see `assets/LICENSE-ROCKETBOX.md` and `assets/CREDITS.md`.
+
+## Idle motion on the panorama figure (feat/idle-motion)
+
+The photograph froze the standing figure mid-pose, so it read as a statue. `idleFigure()` in `js/office.js` adds a procedural idle after `standFigure()` re-aims the bones: breath on `spine1`/`spine2` (4.2 s), a weight shift on the hips (10.5 s), a head wander built from two incommensurate periods (11.3 s and 5.9 s), and a small drift on the left arm and forearm. No library and no clips, and no blink: the avatar mesh has no eye blendshapes.
+
+**Retargeting external animation was attempted and failed.** Do not repeat it until the character rig is replaced:
+
+- Our rig's `Root` bone carries a rotation the source rigs do not have, so a raw Mixamo clip played on it lays the body on its back.
+- Bone names differ: Quaternius uses `Hips`/`Abdomen`/`Torso`/`UpperArm.L`, we use `mixamorigHips`/`mixamorigSpine1`/`mixamorigLeftArm`.
+- `SkeletonUtils.retargetClip` returns 20 tracks but collapses the pose; hand-rolled retargets (world-space delta and local-space delta with rest compensation) keep the skeleton intact but leave the arms in their rest pose.
+- Blender, the usual place to do this properly, is not installed in either environment.
