@@ -446,13 +446,13 @@ export class AvatarStage {
             o.material = skinMaterialFrom(o.material);
           }
           // Layla's generated GLB packs skin and fabric into one textured material.
-          // Keep all source maps, but prevent the default GLTF metallic factor from
-          // making skin and the blazer read as metal under the office environment.
+          // Its ORM atlas now supplies spatial roughness/metalness, so preserve the
+          // fabric/skin variation instead of flattening every surface to one value.
           if (isCustomLayla && o.material.isMeshStandardMaterial) {
             o.material.metalness = 0;
-            o.material.roughness = 0.82;
-            o.material.envMapIntensity = 0.82;
-            if (o.material.normalScale) o.material.normalScale.setScalar(0.88);
+            o.material.roughness = 0.88;
+            o.material.envMapIntensity = 0.52;
+            if (o.material.normalScale) o.material.normalScale.setScalar(0.68);
             o.material.needsUpdate = true;
           }
           o.castShadow = true;
@@ -525,7 +525,7 @@ export class AvatarStage {
       // A low-energy, shadowless front fill keeps her face and jacket readable in
       // both the HDRI desktop path and the lighter iOS lighting path. Parent it to
       // Layla so it follows her existing room movement without touching the rig.
-      const fill = new THREE.PointLight(0xffeadc, 0.82, 2.8, 2);
+      const fill = new THREE.PointLight(0xffeadc, 0.62, 2.8, 2);
       fill.name = 'layla-soft-fill';
       fill.position.set(0, 1.62 / (this.avatar.scale.y || 1), 0.72 / (this.avatar.scale.z || 1));
       fill.castShadow = false;
