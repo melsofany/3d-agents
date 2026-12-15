@@ -1387,6 +1387,64 @@ function standFigure(stage) {
   aim('mixamorigRightForeArm', 0.10, -1, 0.10);
 }
 
+// A photograph frozen by standFigure() reads as a statue, so the figure gets a
+// procedural idle on top of the aimed pose: breath, a slow weight shift, a
+// wandering head and one hand that never quite settles. Everything is a sum of
+// sines with no library and no clips, and it is applied after standFigure() has
+// re-aimed the bones, so the two never fight over the same quaternion.
+const _idleEuler = new THREE.Euler();
+const _idleQuat = new THREE.Quaternion();
+const _IDLE_BONES = [
+  ['hips', 'mixamorigHips'], ['spine1', 'mixamorigSpine1'], ['spine2', 'mixamorigSpine2'],
+  ['neck', 'mixamorigNeck'], ['head', 'mixamorigHead'],
+  ['armL', 'mixamorigLeftArm'], ['forearmL', 'mixamorigLeftForeArm']
+];
+
+function idleFigure(stage, nowMs) {
+  const av = stage.avatar;
+  if (!av) return;
+  const TAU = Math.PI * 2;
+  let S = stage.__panoIdle;
+  if (!S || S.avatar !== av) {
+    S = stage.__panoIdle = { avatar: av, t0: nowMs, bones: {}, base: new Map(), hipsPos: null };
+    _IDLE_BONES.forEach(([key, name]) => {
+      const b = av.getObjectByName(name);
+      if (!b) return;
+      S.bones[key] = b;
+      S.base.set(b, b.quaternion.clone());
+      if (key === 'hips') S.hipsPos = b.position.clone();
+    });
+  }
+  const t = (nowMs - S.t0) / 1000;
+  const B = S.bones;
+  // Local-axis delta on top of the pose the aim pass left behind.
+  const turn = (bone, ax, ay, az) => {
+    const base = S.base.get(bone);
+    if (!base) return;
+    bone.quaternion.copy(base).multiply(_idleQuat.setFromEuler(_idleEuler.set(ax, ay, az, 'XYZ')));
+  };
+  // Breath: 4.2 s in, 4.2 s out, carried by the two spine bones only.
+  const breath = Math.sin(t * TAU / 4.2);
+  if (B.spine1) turn(B.spine1, breath * 0.009, 0, 0);
+  if (B.spine2) turn(B.spine2, Math.sin(t * TAU / 4.2 + 0.5) * 0.006, 0, 0);
+  // Weight shift: one slow lean every ~10 s, hips first and the spine catching up.
+  const shift = Math.sin(t * TAU / 10.5);
+  if (B.hips) {
+    turn(B.hips, 0, 0, shift * 0.016);
+    if (S.hipsPos) B.hips.position.set(S.hipsPos.x + shift * 0.011, S.hipsPos.y, S.hipsPos.z);
+  }
+  if (B.spine1) B.spine1.quaternion.multiply(_idleQuat.setFromEuler(_idleEuler.set(0, 0, -shift * 0.010, 'XYZ')));
+  // Head: two incommensurate periods so it never repeats a rhythm, 5-11 s.
+  const yaw = Math.sin(t * TAU / 11.3) * 0.085 + Math.sin(t * TAU / 5.9 + 1.3) * 0.035;
+  const pitch = Math.sin(t * TAU / 7.9 + 0.6) * 0.028;
+  if (B.neck) turn(B.neck, pitch * 0.4, yaw * 0.35, 0);
+  if (B.head) turn(B.head, pitch, yaw * 0.65, 0);
+  // One hand: the left arm drifts a couple of centimetres, elbow follows.
+  const drift = Math.sin(t * TAU / 7.3 + 0.9);
+  if (B.armL) turn(B.armL, drift * 0.020, 0, drift * 0.012);
+  if (B.forearmL) turn(B.forearmL, Math.sin(t * TAU / 6.1 + 2.0) * 0.016, 0, 0);
+}
+
 // The name on the wall and the flag on the desk are real objects in front of the
 // photo, not painted into it: the lettering stays sharp at any distance and the flag
 // carries the company's actual logo. Both sit in world space, so turning the camera
@@ -1534,6 +1592,7 @@ async function applyPanoramaMode(stage, room) {
     av.rotation.y = P.face;
     av.updateMatrixWorld(true);
     standFigure(stage);
+    idleFigure(stage, performance.now());
   };
   if (stage.mixer) stage.mixer.timeScale = 0;
   const wrap = (obj, key) => {
