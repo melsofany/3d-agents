@@ -16,10 +16,8 @@ const MODELS = {
   rug: 'models/Rug_HighDetail.glb',
 
   ceiling: 'models/Ceiling_HighDetail.glb',
-  window: 'models/Window_HighDetail.glb',
   door: 'models/Door_HighDetail.glb',
 
-  laptop: 'models/Laptop_HighDetail.glb',
   notebook: 'models/Notebook_HighDetail.glb'
 };
 
@@ -142,7 +140,7 @@ function stripTextures(buf) {
 const SCANS = {
   sofa: { file: 'scan/sofa_02_2k.gltf', pos: [2.05, 0, 0.45], ry: -Math.PI / 2 },
   table: { file: 'scan/modern_coffee_table_01_2k.gltf', pos: [0.75, 0, 0.6], ry: 0 },
-  plant: { file: 'scan/potted_plant_02_2k.gltf', pos: [2.55, 0, 2.05], ry: 0.4 },
+  plant: { file: 'scan/potted_plant_02_2k.gltf', pos: [2.55, 0, 2.05], ry: 0.4, scale: 1.3 },
   chair: { file: 'scan/modern_arm_chair_01_2k.gltf', pos: [-1.55, 0, -0.85], ry: Math.PI },
   clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true }
 };
@@ -289,6 +287,8 @@ function prepare(gltf, key) {
   if (key === 'shelf') {
     const back = pivot.getObjectByName('Shelf_Frame_Back');
     if (back) back.visible = false;
+    // The Meta books are flat coloured blocks; real scans go on the boards instead.
+    root.traverse((o) => { if (o.isMesh && /^Shelf_Book/.test(o.name)) o.visible = false; });
   }
   return { pivot, size, box };
 }
@@ -382,6 +382,89 @@ function contactShadow(scene, x, z, sx, sz, opacity) {
   return m;
 }
 
+
+// A plain daylight window: the Meta file was a set of blank white slats. Frame,
+// glazing, a linen roller blind two-thirds down, and a soft sky panel behind so
+// the opening reads as outside light rather than a white rectangle.
+function buildWindow(scene, tex) {
+  const g = new THREE.Group();
+  const W = 1.5, H = 1.9, cy = 1.55, cz = 0.4;
+  const x = -HALF_W + 0.04;
+
+  const wood = tex.walnut.diff.clone();
+  wood.needsUpdate = true;
+  wood.repeat.set(2, 2);
+  const frameMat = new THREE.MeshStandardMaterial({ map: wood, color: 0x2b241e, roughness: 0.72, metalness: 0 });
+
+  const box = (dx, dy, dz, px, py, pz) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(dx, dy, dz), frameMat);
+    m.position.set(px, py, pz);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  const t = 0.07;
+  box(0.12, H + t, t, x, cy, cz - W / 2);
+  box(0.12, H + t, t, x, cy, cz + W / 2);
+  box(0.12, t, W + t, x, cy + H / 2, cz);
+  box(0.12, t, W + t, x, cy - H / 2, cz);
+  box(0.09, 0.05, W, x, cy + 0.18, cz);          // transom bar
+
+  // sky behind the glass
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 8; skyCanvas.height = 128;
+  const sg = skyCanvas.getContext('2d');
+  const grad = sg.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, '#c3d4e6');
+  grad.addColorStop(0.55, '#dfe8f1');
+  grad.addColorStop(1, '#f3f5f6');
+  sg.fillStyle = grad; sg.fillRect(0, 0, 8, 128);
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    new THREE.MeshBasicMaterial({ map: skyTex })
+  );
+  sky.rotation.y = Math.PI / 2;
+  sky.position.set(x - 0.06, cy, cz);
+  g.add(sky);
+
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe6eef5, metalness: 0, roughness: 0.06, transmission: 0.92,
+      thickness: 0.01, ior: 1.45, transparent: true, opacity: 0.4, side: THREE.DoubleSide
+    })
+  );
+  glass.rotation.y = Math.PI / 2;
+  glass.position.set(x + 0.01, cy, cz);
+  g.add(glass);
+
+  // linen roller blind, two-thirds down
+  const blindH = H * 0.62;
+  const linen = tex.fabric.diff.clone();
+  linen.needsUpdate = true;
+  linen.repeat.set(2, 2);
+  const blind = new THREE.Mesh(
+    new THREE.PlaneGeometry(W - 0.02, blindH),
+    new THREE.MeshStandardMaterial({ map: linen, color: 0xc8bda9, roughness: 0.95, metalness: 0, side: THREE.DoubleSide })
+  );
+  blind.rotation.y = Math.PI / 2;
+  blind.position.set(x + 0.07, cy + H / 2 - blindH / 2 - 0.02, cz);
+  blind.castShadow = true;
+  g.add(blind);
+
+  const rail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.035, W - 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.45, metalness: 0.85 })
+  );
+  rail.position.set(x + 0.07, cy + H / 2 - blindH - 0.03, cz);
+  g.add(rail);
+
+  scene.add(g);
+  return g;
+}
+
 function addLights(scene) {
   const hemi = new THREE.HemisphereLight(0xcfc0ad, 0x40332a, 2.4);
   scene.add(hemi);
@@ -438,6 +521,7 @@ export async function mount() {
 
   const tex = await loadTextures();
   buildShell(scene, tex);
+  buildWindow(scene, tex);
   addLights(scene);
 
   const report = { models: {}, materials: [] };
@@ -487,6 +571,7 @@ export async function mount() {
       const { pivot, size } = prepare(gltf, key);
       pivot.position.set(...cfg.pos);
       pivot.rotation.y = cfg.ry || 0;
+      if (cfg.scale) pivot.scale.setScalar(cfg.scale);
       if (cfg.dress) {
         gltf.scene.traverse((o) => {
           if (o.isMesh) {
@@ -505,11 +590,94 @@ export async function mount() {
 
   contactShadow(scene, SCANS.sofa.pos[0], SCANS.sofa.pos[2], 2.2, 1.4, 0.95);
   contactShadow(scene, SCANS.table.pos[0], SCANS.table.pos[2], 1.4, 0.9, 0.7);
+  contactShadow(scene, SCANS.chair.pos[0], SCANS.chair.pos[2], 1.15, 1.15, 0.95);
+  contactShadow(scene, SCANS.plant.pos[0], SCANS.plant.pos[2], 1.05, 1.05, 0.9);
+  contactShadow(scene, LAYOUT.shelf.pos[0], LAYOUT.shelf.pos[2], 2.0, 0.75, 0.85);
+
+  // Real CC0 props from Poly Haven: a row of encyclopedias on every shelf board
+  // and a laptop on the desk, in place of the Meta blocks.
+  const loadProp = (file) => new Promise((res, rej) => loader.load(BASE + file, res, undefined, rej));
+  const shelfPivot = scene.getObjectByName('shelf');
+  try {
+    const bookSrc = await loadProp('scan/book_encyclopedia_set_01_1k.gltf');
+    bookSrc.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const bb0 = new THREE.Box3().setFromObject(bookSrc.scene);
+    const bs = bb0.getSize(new THREE.Vector3());
+    const rowLen = Math.max(bs.x, bs.z);
+    const alongX = bs.x >= bs.z;
+    const boards = [];
+    shelfPivot.traverse((o) => {
+      if (o.isMesh && /^Shelf_Board/.test(o.name) && o.visible) {
+        const bb = new THREE.Box3().setFromObject(o);
+        if (bb.max.y > 0.2) boards.push(bb);
+      }
+    });
+    const scale = Math.min(0.5, 0.42 / rowLen);
+    const step = rowLen * scale + 0.05;
+    for (const bb of boards) {
+      const usable = (alongX ? bb.max.x - bb.min.x : bb.max.z - bb.min.z) - 0.22;
+      const n = Math.max(1, Math.min(4, Math.floor(usable / step)));
+      for (let i = 0; i < n; i++) {
+        const copy = bookSrc.scene.clone(true);
+        copy.scale.setScalar(scale * (0.92 + Math.random() * 0.12));
+        const off = 0.11 + i * step + Math.random() * 0.015;
+        copy.position.set(
+          alongX ? bb.min.x + off : (bb.min.x + bb.max.x) / 2,
+          bb.max.y + 0.002,
+          alongX ? (bb.min.z + bb.max.z) / 2 : bb.min.z + off
+        );
+        copy.rotation.y = (alongX ? 0 : Math.PI / 2) + (Math.random() - 0.5) * 0.05;
+        scene.add(copy);
+      }
+    }
+  } catch (e) { window.__bookErr = String(e && e.message || e); }
+
+  try {
+    const lap = await loadProp('scan/classic_laptop_1k.gltf');
+    lap.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const lb = new THREE.Box3().setFromObject(lap.scene);
+    const ls = lb.getSize(new THREE.Vector3());
+    const deskTop = new THREE.Box3().setFromObject(scene.getObjectByName('desk')).max.y;
+    const holder = new THREE.Group();
+    lap.scene.position.x -= (lb.min.x + lb.max.x) / 2;
+    lap.scene.position.z -= (lb.min.z + lb.max.z) / 2;
+    lap.scene.position.y -= lb.min.y;
+    holder.add(lap.scene);
+    holder.scale.setScalar(0.34 / Math.max(ls.x, ls.z));
+    holder.position.set(-1.55, deskTop + 0.004, -1.62);
+    holder.rotation.y = Math.PI;
+    scene.add(holder);
+  } catch (e) { window.__laptopErr = String(e && e.message || e); }
+
+  // Ground-truth occlusion. Kept behind a guard: if the pass is missing or the
+  // GPU cannot afford it, the page still renders straight to the canvas.
+  let composer = null;
+  try {
+    const [ec, rp, gp, op] = await Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'),
+      import('three/addons/postprocessing/RenderPass.js'),
+      import('three/addons/postprocessing/GTAOPass.js'),
+      import('three/addons/postprocessing/OutputPass.js')
+    ]);
+    composer = new ec.EffectComposer(renderer);
+    composer.addPass(new rp.RenderPass(scene, camera));
+    const gtao = new gp.GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+    gtao.output = gp.GTAOPass.OUTPUT.Default;
+    gtao.blendIntensity = 0.9;
+    composer.addPass(gtao);
+    composer.addPass(new op.OutputPass());
+    composer.setSize(window.innerWidth, window.innerHeight);
+    window.__gtao = 'on';
+  } catch (e) {
+    composer = null;
+    window.__gtao = 'off: ' + (e && e.message ? e.message : e);
+  }
 
   const clock = new THREE.Clock();
   function frame() {
     clock.getDelta();
-    renderer.render(scene, camera);
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
   frame();
