@@ -9,17 +9,17 @@ const BASE = './assets/room/';
 // Model files, kept at their real metric size (Y up, metres).
 const MODELS = {
   desk: 'models/Desk_HighDetail.glb',
-  chair: 'models/Chair_HighDetail.glb',
-  sofa: 'models/Sofa_HighDetail.glb',
+
+
   shelf: 'models/Bookshelf_HighDetail.glb',
-  table: 'models/CoffeeTable_HighDetail.glb',
+
   rug: 'models/Rug_HighDetail.glb',
-  plant: 'models/Plant_HighDetail.glb',
+
   ceiling: 'models/Ceiling_HighDetail.glb',
   wall: 'models/Wall_HighDetail.glb',
   window: 'models/Window_HighDetail.glb',
   door: 'models/Door_HighDetail.glb',
-  clock: 'models/Clock_HighDetail.glb',
+
   laptop: 'models/Laptop_HighDetail.glb',
   notebook: 'models/Notebook_HighDetail.glb'
 };
@@ -57,6 +57,8 @@ const FAMILY = {
   Black_Metal: 'metal',
   Metal_Chrome: 'metal',
   Brass: 'brass',
+  DarkMetal: 'metal',
+  Plaster: 'plaster',
   Glass: 'glass',
   Leaf_Green: 'leaf',
   Leaf_Dark: 'leaf',
@@ -136,6 +138,16 @@ function stripTextures(buf) {
   new Uint8Array(out, 20 + jsonOut.length).set(rest);
   return out;
 }
+
+// Real scanned furniture from Poly Haven, kept in their own files with their own
+// photographic maps. They replace the broken Meta pieces outright.
+const SCANS = {
+  sofa: { file: 'scan/sofa_02_2k.gltf', pos: [2.05, 0, 0.45], ry: -Math.PI / 2 },
+  table: { file: 'scan/modern_coffee_table_01_2k.gltf', pos: [0.75, 0, 0.6], ry: 0 },
+  plant: { file: 'scan/potted_plant_02_2k.gltf', pos: [2.55, 0, 2.05], ry: 0.4 },
+  chair: { file: 'scan/modern_arm_chair_01_2k.gltf', pos: [-1.55, 0, -0.85], ry: Math.PI },
+  clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true }
+};
 
 const loader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
@@ -217,7 +229,7 @@ function dressMesh(mesh, tex, size, forceFam) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: fam === 'walnut' ? 0x6a5342 : 0xffffff,
+    color: fam === 'walnut' ? 0x4f3b2c : 0xffffff,
     roughness: fam === 'metal' || fam === 'brass' ? 0.55 : fam === 'leather' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
@@ -278,7 +290,7 @@ function buildShell(scene, tex) {
     roughnessMap: tex.plaster.arm.clone(),
     metalnessMap: tex.plaster.arm.clone(),
     aoMap: tex.plaster.arm.clone(),
-    color: 0xd9cfc2, roughness: 1, metalness: 0, side: THREE.DoubleSide
+    color: 0xe2d5c2, roughness: 1, metalness: 0, side: THREE.DoubleSide
   });
   wallMat.map.repeat.set(ROOM.w / TILE.plaster, ROOM.h / TILE.plaster);
   wallMat.normalMap.repeat.copy(wallMat.map.repeat);
@@ -324,10 +336,6 @@ function buildShell(scene, tex) {
   floor.receiveShadow = true;
   walls.add(floor);
 
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), wallMat);
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = ROOM.h;
-  walls.add(ceiling);
 
   scene.add(walls);
   return walls;
@@ -452,10 +460,6 @@ export async function mount() {
   await Promise.all(Object.entries(MODELS).map(([k, p]) => load(k, p)));
 
   contactShadow(scene, LAYOUT.desk.pos[0], LAYOUT.desk.pos[2], 3.0, 2.0, 0.95);
-  contactShadow(scene, LAYOUT.sofa.pos[0], LAYOUT.sofa.pos[2], 2.4, 2.2, 0.95);
-  contactShadow(scene, LAYOUT.chair.pos[0], LAYOUT.chair.pos[2], 1.2, 1.2, 0.8);
-  contactShadow(scene, LAYOUT.table.pos[0], LAYOUT.table.pos[2], 1.7, 1.1, 0.7);
-  contactShadow(scene, LAYOUT.plant.pos[0], LAYOUT.plant.pos[2], 1.1, 1.1, 0.8);
 
   // The wall is a single 3 m panel, so a second copy closes the back of the room.
   const wallPanel = scene.getObjectByName('wall');
@@ -465,6 +469,30 @@ export async function mount() {
     twin.position.set(1.6, 0, -2.75);
     scene.add(twin);
   }
+
+  const loadScan = (key, cfg) => new Promise((resolve, reject) => {
+    loader.load(BASE + cfg.file, (gltf) => {
+      const { pivot, size } = prepare(gltf, key);
+      pivot.position.set(...cfg.pos);
+      pivot.rotation.y = cfg.ry || 0;
+      if (cfg.dress) {
+        gltf.scene.traverse((o) => {
+          if (o.isMesh) {
+            const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+            dressMesh(o, tex, s);
+          }
+        });
+      }
+      scene.add(pivot);
+      report.models[key] = { size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)], pos: cfg.pos, scan: cfg.file };
+      resolve(pivot);
+    }, undefined, reject);
+  });
+
+  await Promise.all(Object.entries(SCANS).map(([k, cfg]) => loadScan(k, cfg)));
+
+  contactShadow(scene, SCANS.sofa.pos[0], SCANS.sofa.pos[2], 2.2, 1.4, 0.95);
+  contactShadow(scene, SCANS.table.pos[0], SCANS.table.pos[2], 1.4, 0.9, 0.7);
 
   const clock = new THREE.Clock();
   function frame() {
