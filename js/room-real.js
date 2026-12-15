@@ -409,15 +409,16 @@ function buildWindow(scene, tex) {
   box(0.12, t, W + t, x, cy + H / 2, cz);
   box(0.12, t, W + t, x, cy - H / 2, cz);
   box(0.09, 0.05, W, x, cy + 0.18, cz);          // transom bar
+  box(0.09, H, 0.05, x, cy, cz);                  // centre mullion
 
   // sky behind the glass
   const skyCanvas = document.createElement('canvas');
   skyCanvas.width = 8; skyCanvas.height = 128;
   const sg = skyCanvas.getContext('2d');
   const grad = sg.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0, '#c3d4e6');
-  grad.addColorStop(0.55, '#dfe8f1');
-  grad.addColorStop(1, '#f3f5f6');
+  grad.addColorStop(0, '#a8bccd');
+  grad.addColorStop(0.55, '#c8d6e0');
+  grad.addColorStop(1, '#e2e8ec');
   sg.fillStyle = grad; sg.fillRect(0, 0, 8, 128);
   const skyTex = new THREE.CanvasTexture(skyCanvas);
   skyTex.colorSpace = THREE.SRGBColorSpace;
@@ -432,8 +433,8 @@ function buildWindow(scene, tex) {
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(W, H),
     new THREE.MeshPhysicalMaterial({
-      color: 0xe6eef5, metalness: 0, roughness: 0.06, transmission: 0.92,
-      thickness: 0.01, ior: 1.45, transparent: true, opacity: 0.4, side: THREE.DoubleSide
+      color: 0xdfe8f0, metalness: 0, roughness: 0.06, transmission: 0.95,
+      thickness: 0.01, ior: 1.45, transparent: true, opacity: 0.22, side: THREE.DoubleSide
     })
   );
   glass.rotation.y = Math.PI / 2;
