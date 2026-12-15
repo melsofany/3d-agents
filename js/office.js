@@ -17,6 +17,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { buildRoomArchitecture, buildLounge } from './office-details.js?v=2026-12-15room-materials1';
@@ -122,7 +125,7 @@ function roomMaterials(tex) {
   const wall = new THREE.MeshStandardMaterial({
     map: wallT.diffuse, normalMap: wallT.normal,
     aoMap: wallT.arm, roughnessMap: wallT.arm, metalnessMap: wallT.arm,
-    roughness: 1, metalness: 0, color: 0x3c3a3d, side: THREE.DoubleSide
+    roughness: 1, metalness: 0, color: 0x2c3038, side: THREE.DoubleSide
   });
 
   // Dark walnut for the desk, the bookcases and the door.
@@ -130,7 +133,7 @@ function roomMaterials(tex) {
   const wood = new THREE.MeshStandardMaterial({
     map: woodT.diffuse, normalMap: woodT.normal,
     roughnessMap: woodT.arm, aoMap: woodT.arm,
-    roughness: 0.62, metalness: 0.0, color: 0xb9a894
+    roughness: 0.62, metalness: 0.0, color: 0x8d8880
   });
 
   // Upholstery weave for the sofa and the cushions.
@@ -1386,8 +1389,21 @@ const GrainVignetteShader = {
 // (GTAO + OutputPass), so the app's own watchdog can still drop the whole chain on a
 // phone that cannot hold 30 fps, and nothing here edits avatar.js.
 function installPostFX(stage) {
-  const composer = stage.composer;
-  if (!composer || !Array.isArray(composer.passes)) return null;
+  let composer = stage.composer;
+  if (!composer || !Array.isArray(composer.passes)) {
+    // The app skips the composer on a device it judges low-power from memory or
+    // core count alone, which is most phones. Build the chain here instead: the
+    // app's own watchdog still drops it the moment the real frame rate cannot
+    // hold 30 fps, so the decision is made on measured speed, not on a guess.
+    const w = Math.max(2, Math.round(stage.renderer.domElement.clientWidth || 1));
+    const h = Math.max(2, Math.round(stage.renderer.domElement.clientHeight || 1));
+    composer = new EffectComposer(stage.renderer);
+    composer.setSize(w, h);
+    composer.addPass(new RenderPass(stage.scene, stage.camera));
+    composer.addPass(new OutputPass());
+    stage.composer = composer;
+    stage.gtaoAllowed = false;
+  }
   if (stage.__roomPostFX) return stage.__roomPostFX;
   const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
   const w = Math.max(2, Math.round(size.x));
@@ -1506,4 +1522,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-}
+    }
