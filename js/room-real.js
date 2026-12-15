@@ -599,25 +599,31 @@ export async function mount() {
   const loadProp = (file) => new Promise((res, rej) => loader.load(BASE + file, res, undefined, rej));
   const shelfPivot = scene.getObjectByName('shelf');
   try {
-    const bookSrc = await loadProp('scan/book_encyclopedia_set_01_1k.gltf');
-    bookSrc.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    const bb0 = new THREE.Box3().setFromObject(bookSrc.scene);
-    const bs = bb0.getSize(new THREE.Vector3());
-    const rowLen = Math.max(bs.x, bs.z);
-    const alongX = bs.x >= bs.z;
+    // Thin spines in muted colours: the Poly Haven encyclopedia row is a 2.5 MB
+    // high-poly scan that stutters this page on software GL, and at shelf distance
+    // individual spines read better than a repeated scan.
     const sb = new THREE.Box3().setFromObject(shelfPivot);
-    const levels = [0.30, 0.80, 1.30, 1.78];   // board heights on this shelf, metres
-    const scale = Math.min(0.34, 0.30 / rowLen);
-    const step = rowLen * scale + 0.05;
-    const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.08;
-    const zc = (sb.min.z + sb.max.z) / 2 + 0.03;
+    const levels = [0.30, 0.80, 1.30, 1.78];
+    const palette = [0x7d6c55, 0x5d4c3b, 0x2f3a4d, 0x8b7d64, 0x40493a, 0x6d3c33, 0xa2917a, 0x36404a];
+    const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.10;
+    const zc = (sb.min.z + sb.max.z) / 2 + 0.04;
+    let k = 0;
     for (const y of levels) {
-      for (let i = 0; i < 2; i++) {
-        const copy = bookSrc.scene.clone(true);
-        copy.scale.setScalar(scale * (0.9 + Math.random() * 0.14));
-        copy.position.set(alongX ? x0 + i * step * 1.05 : x0, y, zc);
-        copy.rotation.y = (alongX ? 0 : Math.PI / 2) + (Math.random() - 0.5) * 0.04;
-        scene.add(copy);
+      let x = x0;
+      while (x < x1 - 0.05) {
+        const w = 0.018 + Math.random() * 0.03;
+        const h = 0.16 + Math.random() * 0.11;
+        const d = 0.15 + Math.random() * 0.045;
+        const spine = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color: palette[k++ % palette.length], roughness: 0.88, metalness: 0 })
+        );
+        spine.position.set(x + w / 2, y + h / 2, zc + (Math.random() - 0.5) * 0.012);
+        spine.rotation.y = (Math.random() - 0.5) * 0.03;
+        spine.castShadow = true; spine.receiveShadow = true;
+        scene.add(spine);
+        x += w + 0.003;
+        if (k % 9 === 0) x += 0.02;               // an occasional gap
       }
     }
   } catch (e) { window.__bookErr = String(e && e.message || e); }
