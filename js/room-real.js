@@ -652,7 +652,9 @@ export async function mount() {
   // Ground-truth occlusion. Kept behind a guard: if the pass is missing or the
   // GPU cannot afford it, the page still renders straight to the canvas.
   let composer = null;
+  const wantAO = new URLSearchParams(location.search).get('ao') === '1';
   try {
+    if (!wantAO) throw new Error('GTAO off (add ?ao=1 to try it)');
     const [ec, rp, gp, op] = await Promise.all([
       import('three/addons/postprocessing/EffectComposer.js'),
       import('three/addons/postprocessing/RenderPass.js'),
