@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AL-KHEDIVI · real room</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0908; overflow: hidden; }
+  #room { display: block; width: 100vw; height: 100vh; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="room"></canvas>
+<script type="module" src="./js/room-real.js"></script>
+</body>
+</html>
