@@ -96,6 +96,46 @@ const VIEWS = {
   close: { pos: [-0.35, 1.35, 0.55], target: [-1.5, 0.95, -1.7], fov: 50 }
 };
 
+
+// The generator left texture references in these files without the textures
+// themselves, which makes GLTFLoader throw while it looks up an image that is not
+// there. Every material is replaced with a photographic one anyway, so the
+// references are stripped from the JSON chunk before parsing.
+function stripTextures(buf) {
+  const dv = new DataView(buf);
+  const jsonLen = dv.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+  const clean = (o) => {
+    if (!o || typeof o !== 'object') return;
+    for (const k of Object.keys(o)) {
+      if (/texture|sampler/i.test(k)) { delete o[k]; continue; }
+      clean(o[k]);
+    }
+  };
+  clean(json.materials || []);
+  delete json.textures;
+  delete json.images;
+  delete json.samplers;
+  if (Array.isArray(json.extensionsUsed)) {
+    json.extensionsUsed = json.extensionsUsed.filter((e) => !/texture|basisu/i.test(e));
+  }
+  let s = JSON.stringify(json);
+  while (s.length % 4) s += ' ';
+  const jsonOut = new TextEncoder().encode(s);
+  const rest = new Uint8Array(buf, 20 + jsonLen);
+  const total = 20 + jsonOut.length + rest.length;
+  const out = new ArrayBuffer(total);
+  const odv = new DataView(out);
+  odv.setUint32(0, 0x46546c67, true);
+  odv.setUint32(4, 2, true);
+  odv.setUint32(8, total, true);
+  odv.setUint32(12, jsonOut.length, true);
+  odv.setUint32(16, 0x4e4f534a, true);
+  new Uint8Array(out, 20, jsonOut.length).set(jsonOut);
+  new Uint8Array(out, 20 + jsonOut.length).set(rest);
+  return out;
+}
+
 const loader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
 
@@ -338,8 +378,10 @@ export async function mount() {
   addLights(scene);
 
   const report = { models: {}, materials: [] };
-  const load = (key, path) => new Promise((resolve, reject) => {
-    loader.load(BASE + path, (gltf) => {
+  const load = (key, path) => fetch(BASE + path)
+    .then((r) => r.arrayBuffer())
+    .then((buf) => new Promise((resolve, reject) => {
+      loader.parse(stripTextures(buf), BASE, (gltf) => {
       const { pivot, size } = prepare(gltf, key);
       const where = LAYOUT[key];
       if (where) {
@@ -358,9 +400,9 @@ export async function mount() {
         size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)],
         pos: where ? where.pos : null
       };
-      resolve(pivot);
-    }, undefined, reject);
-  });
+        resolve(pivot);
+      }, reject);
+    }));
 
   await Promise.all(Object.entries(MODELS).map(([k, p]) => load(k, p)));
 
