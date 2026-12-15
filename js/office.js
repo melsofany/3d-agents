@@ -1360,25 +1360,44 @@ async function applyPanoramaMode(stage, room) {
     if (p === room) scene.attach(l);
   });
 
-  // Camera in the middle of the room, turning on the spot. The panorama sits at
-  // infinity, so any real translation shows as parallax between it and the figure.
-  // A 0.30 m orbit radius is the smallest the room's own camera maths can express
-  // without a degenerate lookAt, and at room scale it is invisible.
+  // A photograph is only correct from the point it was taken. So the camera does
+  // not travel at all: it sits at one point in the middle of the room and only
+  // turns. A drag still arrives through the room's own controls as a yaw and a
+  // pitch, and the pose is rewritten right before every draw, so nothing else in
+  // the app can slide the viewpoint and make the photo swim against the figure.
   const nav = stage.roomNav;
+  const cam = stage.camera;
+  const pivot = new THREE.Vector3(LAYOUT.home.x, 1.35, LAYOUT.home.z + 2.25);
   if (nav) {
-    nav.target.set(LAYOUT.home.x, 1.28, LAYOUT.home.z);
-    nav.distance = 0.30;
-    nav.minDistance = 0.30;
-    nav.maxDistance = 0.30;
+    nav.target.set(LAYOUT.home.x, 1.20, LAYOUT.home.z);
+    nav.yaw = 0;
+    nav.pitch = -0.04;
+    nav.active = true;
     nav.manualPosition = false;
     nav.moveInput = { x: 0, z: 0 };
-    nav.yaw = 0;
-    nav.pitch = -0.03;
-    nav.active = true;
-    nav.cameraBounds = { minX: -8, maxX: 8, minY: -2, maxY: 8, minZ: -8, maxZ: 8 };
+    nav.cameraBounds = { minX: -12, maxX: 12, minY: -4, maxY: 12, minZ: -12, maxZ: 12 };
   }
-  // Walking has no meaning inside a photograph: swallow what the room controls send.
+  const pose = () => {
+    if (!cam) return;
+    cam.position.copy(pivot);
+    cam.rotation.set(-(nav ? nav.pitch : 0), (nav ? nav.yaw : 0), 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+  };
+  const wrap = (obj, key) => {
+    if (!obj || typeof obj[key] !== 'function') return;
+    const orig = obj[key].bind(obj);
+    obj[key] = (...a) => { pose(); return orig(...a); };
+  };
+  wrap(stage.composer, 'render');
+  wrap(stage.renderer, 'render');
+  pose();
+  // Walking and zooming have no meaning inside a photograph: swallow the controls
+  // and take the movement pads off the screen, since their hint promises a walk.
   stage.setRoomMovement = () => false;
+  stage.zoomRoom = () => {};
+  const pads = document.createElement('style');
+  pads.textContent = '.room-controls,.avatar-controls{display:none!important}';
+  document.head.appendChild(pads);
 
   contactShadow(stage);
 
