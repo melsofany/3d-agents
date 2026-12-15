@@ -269,7 +269,8 @@ function buildReferenceBookcase(mats) {
   const g = new THREE.Group();
   // Real walnut, not a flat brown: the shelf boards carry the same grain as the desk.
   const wood = mats.wood;
-  const recess = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.88, map: mats.wood.map, mapIntensity: 0.35 });
+  const recess = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.88, map: mats.wood.map });
+  recess.mapIntensity = 0.35;
   const light = new THREE.MeshBasicMaterial({ color: 0x7a5c3d, toneMapped: false });
   const bookColors = [0xd7cec0, 0x29282a, 0xb4aa99, 0xede7dc, 0x5d5348, 0x97918a];
   const box = (w, h, d, x, y, z, mat) => {
@@ -310,7 +311,8 @@ function buildReferenceBookcase(mats) {
 function buildReferenceDesk(mats) {
   const g = new THREE.Group();
   const wood = mats.wood;
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1d1410, roughness: 0.7, map: mats.wood.map, mapIntensity: 0.4 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d1410, roughness: 0.7, map: mats.wood.map });
+  dark.mapIntensity = 0.4;
   const box = (w, h, d, x, y, z, mat = wood) => {
     const m = new THREE.Mesh(rbox(w, h, d, Math.min(0.014, Math.min(w, h, d) * 0.2)), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
