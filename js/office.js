@@ -1278,6 +1278,123 @@ function applyLighting(stage, hdri) {
   if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.2 : 1.05;
 }
 
+/* ------------------------------------------------------------ panorama mode */
+
+// The room as a photograph. `?room=pano` swaps the modelled shell for a 2:1
+// equirectangular picture: it becomes the background and, through PMREM, the
+// environment that lights the figure. `?room=mesh` (the default) is the modelled
+// room exactly as it was, so the two can be compared from the same URL.
+const PANO_URL = 'assets/panorama/office-360.jpg';
+const ROOM_MODE = /[?&]room=pano/.test(location.search) ? 'pano' : 'mesh';
+
+// The photo arrives as a normal JPEG from a phone generator; the CC0 Poly Haven
+// interior the room already ships with is the stand-in until it does.
+async function loadPanorama() {
+  const tl = new THREE.TextureLoader();
+  try {
+    const t = await tl.loadAsync(PANO_URL);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  } catch (e) {
+    const rgbe = new RGBELoader();
+    const t = await rgbe.loadAsync(BASE + HDRI);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    return t;
+  }
+}
+
+// A soft blob under the feet. In photo mode the modelled floor is gone, so the
+// figure's real shadow has nothing to fall on and it reads as pasted in; this
+// puts the weight back without a second render pass.
+function contactShadow(stage) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.60)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.30)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.10, 0.66),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(LAYOUT.home.x, 0.012, LAYOUT.home.z);
+  mesh.renderOrder = 3;
+  stage.scene.add(mesh);
+  // The idle clip sways the root a few centimetres; the blob follows it so it never
+  // slides out from under the shoes.
+  const follow = () => {
+    if (stage.avatar) mesh.position.set(stage.avatar.position.x, 0.012, stage.avatar.position.z);
+    mesh.__raf = requestAnimationFrame(follow);
+  };
+  follow();
+  return mesh;
+}
+
+async function applyPanoramaMode(stage, room) {
+  const scene = stage.scene;
+  const tex = await loadPanorama();
+
+  scene.background = tex;
+  const pmrem = new THREE.PMREMGenerator(stage.renderer);
+  pmrem.compileEquirectangularShader();
+  const env = pmrem.fromEquirectangular(tex).texture;
+  pmrem.dispose();
+  if (scene.environment && scene.environment !== env) scene.environment.dispose();
+  scene.environment = env;
+
+  // Hidden, never disposed: ?room=mesh brings the same room straight back, and the
+  // lights inside it are lifted to the scene root first so the figure stays lit.
+  const lights = [];
+  scene.traverse((o) => { if (o.isLight) lights.push(o); });
+  if (room) room.visible = false;
+  lights.forEach((l) => {
+    let p = l.parent;
+    while (p && p !== room) p = p.parent;
+    if (p === room) scene.attach(l);
+  });
+
+  // Camera in the middle of the room, turning on the spot. The panorama sits at
+  // infinity, so any real translation shows as parallax between it and the figure.
+  // A 0.30 m orbit radius is the smallest the room's own camera maths can express
+  // without a degenerate lookAt, and at room scale it is invisible.
+  const nav = stage.roomNav;
+  if (nav) {
+    nav.target.set(LAYOUT.home.x, 1.28, LAYOUT.home.z);
+    nav.distance = 0.30;
+    nav.minDistance = 0.30;
+    nav.maxDistance = 0.30;
+    nav.manualPosition = false;
+    nav.moveInput = { x: 0, z: 0 };
+    nav.yaw = 0;
+    nav.pitch = -0.03;
+    nav.active = true;
+    nav.cameraBounds = { minX: -8, maxX: 8, minY: -2, maxY: 8, minZ: -8, maxZ: 8 };
+  }
+  // Walking has no meaning inside a photograph: swallow what the room controls send.
+  stage.setRoomMovement = () => false;
+
+  contactShadow(stage);
+
+  // The photo is dark and warm. A little more exposure lets the figure sit in that
+  // light instead of being cut out of it, and a light edge vignette closes the frame
+  // the way a camera lens does.
+  if (stage.renderer) stage.renderer.toneMappingExposure = stage.lowPower ? 1.35 : 1.25;
+  const vig = document.createElement('div');
+  vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;'
+    + 'background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,0.28) 76%,rgba(0,0,0,0.52) 100%)';
+  document.body.appendChild(vig);
+
+  stage.__panoMode = { tex, env, room, vig };
+  return stage.__panoMode;
+}
+
 /* ---------------------------------------------------------------- mount */
 
 export async function mountOffice(stage) {
@@ -1328,6 +1445,9 @@ export async function mountOffice(stage) {
     });
   }
   stage.officeReady = true;
+  if (ROOM_MODE === 'pano') {
+    applyPanoramaMode(stage, room).catch((e) => console.warn('[room] panorama failed', e));
+  }
   return room;
 }
 
