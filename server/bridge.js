@@ -191,6 +191,19 @@ export async function handleBridge(request, url, env, store) {
     }, 200, env);
   }
 
+  /* ---- app: change a character's duty hours ------------------------- */
+  if (path === '/bridge/schedule' && method === 'PUT') {
+    const refused = appOnly();
+    if (refused) return refused;
+    const body = await request.json().catch(() => ({}));
+    const character = String(body.character || '').trim().toLowerCase();
+    if (!CHARACTER.test(character)) return badRequest('character_required', env);
+    const saved = await saveSchedule(character, body, env, store);
+    if (saved.error) return badRequest(saved.error, env);
+    const seen = await store.agentSeen(character);
+    return json({ ...saved, lastSeenAt: seen || null }, 200, env);
+  }
+
   /* ---- agent: pull work -------------------------------------------- */
   if (path === '/bridge/inbox' && method === 'GET') {
     const character = String(url.searchParams.get('character') || '').trim();
