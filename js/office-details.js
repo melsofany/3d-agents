@@ -145,11 +145,16 @@ function addCove(parent, rx, rz, y, color, centerZ = 2.7) {
   lip.frustumCulled = false;
   parent.add(lip);
 
-  const band = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 192, 0.026, 6, true),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.26), toneMapped: false })
+  // No emissive tube at all: a real cove hides its light. The groove is a dark
+  // recess and the glow comes from the cove point lights washing the ceiling, so
+  // there is no bright line to give the render away.
+  const inner = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 192, 0.014, 6, true),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.10), toneMapped: false })
   );
-  band.frustumCulled = false;
+  inner.position.y = -0.005;
+  inner.frustumCulled = false;
+  parent.add(inner);
   parent.add(band);
 }
 
