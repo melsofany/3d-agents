@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-14room-movement1';
+import { buildRoomArchitecture, buildLounge, woodGrainTexture } from './office-details.js?v=2026-12-15look-materials1';
 
 const BASE = 'assets/env/';
 
@@ -56,7 +56,10 @@ const TEX = {
   rug: ['tex/rug.webp', 'tex/rug_nor.webp', 'tex/rug_arm.webp']
 };
 
-const HDRI = 'hdri/office_1k.hdr';
+// A warm, dark interior rather than a daylight exterior: the room's own LED coves
+// and window do the storytelling, and this only supplies the soft bounce and the
+// reflections that stop skin and parquet from reading as plastic.
+const HDRI = 'hdri/night_interior_1k.hdr';
 
 let assetsPromise = null;
 
@@ -255,14 +258,17 @@ function buildRoom(stage, { models, tex }) {
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: f.diffuse, normalMap: f.normal,
     roughnessMap: f.arm, aoMap: f.arm,
-    roughness: 0.56, metalness: 0.01, color: 0x70513a,
-    clearcoat: 0.20, clearcoatRoughness: 0.28
+    roughness: 0.84, metalness: 0.01, color: 0x70513a,
+    clearcoat: 0.0, clearcoatRoughness: 0.5
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.depth), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.z = ROOM.centerZ;
   floor.receiveShadow = true;
-  floorMat.envMapIntensity = 0.18;
+  // The parquet takes no environment reflection at all: the fireplace HDRI has a
+  // blown-out fire hotspot, and at grazing angles the polished boards mirror it into
+  // a yellow pool around her feet. The floor is lit by the room's lights instead.
+  floorMat.envMapIntensity = 0.0;
   room.add(floor);
 
   // Walls: painted plaster, kept dark so the character and the window carry it.
@@ -581,7 +587,10 @@ function buildRoom(stage, { models, tex }) {
   room.add(lamp);
 
   // The lamp is a real light: a warm bulb where the shade is.
-  const bulb = new THREE.PointLight(0xffc98d, 2.6, 3.2, 2);
+  // Distance is kept just past the desk so the bulb lights the lamp, the papers
+  // and the screen, but stops before the floor: at 2.0 m it reached the parquet
+  // and threw a bright glint across the boards in front of the desk.
+  const bulb = new THREE.PointLight(0xffc98d, 1.5, 1.05, 2);
   bulb.position.set(LAYOUT.lamp.x + 0.14, deskTop + 0.34, LAYOUT.lamp.z + 0.06);
   room.add(bulb);
 
@@ -1219,27 +1228,37 @@ function buildMonitor(stage) {
 /* --------------------------------------------------------------- lights */
 
 function applyLighting(stage, hdri) {
-  if (stage.lowPower) {
-    // Keep the procedural/direct lighting on iOS rather than running a second
-    // full-screen PMREM convolution over the HDRI during office setup.
-    hdri.dispose();
-  } else {
-    const pmrem = new THREE.PMREMGenerator(stage.renderer);
-    pmrem.compileEquirectangularShader();
-    const env = pmrem.fromEquirectangular(hdri).texture;
-    pmrem.dispose();
-    hdri.dispose();
+  // The environment map is the room's ambient light on every device, phones included.
+  // three prefiltering is a one-off cube pass at 256px per face, not a full-screen
+  // convolution, so it is cheap to build once and then costs one texture fetch per
+  // lit pixel. Without it the character has no reflections at all and reads as plastic.
+  const pmrem = new THREE.PMREMGenerator(stage.renderer);
+  pmrem.compileEquirectangularShader();
+  const env = pmrem.fromEquirectangular(hdri).texture;
+  pmrem.dispose();
+  hdri.dispose();
 
-    if (stage.scene.environment && stage.scene.environment !== env) stage.scene.environment.dispose();
-    stage.scene.environment = env;
-  }
+  if (stage.scene.environment && stage.scene.environment !== env) stage.scene.environment.dispose();
+  stage.scene.environment = env;
 
-  // Full-power devices use the HDRI for ambient/window light, so built-in lights
-  // are dialled back. iOS keeps the stronger direct lights as its lighter fallback.
+  // The HDRI carries the ambient, so the built-in lights drop to shaping only:
+  // one warm key from the cove, one cold spill from the night window, and a very
+  // low hemisphere for the floor bounce. Flat fill on top of an environment is what
+  // made the figure look like painted plastic.
+  const lowPower = !!stage.lowPower;
   stage.scene.traverse((o) => {
-    if (!stage.lowPower) {
-      if (o.isHemisphereLight) o.intensity = 0.15;
-      else if (o.isDirectionalLight) o.intensity = o.castShadow ? 0.78 : 0.34;
+    if (o.isHemisphereLight) {
+      o.color.set(0x4d5462);
+      o.groundColor.set(0x2a2018);
+      o.intensity = lowPower ? 1.15 : 0.8;
+    } else if (o.isDirectionalLight) {
+      if (o.castShadow) {
+        o.color.set(0xffd3a6);
+        o.intensity = lowPower ? 2.2 : 1.8;
+      } else {
+        o.color.set(0x8fb6ea);
+        o.intensity = lowPower ? 1.3 : 1.5;
+      }
     }
     // The key light's shadow box was sized for the bare figure. The furnished room
     // is wider than that, so the desk and the chair sat outside the frustum and cast
@@ -1254,7 +1273,9 @@ function applyLighting(stage, hdri) {
       if (o.shadow.radius !== undefined) o.shadow.radius = 3;
     }
   });
-  if (stage.renderer) stage.renderer.toneMappingExposure = stage.lowPower ? 1.08 : 0.88;
+  // ACES with a slightly lifted exposure: the room stays dark and cinematic but the
+  // face and the jacket keep detail instead of crushing to black.
+  if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.2 : 1.05;
 }
 
 /* ---------------------------------------------------------------- mount */

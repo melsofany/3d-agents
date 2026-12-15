@@ -56,7 +56,7 @@ The room combines CC0 surface textures and selected props (lamp and plants) with
 | Herringbone parquet (floor) | `assets/env/tex/floor*` | [Poly Haven — herringbone_parquet](https://polyhaven.com/a/herringbone_parquet) | CC0 |
 | Plaster wall | `assets/env/tex/wall*` | [Poly Haven — plastered_wall_04](https://polyhaven.com/a/plastered_wall_04) | CC0 |
 | Wool carpet (rug) | `assets/env/tex/rug*` | [Poly Haven — dirty_carpet](https://polyhaven.com/a/dirty_carpet) | CC0 |
-| HDRI environment | `assets/env/hdri/office_1k.hdr` | [Poly Haven — venice_sunset](https://polyhaven.com/a/venice_sunset) | CC0 |
+| HDRI environment | `assets/env/hdri/night_interior_1k.hdr` | [Poly Haven — fireplace](https://polyhaven.com/a/fireplace) | CC0 |
 | Night city in the window | procedural canvas in `js/office.js` | generated in-app | project code |
 
 The desk, chair, bookshelf and books GLB files listed above remain in the repository for attribution, but the current room builds those furnishings procedurally and does not load those legacy models.

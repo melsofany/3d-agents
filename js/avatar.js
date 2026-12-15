@@ -344,13 +344,14 @@ export class AvatarStage {
     c.width = c.height = size;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    g.addColorStop(0, 'rgba(0,0,0,0.55)');
-    g.addColorStop(0.45, 'rgba(0,0,0,0.28)');
+    g.addColorStop(0, 'rgba(0,0,0,0.62)');
+    g.addColorStop(0.32, 'rgba(0,0,0,0.34)');
+    g.addColorStop(0.62, 'rgba(0,0,0,0.12)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     const tex = new THREE.CanvasTexture(c);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.78 });
     this.shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     this.shadowMesh.rotation.x = -Math.PI / 2;
     this.scene.add(this.shadowMesh);
@@ -446,13 +447,16 @@ export class AvatarStage {
             o.material = skinMaterialFrom(o.material);
           }
           // Layla's generated GLB packs skin and fabric into one textured material.
-          // Its ORM atlas now supplies spatial roughness/metalness, so preserve the
-          // fabric/skin variation instead of flattening every surface to one value.
+          // Its ORM atlas already carries per-pixel roughness, so the scalar stays at 1
+          // and lets the map drive it: one flat roughness over skin, blazer and hair is
+          // the other half of the plastic look. The environment is bright enough now to
+          // show in the specular, and the normal map is turned back up so fabric and
+          // skin have surface instead of a painted sheen.
           if (isCustomLayla && o.material.isMeshStandardMaterial) {
             o.material.metalness = 0;
-            o.material.roughness = 0.88;
-            o.material.envMapIntensity = 0.52;
-            if (o.material.normalScale) o.material.normalScale.setScalar(0.68);
+            o.material.roughness = 1.0;
+            o.material.envMapIntensity = 1.0;
+            if (o.material.normalScale) o.material.normalScale.setScalar(1.0);
             o.material.needsUpdate = true;
           }
           o.castShadow = true;
@@ -525,7 +529,10 @@ export class AvatarStage {
       // A low-energy, shadowless front fill keeps her face and jacket readable in
       // both the HDRI desktop path and the lighter iOS lighting path. Parent it to
       // Layla so it follows her existing room movement without touching the rig.
-      const fill = new THREE.PointLight(0xffeadc, 0.62, 2.8, 2);
+      // Short range on purpose: a wide fill here lands on the parquet as a warm
+      // pool around her feet. At 1.3m it lifts her face and jacket and dies before
+      // it reaches the floor.
+      const fill = new THREE.PointLight(0xffeadc, 0.75, 1.3, 2);
       fill.name = 'layla-soft-fill';
       fill.position.set(0, 1.62 / (this.avatar.scale.y || 1), 0.72 / (this.avatar.scale.z || 1));
       fill.castShadow = false;
@@ -533,7 +540,7 @@ export class AvatarStage {
     }
     this.feetBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
       .map(n => this.regions.get(n)).filter(Boolean);
-    this.shadowMesh.scale.setScalar(this.height * 0.5);
+    this.shadowMesh.scale.setScalar(this.height * 0.62);
     this.shadowMesh.position.y = 0.016;
     this.#frame();
 

@@ -36,7 +36,7 @@ const SHELL = [
   'assets/env/plant-small.glb',
   'assets/env/shelf.glb',
   'assets/env/books.glb',
-  'assets/env/hdri/office_1k.hdr',
+  'assets/env/hdri/night_interior_1k.hdr',
   'assets/env/tex/floor.webp',
   'assets/env/tex/floor_nor.webp',
   'assets/env/tex/floor_arm.webp',
