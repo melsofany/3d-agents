@@ -425,11 +425,14 @@ export async function mount() {
           if (!report.materials.includes(line)) report.materials.push(line);
         }
       });
-      if (key === 'sofa') {
-        pivot.traverse((o) => { if (o.isMesh && /^Sofa_Button/.test(o.name)) o.visible = false; });
-      }
-      if (key === 'clock') {
-        pivot.traverse((o) => { if (o.isMesh && /^Clock_(Frame|Face)/.test(o.name)) o.visible = false; });
+      if (key === 'sofa' || key === 'clock') {
+        const broken = key === 'sofa' ? /^Sofa_Button/ : /^Clock_(Frame|Face)/;
+        pivot.traverse((o) => { if (o.isMesh && broken.test(o.name)) o.visible = false; });
+        // Those meshes are oversized in the file, so they also stretch the box the
+        // piece was seated on. Re-seat on what is actually visible.
+        const vis = new THREE.Box3();
+        pivot.traverse((o) => { if (o.isMesh && o.visible) vis.expandByObject(o); });
+        if (isFinite(vis.min.y)) pivot.position.y = -vis.min.y;
       }
       scene.add(pivot);
       report.models[key] = {
