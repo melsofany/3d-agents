@@ -192,7 +192,7 @@ const PAGE = `<!doctype html>
   function load() {
     list.innerHTML = '<p class="sub">بيحمّل…</p>';
     call('/bridge/schedule').then(function (data) {
-      var entries = data.characters || [];
+      var entries = data.duty || data.characters || [];
       list.innerHTML = '';
       if (!entries.length) list.innerHTML = '<p class="sub">مفيش وكلاء.</p>';
       entries.forEach(function (entry) { list.appendChild(card(entry)); });
