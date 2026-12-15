@@ -151,7 +151,7 @@ function roomMaterials(tex) {
   const metal = new THREE.MeshStandardMaterial({
     map: metalT.diffuse, normalMap: metalT.normal,
     roughnessMap: metalT.arm, metalnessMap: metalT.arm, aoMap: metalT.arm,
-    roughness: 1.0, metalness: 1.0, color: 0x9fa5ad
+    roughness: 0.62, metalness: 0.85, color: 0x33373c
   });
 
   fabric.normalScale.set(1.7, 1.7);
@@ -1533,4 +1533,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-}
+                                                       }
