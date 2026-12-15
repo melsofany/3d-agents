@@ -133,15 +133,17 @@ function roomMaterials(tex) {
   const wood = new THREE.MeshStandardMaterial({
     map: woodT.diffuse, normalMap: woodT.normal,
     roughnessMap: woodT.arm, aoMap: woodT.arm,
-    roughness: 0.62, metalness: 0.0, color: 0x8d8880
+    roughness: 0.78, metalness: 0.0, color: 0x4a3226
   });
 
-  // Upholstery weave for the sofa and the cushions.
+  // Upholstery weave for the sofa and the cushions. The weave only reads if the
+  // normal map is pushed a little: at 1.0 the cushions were a flat dark mass.
+  // (normalScale is set below.)
   const fabricT = pbrTextures(tex, TEX.fabric, { repeat: 2.2, aniso: 8 });
   const fabric = new THREE.MeshStandardMaterial({
     map: fabricT.diffuse, normalMap: fabricT.normal,
     roughnessMap: fabricT.arm, aoMap: fabricT.arm,
-    roughness: 0.94, metalness: 0.0, color: 0x6d737f
+    roughness: 0.82, metalness: 0.0, color: 0x6d737f
   });
 
   // Brushed steel for the chair base, the table legs and the door handle.
@@ -151,6 +153,8 @@ function roomMaterials(tex) {
     roughnessMap: metalT.arm, metalnessMap: metalT.arm, aoMap: metalT.arm,
     roughness: 1.0, metalness: 1.0, color: 0x9fa5ad
   });
+
+  fabric.normalScale.set(1.7, 1.7);
 
   return { floor, wall, wood, fabric, metal };
 }
@@ -614,6 +618,11 @@ function buildRoom(stage, { models, tex }) {
 
   // A dark L-shaped conversation sofa and a glass coffee table on the right.
   room.add(buildLounge(LAYOUT.lounge, mats));
+  // A soft, unshadowed bounce over the seating corner: the lounge sat in its own
+  // shadow and read as one black mass. This is fill, not a lamp.
+  const loungeFill = new THREE.PointLight(0xc3cad8, 0.55, 4.2, 2);
+  loungeFill.position.set(2.2, 2.05, 0.35);
+  room.add(loungeFill);
 
   const shelf = buildReferenceBookcase(mats);
   shelf.scale.x = 0.92;
@@ -686,7 +695,7 @@ function buildRoom(stage, { models, tex }) {
   // LED cornice: a soft blue line where the wall meets the ceiling, and a warm
   // line under the shelf. Emissive strips plus three cheap point lights, so the
   // glow costs no shadow map and no extra draw call per frame.
-  const ledMat = new THREE.MeshBasicMaterial({ color: 0x76b2f2, toneMapped: false });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x3d6b96, toneMapped: false });
   const cove = (w, x, z, ry) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, 0.045), ledMat);
     m.position.set(x, 4.3, z);
@@ -704,7 +713,7 @@ function buildRoom(stage, { models, tex }) {
   room.add(coveLight2);
 
   const shelfBox = new THREE.Box3().setFromObject(shelf);
-  const warmMat = new THREE.MeshBasicMaterial({ color: 0xffcf9e, toneMapped: false });
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xa8845f, toneMapped: false });
   const warmStrip = new THREE.Mesh(
     new THREE.BoxGeometry(Math.max(0.3, shelfBox.max.x - shelfBox.min.x - 0.06), 0.018, 0.03),
     warmMat
