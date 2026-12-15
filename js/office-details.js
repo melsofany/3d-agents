@@ -109,7 +109,7 @@ function addCeilingRing(parent, rx, rz, y, color, radius, centerZ = 1.9) {
   const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.45);
   const mesh = new THREE.Mesh(
     new THREE.TubeGeometry(curve, 192, radius, 8, true),
-    new THREE.MeshBasicMaterial({ color, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.45), toneMapped: false })
   );
   mesh.frustumCulled = false;
   parent.add(mesh);
