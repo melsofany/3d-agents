@@ -86,7 +86,7 @@ const LAYOUT = {
   clock: { pos: [3.19, 2.02, -0.9], ry: -Math.PI / 2 },
   door: { pos: [1.5, 0, -2.78], ry: 0 },
   window: { pos: [-3.19, 1.55, 0.4], ry: Math.PI / 2 },
-  ceiling: { pos: [0, ROOM.h, 0], ry: 0, scale: [2, 1, 2] },
+  ceiling: { pos: [0, ROOM.h, 0], ry: 0 },
   wall: { pos: [-1.6, 0, -2.75], ry: 0 },
   laptop: { pos: [-1.55, 0.76, -1.62], ry: Math.PI },
   notebook: { pos: [-0.95, 0.76, -1.5], ry: 0.3 }
@@ -164,10 +164,10 @@ async function loadTextures() {
 
 // One material per mesh so each gets its own repeat: the walnut grain on the
 // desk top and on a bookshelf board have to sit at the same real-world scale.
-function dressMesh(mesh, tex, size) {
+function dressMesh(mesh, tex, size, forceFam) {
   const src = mesh.material;
   const name = (src && src.name) || '';
-  const fam = FAMILY[name] || null;
+  const fam = forceFam || FAMILY[name] || null;
   const span = Math.max(size.x, size.y, size.z) || 1;
 
   if (fam === 'glass') {
@@ -211,7 +211,7 @@ function dressMesh(mesh, tex, size) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: fam === 'walnut' ? 0x8a6b52 : 0xffffff,
+    color: 0xffffff,
     roughness: fam === 'metal' || fam === 'brass' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
@@ -318,8 +318,36 @@ function buildShell(scene, tex) {
   floor.receiveShadow = true;
   walls.add(floor);
 
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), wallMat);
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = ROOM.h;
+  walls.add(ceiling);
+
   scene.add(walls);
   return walls;
+}
+
+function contactShadow(scene, x, z, sx, sz, opacity) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(sx, sz),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: opacity || 0.9 })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, 0.006, z);
+  m.renderOrder = 2;
+  scene.add(m);
+  return m;
 }
 
 function addLights(scene) {
@@ -329,7 +357,7 @@ function addLights(scene) {
   // The ceiling coves are the room's own light: three warm points under the slab.
   const cove = [[-1.8, 2.72, -1.4], [1.8, 2.72, -1.4], [0, 2.72, 1.6]];
   for (const [x, y, z] of cove) {
-    const l = new THREE.PointLight(0xffc48a, 12, 8, 2);
+    const l = new THREE.PointLight(0xffe6cc, 11, 8, 2);
     l.position.set(x, y, z);
     scene.add(l);
   }
@@ -361,7 +389,7 @@ export async function mount() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.15;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -388,15 +416,21 @@ export async function mount() {
       if (where) {
         pivot.position.set(...where.pos);
         pivot.rotation.y = where.ry || 0;
-        if (where.scale) pivot.scale.set(...where.scale);
       }
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
           const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
-          const line = dressMesh(o, tex, s);
+          const force = (key === 'wall' || key === 'wall2' || key === 'ceiling') ? 'plaster' : null;
+          const line = dressMesh(o, tex, s, force);
           if (!report.materials.includes(line)) report.materials.push(line);
         }
       });
+      if (key === 'sofa') {
+        pivot.traverse((o) => { if (o.isMesh && /^Sofa_Button/.test(o.name)) o.visible = false; });
+      }
+      if (key === 'clock') {
+        pivot.traverse((o) => { if (o.isMesh && /^Clock_(Frame|Face)/.test(o.name)) o.visible = false; });
+      }
       scene.add(pivot);
       report.models[key] = {
         size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)],
@@ -407,6 +441,12 @@ export async function mount() {
     }));
 
   await Promise.all(Object.entries(MODELS).map(([k, p]) => load(k, p)));
+
+  contactShadow(scene, LAYOUT.desk.pos[0], LAYOUT.desk.pos[2], 3.0, 2.0, 0.95);
+  contactShadow(scene, LAYOUT.sofa.pos[0], LAYOUT.sofa.pos[2], 2.4, 2.2, 0.95);
+  contactShadow(scene, LAYOUT.chair.pos[0], LAYOUT.chair.pos[2], 1.2, 1.2, 0.8);
+  contactShadow(scene, LAYOUT.table.pos[0], LAYOUT.table.pos[2], 1.7, 1.1, 0.7);
+  contactShadow(scene, LAYOUT.plant.pos[0], LAYOUT.plant.pos[2], 1.1, 1.1, 0.8);
 
   // The wall is a single 3 m panel, so a second copy closes the back of the room.
   const wallPanel = scene.getObjectByName('wall');
