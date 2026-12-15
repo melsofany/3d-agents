@@ -1286,6 +1286,10 @@ function applyLighting(stage, hdri) {
 // room exactly as it was, so the two can be compared from the same URL.
 const PANO_URL = 'assets/panorama/office-360.jpg';
 const ROOM_MODE = /[?&]room=pano/.test(location.search) ? 'pano' : 'mesh';
+// Where the picture looks: the equirect's centre column sits at +x in the scene, and
+// the room's default view looks down -z, so a quarter turn puts the photo's own
+// centre (the desk) straight ahead with the window to the left.
+const PANO_YAW = -Math.PI / 2;
 
 // The photo arrives as a normal JPEG from a phone generator; the CC0 Poly Haven
 // interior the room already ships with is the stand-in until it does.
@@ -1367,11 +1371,19 @@ async function applyPanoramaMode(stage, room) {
   // the app can slide the viewpoint and make the photo swim against the figure.
   const nav = stage.roomNav;
   const cam = stage.camera;
-  const pivot = new THREE.Vector3(LAYOUT.home.x, 1.35, LAYOUT.home.z + 2.25);
+  // Everything the framing depends on lives in one object so it can be dialled in
+  // against the real photograph instead of guessed: the camera height and the yaw
+  // that puts the desk straight ahead come from where the picture was taken.
+  const P = stage.__pano = Object.assign({
+    yaw: PANO_YAW, pitch: -0.02, height: 1.42, x: 0, z: 0,
+    stand: 2.55, exposure: 1.15, vignette: 0.34
+  }, stage.__pano || {});
+  const pivot = new THREE.Vector3(P.x, P.height, P.z);
+  stage.__panoPivot = pivot;
   if (nav) {
     nav.target.set(LAYOUT.home.x, 1.20, LAYOUT.home.z);
-    nav.yaw = 0;
-    nav.pitch = -0.04;
+    nav.yaw = P.yaw;
+    nav.pitch = P.pitch;
     nav.active = true;
     nav.manualPosition = false;
     nav.moveInput = { x: 0, z: 0 };
@@ -1379,7 +1391,7 @@ async function applyPanoramaMode(stage, room) {
   }
   const pose = () => {
     if (!cam) return;
-    cam.position.copy(pivot);
+    cam.position.set(P.x, P.height, P.z);
     cam.rotation.set(-(nav ? nav.pitch : 0), (nav ? nav.yaw : 0), 0, 'YXZ');
     cam.updateMatrixWorld(true);
   };
@@ -1399,15 +1411,34 @@ async function applyPanoramaMode(stage, room) {
   pads.textContent = '.room-controls,.avatar-controls{display:none!important}';
   document.head.appendChild(pads);
 
+  // Stand the figure on the picture's floor, a couple of metres into the view the
+  // photo was taken from. With the modelled room hidden, these coordinates mean
+  // nothing on their own: only the distance from the camera matters.
+  if (stage.avatar) {
+    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+    stage.avatar.position.set(P.x + fx * P.stand, stage.avatar.position.y, P.z + fz * P.stand);
+    if (stage.rootOffset) stage.rootOffset.set(stage.avatar.position.x, 0, stage.avatar.position.z);
+    if (stage.rootTarget) stage.rootTarget.set(stage.avatar.position.x, 0, stage.avatar.position.z);
+  }
+
+  // The photo is dark and warm; the room's own key light is warm too, so a cool
+  // fill would read as a spotlight on a cut-out. Drop the cool side and let the
+  // picture's own environment light do the shaping.
+  stage.scene.traverse((o) => {
+    if (o.isDirectionalLight && !o.castShadow) o.intensity *= 0.45;
+    if (o.isHemisphereLight) {
+      o.color.set(0x6a5747);
+      o.groundColor.set(0x241812);
+      o.intensity *= 0.85;
+    }
+  });
+
   contactShadow(stage);
 
-  // The photo is dark and warm. A little more exposure lets the figure sit in that
-  // light instead of being cut out of it, and a light edge vignette closes the frame
-  // the way a camera lens does.
-  if (stage.renderer) stage.renderer.toneMappingExposure = stage.lowPower ? 1.35 : 1.25;
+  if (stage.renderer) stage.renderer.toneMappingExposure = P.exposure;
   const vig = document.createElement('div');
   vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;'
-    + 'background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,0.28) 76%,rgba(0,0,0,0.52) 100%)';
+    + 'background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 38%,rgba(0,0,0,' + (P.vignette * 0.55).toFixed(2) + ') 74%,rgba(0,0,0,' + P.vignette.toFixed(2) + ') 100%)';
   document.body.appendChild(vig);
 
   stage.__panoMode = { tex, env, room, vig };
