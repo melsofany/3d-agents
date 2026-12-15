@@ -76,6 +76,84 @@ const LAYOUT = {
   lounge: { x: 2.52, z: -0.55 }
 };
 
+// Where a free employee can stand and how they can get between the spots.
+// Measured from the furniture footprints in this file and the room shell, with a
+// 0.32 m body radius and a 0.05 m grid: 59.07 m2 of floor is actually walkable.
+export const ROOM_WALK = {
+  bodyRadius: 0.32,
+  bounds: {minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08},
+  obstacles: [
+    { name: 'desk', minX: -0.28, maxX: 1.18, minZ: -1.6, maxZ: -0.88 },
+    { name: 'chair', minX: 0.14, maxX: 0.76, minZ: -2.06, maxZ: -1.44 },
+    { name: 'bookcase-left', minX: -2.73, maxX: -1.87, minZ: -2.1, maxZ: -1.76 },
+    { name: 'bookcase-right', minX: 1.51, maxX: 2.29, minZ: -2.1, maxZ: -1.76 },
+    { name: 'sofa-main', minX: 1.58, maxX: 3.32, minZ: -1.59, maxZ: -0.79 },
+    { name: 'sofa-return', minX: 2.77, maxX: 3.53, minZ: -1.19, maxZ: 0.39 },
+    { name: 'coffee-table', minX: 1.63, maxX: 2.77, minZ: -0.44, maxZ: 0.2 },
+    { name: 'plant-right', minX: 2.88, maxX: 3.52, minZ: -2.1, maxZ: -1.62 },
+    { name: 'bin', minX: 1.44, maxX: 1.72, minZ: -1.0, maxZ: -0.72 },
+  ],
+  waypoints: [
+    { id: 'desk-front', x: 0.45, z: 0.07, clearance: 0.95 },
+    { id: 'desk-side', x: 1.05, z: -0.33, clearance: 0.55 },
+    { id: 'shelf-left', x: -2.25, z: -1.03, clearance: 0.73 },
+    { id: 'sofa-front', x: 2.55, z: 1.07, clearance: 0.71 },
+    { id: 'sofa-side', x: 1.05, z: 0.17, clearance: 0.58 },
+    { id: 'door', x: -1.3, z: -1.23, clearance: 0.55 },
+    { id: 'window', x: -3.1, z: -1.13, clearance: 0.65 },
+    { id: 'centre', x: 0.0, z: 2.62, clearance: 1.5 },
+    { id: 'front-left', x: -2.6, z: 3.42, clearance: 1.5 },
+    { id: 'front-right', x: 2.6, z: 3.42, clearance: 1.5 },
+  ],
+  edges: [
+    { a: 'desk-front', b: 'desk-side', length: 1.0, minClearance: 0.55 },
+    { a: 'desk-front', b: 'shelf-left', length: 3.8, minClearance: 0.73 },
+    { a: 'desk-front', b: 'sofa-front', length: 3.1, minClearance: 0.71 },
+    { a: 'desk-front', b: 'sofa-side', length: 0.7, minClearance: 0.58 },
+    { a: 'desk-front', b: 'door', length: 3.05, minClearance: 0.55 },
+    { a: 'desk-front', b: 'window', length: 4.75, minClearance: 0.56 },
+    { a: 'desk-front', b: 'centre', length: 3.0, minClearance: 0.95 },
+    { a: 'desk-front', b: 'front-left', length: 6.4, minClearance: 0.95 },
+    { a: 'desk-front', b: 'front-right', length: 5.5, minClearance: 0.95 },
+    { a: 'desk-side', b: 'shelf-left', length: 4.0, minClearance: 0.55 },
+    { a: 'desk-side', b: 'sofa-front', length: 2.9, minClearance: 0.55 },
+    { a: 'desk-side', b: 'sofa-side', length: 0.5, minClearance: 0.55 },
+    { a: 'desk-side', b: 'door', length: 3.25, minClearance: 0.55 },
+    { a: 'desk-side', b: 'window', length: 4.95, minClearance: 0.55 },
+    { a: 'desk-side', b: 'centre', length: 4.0, minClearance: 0.55 },
+    { a: 'desk-side', b: 'front-left', length: 7.4, minClearance: 0.55 },
+    { a: 'desk-side', b: 'front-right', length: 5.3, minClearance: 0.55 },
+    { a: 'shelf-left', b: 'sofa-front', length: 6.9, minClearance: 0.71 },
+    { a: 'shelf-left', b: 'sofa-side', length: 4.5, minClearance: 0.58 },
+    { a: 'shelf-left', b: 'door', length: 1.15, minClearance: 0.53 },
+    { a: 'shelf-left', b: 'window', length: 0.95, minClearance: 0.65 },
+    { a: 'shelf-left', b: 'centre', length: 5.9, minClearance: 0.73 },
+    { a: 'shelf-left', b: 'front-left', length: 4.8, minClearance: 0.73 },
+    { a: 'shelf-left', b: 'front-right', length: 9.3, minClearance: 0.73 },
+    { a: 'sofa-front', b: 'sofa-side', length: 2.4, minClearance: 0.48 },
+    { a: 'sofa-front', b: 'door', length: 6.15, minClearance: 0.55 },
+    { a: 'sofa-front', b: 'window', length: 7.85, minClearance: 0.35 },
+    { a: 'sofa-front', b: 'centre', length: 4.1, minClearance: 0.71 },
+    { a: 'sofa-front', b: 'front-left', length: 7.5, minClearance: 0.71 },
+    { a: 'sofa-front', b: 'front-right', length: 2.4, minClearance: 0.71 },
+    { a: 'sofa-side', b: 'door', length: 3.75, minClearance: 0.55 },
+    { a: 'sofa-side', b: 'window', length: 5.45, minClearance: 0.58 },
+    { a: 'sofa-side', b: 'centre', length: 3.5, minClearance: 0.58 },
+    { a: 'sofa-side', b: 'front-left', length: 6.9, minClearance: 0.58 },
+    { a: 'sofa-side', b: 'front-right', length: 4.8, minClearance: 0.58 },
+    { a: 'door', b: 'window', length: 1.9, minClearance: 0.53 },
+    { a: 'door', b: 'centre', length: 5.15, minClearance: 0.55 },
+    { a: 'door', b: 'front-left', length: 5.95, minClearance: 0.55 },
+    { a: 'door', b: 'front-right', length: 8.55, minClearance: 0.55 },
+    { a: 'window', b: 'centre', length: 6.85, minClearance: 0.65 },
+    { a: 'window', b: 'front-left', length: 5.05, minClearance: 0.65 },
+    { a: 'window', b: 'front-right', length: 10.25, minClearance: 0.65 },
+    { a: 'centre', b: 'front-left', length: 3.4, minClearance: 1.5 },
+    { a: 'centre', b: 'front-right', length: 3.4, minClearance: 1.5 },
+    { a: 'front-left', b: 'front-right', length: 5.2, minClearance: 1.5 },
+  ]
+};
+
 const MODELS = {
   lamp: 'lamp.glb',
   plant: 'plant.glb',
@@ -1561,6 +1639,9 @@ export async function mountOffice(stage) {
       maxDistance: 11.5
     });
   }
+  // The character is a free employee: the scene hands over where it is actually
+  // possible to stand and walk, so its own logic never has to guess the furniture.
+  stage.roomWalk = ROOM_WALK;
   stage.officeReady = true;
   return room;
 }
