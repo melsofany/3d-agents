@@ -93,8 +93,8 @@ const LAYOUT = {
 };
 
 const VIEWS = {
-  default: { pos: [0.1, 1.55, 2.45], target: [-1.1, 1.05, -1.7], fov: 62 },
-  close: { pos: [0.15, 1.25, 1.15], target: [-1.45, 0.8, -1.55], fov: 48 }
+  default: { pos: [-2.5, 1.62, 2.3], target: [0.4, 1.0, -1.4], fov: 68 },
+  close: { pos: [0.2, 1.3, 1.95], target: [0.2, 0.8, -0.7], fov: 52 }
 };
 
 
@@ -211,7 +211,7 @@ function dressMesh(mesh, tex, size) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: 0xffffff,
+    color: fam === 'walnut' ? 0x8a6b52 : 0xffffff,
     roughness: fam === 'metal' || fam === 'brass' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
@@ -323,19 +323,19 @@ function buildShell(scene, tex) {
 }
 
 function addLights(scene) {
-  const hemi = new THREE.HemisphereLight(0x8a7360, 0x241b15, 1.15);
+  const hemi = new THREE.HemisphereLight(0x8a7360, 0x241b15, 0.95);
   scene.add(hemi);
 
   // The ceiling coves are the room's own light: three warm points under the slab.
   const cove = [[-1.8, 2.72, -1.4], [1.8, 2.72, -1.4], [0, 2.72, 1.6]];
   for (const [x, y, z] of cove) {
-    const l = new THREE.PointLight(0xffc48a, 16, 8, 2);
+    const l = new THREE.PointLight(0xffc48a, 12, 8, 2);
     l.position.set(x, y, z);
     scene.add(l);
   }
 
   // Daylight through the window, from the left wall.
-  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.9);
+  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.7);
   sun.position.set(-5, 3.2, 1.5);
   sun.target.position.set(0.5, 0.8, -0.5);
   sun.castShadow = true;
@@ -361,7 +361,7 @@ export async function mount() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
