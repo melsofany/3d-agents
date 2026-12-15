@@ -180,6 +180,12 @@ function dressMesh(mesh, tex, size, forceFam) {
   const src = mesh.material;
   const name = (src && src.name) || '';
   const fam = forceFam || FAMILY[name] || null;
+  // The wall and ceiling files come with their own wood-ish panel material; sharing
+  // the shell's plaster makes them one surface with the rest of the room.
+  if (forceFam === 'plaster' && tex.wallMat) {
+    mesh.material = tex.wallMat;
+    return name + ' -> shell plaster';
+  }
   const span = Math.max(size.x, size.y, size.z) || 1;
 
   if (fam === 'glass') {
@@ -344,6 +350,7 @@ function buildShell(scene, tex) {
   walls.add(lid);
 
 
+  tex.wallMat = wallMat;
   scene.add(walls);
   return walls;
 }
