@@ -79,7 +79,7 @@ const HALF_D = ROOM.d / 2;
 const LAYOUT = {
   desk: { pos: [-1.55, 0, -1.75], ry: 0 },
   chair: { pos: [-1.55, 0, -0.85], ry: Math.PI },
-  shelf: { pos: [-2.35, 0, -2.55], ry: Math.PI },
+  shelf: { pos: [-2.35, 0, -2.55], ry: 0 },
   sofa: { pos: [2.15, 0, 0.35], ry: -Math.PI / 2 },
   table: { pos: [0.75, 0, 0.55], ry: 0 },
   rug: { pos: [0.75, 0, 0.55], ry: 0 },
@@ -284,6 +284,12 @@ function prepare(gltf, key) {
       o.receiveShadow = true;
     }
   });
+  // The bookshelf's back panel is a closed slab that hides its own books from
+  // the room. Drop it so the shelves read as a bookshelf, not a wood panel.
+  if (key === 'shelf') {
+    const back = pivot.getObjectByName('Shelf_Frame_Back');
+    if (back) back.visible = false;
+  }
   return { pivot, size, box };
 }
 
