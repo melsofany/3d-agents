@@ -682,6 +682,20 @@ export async function mount() {
   }
   frame();
 
+  // What this page actually costs a phone: bytes pulled over the wire and the
+  // time from navigation start to the first rendered frame.
+  try {
+    const res = performance.getEntriesByType('resource');
+    let bytes = 0;
+    for (const r of res) bytes += r.transferSize || r.encodedBodySize || 0;
+    report.load = {
+      files: res.length,
+      mb: +(bytes / 1048576).toFixed(2),
+      msToFirstFrame: Math.round(performance.now())
+    };
+    window.__loadStats = report.load;
+  } catch (e) { window.__loadStats = { err: String(e) }; }
+
   window.__room = { scene, camera, renderer, report, THREE };
   window.__roomReady = true;
   return window.__room;
