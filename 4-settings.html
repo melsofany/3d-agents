@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مواعيد الوكلاء</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1115">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 14px 40px; background: #0f1115; color: #e8eaf0;
+         font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height: 1.6; }
+  h1 { font-size: 1.25rem; margin: 4px 0 2px; }
+  .sub { color: #9aa3b2; font-size: .85rem; margin: 0 0 18px; }
+  .card { background: #171a21; border: 1px solid #232734; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .name { font-weight: 700; font-size: 1.05rem; }
+  .role { color: #9aa3b2; font-size: .8rem; }
+  .pill { font-size: .72rem; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .on { background: #12351f; color: #4ade80; border: 1px solid #1d5c34; }
+  .off { background: #2a1c1c; color: #f59e9e; border: 1px solid #5a2a2a; }
+  .days { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .day { border: 1px solid #2c3242; background: #11141a; color: #cdd3de; border-radius: 10px;
+         padding: 7px 10px; font-size: .85rem; cursor: pointer; user-select: none; }
+  .day[aria-pressed="true"] { background: #1d3a5f; border-color: #2f6ea8; color: #dbeafe; }
+  .times { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .times label { font-size: .8rem; color: #9aa3b2; display: block; margin-bottom: 4px; }
+  input[type=time] { background: #11141a; color: #e8eaf0; border: 1px solid #2c3242; border-radius: 10px;
+                     padding: 8px 10px; font-size: 1rem; width: 130px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+  .toggle input { width: 20px; height: 20px; }
+  button.save { width: 100%; border: 0; border-radius: 12px; padding: 12px; font-size: 1rem; font-weight: 700;
+                background: #2563eb; color: #fff; cursor: pointer; }
+  button.save:disabled { background: #334155; color: #94a3b8; }
+  .toast { position: fixed; inset-inline: 14px; bottom: 18px; background: #14532d; color: #dcfce7;
+           border: 1px solid #1d7a41; border-radius: 12px; padding: 10px 14px; font-size: .9rem;
+           opacity: 0; transform: translateY(10px); transition: .2s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { background: #4c1d1d; border-color: #7f1d1d; color: #fee2e2; }
+  .token { background: #171a21; border: 1px solid #232734; border-radius: 16px; padding: 14px; margin-bottom: 14px; }
+  .token input { width: 100%; background: #11141a; color: #e8eaf0; border: 1px solid #2c3242;
+                 border-radius: 10px; padding: 10px; font-size: .95rem; margin: 8px 0; }
+  .hint { color: #9aa3b2; font-size: .78rem; }
+  .always-off { opacity: .45; pointer-events: none; }
+</style>
+</head>
+<body>
+  <h1>مواعيد الوكلاء</h1>
+  <p class="sub">حدّد أيام وساعات عمل كل وكيل. الحفظ بيسري فورًا على الجسر.</p>
+
+  <div class="token" id="tokenBox" hidden>
+    <div class="name">مفتاح التطبيق</div>
+    <p class="hint">الصفحة محتاجة مفتاح الجسر مرة واحدة على الجهاز ده.</p>
+    <input id="tokenInput" type="password" autocomplete="off" placeholder="BRIDGE_TOKEN">
+    <button class="save" id="tokenSave">حفظ المفتاح</button>
+  </div>
+
+  <div id="list"></div>
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="js/settings.js"></script>
+</body>
+</html>
