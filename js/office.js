@@ -1324,8 +1324,8 @@ function contactShadow(stage) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.10, 0.66),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 })
+    new THREE.PlaneGeometry(1.25, 0.80),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.95 })
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(LAYOUT.home.x, 0.012, LAYOUT.home.z);
@@ -1348,7 +1348,7 @@ function contactShadow(stage) {
 const NAME_ART = 'assets/panorama/3-wall-name-c3094730.png';
 const LOGO_ART = 'assets/panorama/4-logo-main-d9465565.png';
 const NAME_AT = { dist: 4.28, side: 1.52, y: 1.61, w: 1.55, h: 0.39 };
-const FLAG_AT = { dist: 0.97, side: 0.36, y: 0.41, pole: 0.30, w: 0.15, h: 0.10 };
+const FLAG_AT = { dist: 0.97, side: 0.36, y: 0.41, pole: 0.30, w: 0.15, h: 0.09 };
 
 function wallName(stage, yaw, origin) {
   const tl = new THREE.TextureLoader();
@@ -1403,7 +1403,7 @@ function deskFlag(stage, yaw, origin) {
         map: tex, transparent: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0
       })
     );
-    cloth.position.set(FLAG_AT.w / 2 + 0.004, FLAG_AT.pole - FLAG_AT.h / 2 - 0.01, 0);
+    cloth.position.set(FLAG_AT.w / 2, FLAG_AT.pole - FLAG_AT.h / 2 - 0.006, 0);
     group.add(cloth);
 
     const base = new THREE.Mesh(
