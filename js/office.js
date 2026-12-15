@@ -1347,10 +1347,10 @@ function contactShadow(stage) {
 // moves them out of frame instead of dragging them along.
 const NAME_ART = 'assets/panorama/3-wall-name-c3094730.png';
 const LOGO_ART = 'assets/panorama/4-logo-main-d9465565.png';
-const NAME_AT = { dist: 3.20, y: 2.02, w: 1.55, h: 0.39 };
-const FLAG_AT = { dist: 1.22, side: 0.34, y: 0.76, pole: 0.30, w: 0.15, h: 0.10 };
+const NAME_AT = { dist: 4.28, side: 1.52, y: 1.61, w: 1.55, h: 0.39 };
+const FLAG_AT = { dist: 0.97, side: 0.36, y: 0.41, pole: 0.30, w: 0.15, h: 0.10 };
 
-function wallName(stage, yaw) {
+function wallName(stage, yaw, origin) {
   const tl = new THREE.TextureLoader();
   return tl.loadAsync(NAME_ART).then((tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1360,7 +1360,12 @@ function wallName(stage, yaw) {
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(NAME_AT.w, NAME_AT.h), mat);
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    mesh.position.set(fx * NAME_AT.dist, NAME_AT.y, fz * NAME_AT.dist);
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);
+    mesh.position.set(
+      origin.x + fx * NAME_AT.dist + sx * NAME_AT.side,
+      NAME_AT.y,
+      origin.z + fz * NAME_AT.dist + sz * NAME_AT.side
+    );
     mesh.rotation.y = yaw;
     mesh.renderOrder = 4;
     stage.scene.add(mesh);
@@ -1369,7 +1374,7 @@ function wallName(stage, yaw) {
   }).catch(() => null);
 }
 
-function deskFlag(stage, yaw) {
+function deskFlag(stage, yaw, origin) {
   const tl = new THREE.TextureLoader();
   return tl.loadAsync(LOGO_ART).then((tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1379,9 +1384,9 @@ function deskFlag(stage, yaw) {
     // picture's desk instead of in the middle of the frame.
     const sx = Math.cos(yaw), sz = -Math.sin(yaw);
     group.position.set(
-      fx * FLAG_AT.dist + sx * FLAG_AT.side,
+      origin.x + fx * FLAG_AT.dist + sx * FLAG_AT.side,
       FLAG_AT.y,
-      fz * FLAG_AT.dist + sz * FLAG_AT.side
+      origin.z + fz * FLAG_AT.dist + sz * FLAG_AT.side
     );
     group.rotation.y = yaw;
 
@@ -1448,10 +1453,14 @@ async function applyPanoramaMode(stage, room) {
   // against the real photograph instead of guessed: the camera height and the yaw
   // that puts the desk straight ahead come from where the picture was taken.
   const P = stage.__pano = Object.assign({
-    yaw: PANO_YAW, pitch: -0.02, height: 1.42, x: 0, z: 0,
-    stand: 2.55, exposure: 1.15, vignette: 0.34
+    yaw: PANO_YAW, pitch: -0.02, height: 1.42,
+    stand: 3.14, exposure: 1.15, vignette: 0.34
   }, stage.__pano || {});
-  const pivot = new THREE.Vector3(P.x, P.height, P.z);
+  // The figure keeps the spot the room gave it; the camera steps back from there
+  // along the view axis. Placing the camera instead of the figure also means the
+  // app's own "stand at home" reset cannot quietly undo the framing.
+  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  const pivot = new THREE.Vector3(LAYOUT.home.x - fx * P.stand, P.height, LAYOUT.home.z - fz * P.stand);
   stage.__panoPivot = pivot;
   if (nav) {
     nav.target.set(LAYOUT.home.x, 1.20, LAYOUT.home.z);
@@ -1464,7 +1473,7 @@ async function applyPanoramaMode(stage, room) {
   }
   const pose = () => {
     if (!cam) return;
-    cam.position.set(P.x, P.height, P.z);
+    cam.position.copy(pivot);
     cam.rotation.set(-(nav ? nav.pitch : 0), (nav ? nav.yaw : 0), 0, 'YXZ');
     cam.updateMatrixWorld(true);
   };
@@ -1484,16 +1493,6 @@ async function applyPanoramaMode(stage, room) {
   pads.textContent = '.room-controls,.avatar-controls{display:none!important}';
   document.head.appendChild(pads);
 
-  // Stand the figure on the picture's floor, a couple of metres into the view the
-  // photo was taken from. With the modelled room hidden, these coordinates mean
-  // nothing on their own: only the distance from the camera matters.
-  if (stage.avatar) {
-    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
-    stage.avatar.position.set(P.x + fx * P.stand, stage.avatar.position.y, P.z + fz * P.stand);
-    if (stage.rootOffset) stage.rootOffset.set(stage.avatar.position.x, 0, stage.avatar.position.z);
-    if (stage.rootTarget) stage.rootTarget.set(stage.avatar.position.x, 0, stage.avatar.position.z);
-  }
-
   // The photo is dark and warm; the room's own key light is warm too, so a cool
   // fill would read as a spotlight on a cut-out. Drop the cool side and let the
   // picture's own environment light do the shaping.
@@ -1507,8 +1506,8 @@ async function applyPanoramaMode(stage, room) {
   });
 
   contactShadow(stage);
-  wallName(stage, P.yaw);
-  deskFlag(stage, P.yaw);
+  wallName(stage, P.yaw, pivot);
+  deskFlag(stage, P.yaw, pivot);
 
   if (stage.renderer) stage.renderer.toneMappingExposure = P.exposure;
   const vig = document.createElement('div');
