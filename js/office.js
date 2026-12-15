@@ -133,7 +133,7 @@ function roomMaterials(tex) {
   const wood = new THREE.MeshStandardMaterial({
     map: woodT.diffuse, normalMap: woodT.normal,
     roughnessMap: woodT.arm, aoMap: woodT.arm,
-    roughness: 0.78, metalness: 0.0, color: 0x4a3226
+    roughness: 0.9, metalness: 0.0, color: 0x452b20
   });
 
   // Upholstery weave for the sofa and the cushions. The weave only reads if the
@@ -1533,4 +1533,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-             }
+    }
