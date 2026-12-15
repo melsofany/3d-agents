@@ -79,7 +79,7 @@ const HALF_D = ROOM.d / 2;
 const LAYOUT = {
   desk: { pos: [-1.55, 0, -1.75], ry: 0 },
   chair: { pos: [-1.55, 0, -0.85], ry: Math.PI },
-  shelf: { pos: [-2.35, 0, -2.55], ry: 0 },
+  shelf: { pos: [-2.35, 0, -2.55], ry: Math.PI },
   sofa: { pos: [2.15, 0, 0.35], ry: -Math.PI / 2 },
   table: { pos: [0.75, 0, 0.55], ry: 0 },
   rug: { pos: [0.75, 0, 0.55], ry: 0 },
