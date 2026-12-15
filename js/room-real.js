@@ -612,14 +612,12 @@ export async function mount() {
     const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.08;
     const zc = (sb.min.z + sb.max.z) / 2 + 0.03;
     for (const y of levels) {
-      let x = x0;
-      while (x + rowLen * scale * 1.05 < x1) {
+      for (let i = 0; i < 2; i++) {
         const copy = bookSrc.scene.clone(true);
         copy.scale.setScalar(scale * (0.9 + Math.random() * 0.14));
-        copy.position.set(alongX ? x : x0, y, zc);
+        copy.position.set(alongX ? x0 + i * step * 1.05 : x0, y, zc);
         copy.rotation.y = (alongX ? 0 : Math.PI / 2) + (Math.random() - 0.5) * 0.04;
         scene.add(copy);
-        x += step * (0.82 + Math.random() * 0.34);
       }
     }
   } catch (e) { window.__bookErr = String(e && e.message || e); }
@@ -668,11 +666,13 @@ export async function mount() {
   }
 
   const clock = new THREE.Clock();
+  const animate = new URLSearchParams(location.search).get('anim') === '1';
+  let frames = 0;
   function frame() {
     clock.getDelta();
     if (composer) composer.render();
     else renderer.render(scene, camera);
-    requestAnimationFrame(frame);
+    if (animate || frames++ < 4) requestAnimationFrame(frame);
   }
   frame();
 
