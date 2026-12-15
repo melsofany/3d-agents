@@ -1315,7 +1315,9 @@ function applyLighting(stage, hdri) {
         o.intensity = lowPower ? 2.2 : 1.8;
       } else {
         o.color.set(0x8fb6ea);
-        o.intensity = lowPower ? 1.3 : 1.5;
+        // Kept as a rim, not a lamp: at 1.3 this cool fill laid a broad specular
+        // pool across the parquet that read as a blue spotlight on the floor.
+        o.intensity = lowPower ? 0.5 : 0.6;
       }
     }
     // The key light's shadow box was sized for the bare figure. The furnished room
