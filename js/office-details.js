@@ -70,12 +70,17 @@ function buildSign({ x = 0.2, y = 2.72, z = -1.985, w = 1.38, h = 0.29 } = {}) {
   return mesh;
 }
 
-function buildDoor({ x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
+function buildDoor(mats, { x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
   const group = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x855c3c, map: woodGrainTexture('vertical'), roughness: 0.50, metalness: 0.01 });
+  // Walnut, with the grain turned to run up the door leaf.
+  const wood = new THREE.MeshStandardMaterial({
+    map: mats.wood.map, normalMap: mats.wood.normalMap,
+    roughnessMap: mats.wood.roughnessMap, aoMap: mats.wood.aoMap,
+    roughness: 0.55, metalness: 0.02, color: 0xcbb6a2
+  });
   const trim = standard(0x171719, 0.62, 0.08);
   const inset = standard(0x39271c, 0.62, 0.02);
-  const brass = standard(0xa5855e, 0.3, 0.65);
+  const brass = mats.metal;
   part(group, new THREE.BoxGeometry(w + 0.14, h + 0.12, 0.11), trim, 0, h / 2, 0);
   part(group, new THREE.BoxGeometry(w, h, 0.07), wood, 0, h / 2, 0.065);
   const panelW = w - 0.16;
@@ -110,10 +115,16 @@ function addCeilingRing(parent, rx, rz, y, color, radius, centerZ = 1.9) {
   parent.add(mesh);
 }
 
-export function buildRoomArchitecture() {
+export function buildRoomArchitecture(mats) {
   const group = new THREE.Group();
-  const darkPanel = standard(0x242426, 0.82, 0.03);
-  const wood = standard(0x392a1e, 0.56, 0.08);
+  // The sign wall is the same plaster as the room, tinted a shade deeper so the
+  // illuminated sign has a panel to sit on.
+  const darkPanel = new THREE.MeshStandardMaterial({
+    map: mats.wall.map, normalMap: mats.wall.normalMap,
+    roughnessMap: mats.wall.roughnessMap, aoMap: mats.wall.aoMap,
+    roughness: 0.9, metalness: 0.03, color: 0x2b2a2d
+  });
+  const wood = mats.wood;
   const warmLine = new THREE.MeshBasicMaterial({ color: 0xffd39b, toneMapped: false });
 
   // Centered charcoal sign wall, bordered by the warm vertical light in the photo.
@@ -122,13 +133,16 @@ export function buildRoomArchitecture() {
     part(group, new THREE.BoxGeometry(0.028, 3.48, 0.035), warmLine, 0.2 + side * 0.85, 1.75, -1.985, false);
   }
 
-  group.add(buildDoor());
+  group.add(buildDoor(mats));
   group.add(buildSign());
 
   // A full return wall and ceiling close the room for 360-degree exploration.
   const wall = new THREE.Mesh(
     new THREE.PlaneGeometry(9.6, 4.4),
-    new THREE.MeshStandardMaterial({ color: 0x282729, roughness: 0.9, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({
+      map: mats.wall.map, normalMap: mats.wall.normalMap, roughnessMap: mats.wall.roughnessMap,
+      color: 0x353437, roughness: 1, side: THREE.DoubleSide
+    })
   );
   wall.position.set(0, 2.2, 7.49);
   wall.rotation.y = Math.PI;
@@ -173,13 +187,17 @@ export function buildRoomArchitecture() {
   return group;
 }
 
-function buildSofa({ x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x45464a } = {}) {
+function buildSofa(mats, { x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x45464a } = {}) {
   const sofa = new THREE.Group();
-  const fabric = standard(color, 0.96, 0.02);
-  const pillowFabric = standard(0x75695e, 0.98, 0);
+  // Woven upholstery instead of a flat grey box: the weave catches the cove light
+  // and the seams read as fabric at phone size.
+  const fabric = mats.fabric.clone();
+  fabric.color.set(color);
+  const pillowFabric = mats.fabric.clone();
+  pillowFabric.color.set(0x8a8073);
   const seam = standard(0x252a33, 0.9, 0.02);
-  const feet = standard(0x17191e, 0.35, 0.65);
-  const wood = standard(0x493626, 0.5, 0.12);
+  const feet = mats.metal;
+  const wood = mats.wood;
 
   part(sofa, new THREE.BoxGeometry(w, 0.32, depth), wood, 0, 0.28, 0);
   part(sofa, new THREE.BoxGeometry(w - 0.12, 0.20, depth - 0.12), fabric, 0, 0.48, 0.06);
@@ -206,11 +224,11 @@ function buildSofa({ x, z, w = 2.05, depth = 0.78, rotation = 0, color = 0x45464
   return sofa;
 }
 
-function buildCoffeeTable(x = 2.05, z = -0.26) {
+function buildCoffeeTable(mats, x = 2.05, z = -0.26) {
   const table = new THREE.Group();
-  const metal = standard(0x242932, 0.3, 0.8);
+  const metal = mats.metal;
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x26313e, roughness: 0.16, metalness: 0.35, transparent: true, opacity: 0.8, clearcoat: 0.9, clearcoatRoughness: 0.12 });
-  const wood = standard(0x403126, 0.55, 0.08);
+  const wood = mats.wood;
   part(table, new THREE.BoxGeometry(1.12, 0.055, 0.62), glass, 0, 0.39, 0);
   part(table, new THREE.BoxGeometry(0.86, 0.035, 0.43), wood, 0, 0.20, 0);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -228,12 +246,12 @@ function buildCoffeeTable(x = 2.05, z = -0.26) {
   return table;
 }
 
-export function buildLounge({ x = 2.52, z = -0.55 } = {}) {
+export function buildLounge({ x = 2.52, z = -0.55 } = {}, mats) {
   const lounge = new THREE.Group();
   // Main sofa faces the room; a shorter return creates the L-shaped conversation area.
-  lounge.add(buildSofa({ x: -0.07, z: -0.64, w: 1.72, depth: 0.78, color: 0x48494b }));
-  lounge.add(buildSofa({ x: 0.63, z: 0.15, w: 1.55, depth: 0.74, rotation: Math.PI / 2, color: 0x414347 }));
-  lounge.add(buildCoffeeTable(-0.32, 0.43));
+  lounge.add(buildSofa(mats, { x: -0.07, z: -0.64, w: 1.72, depth: 0.78, color: 0x5b6069 }));
+  lounge.add(buildSofa(mats, { x: 0.63, z: 0.15, w: 1.55, depth: 0.74, rotation: Math.PI / 2, color: 0x53575f }));
+  lounge.add(buildCoffeeTable(mats, -0.32, 0.43));
   lounge.position.set(x, 0, z);
   return lounge;
 }
