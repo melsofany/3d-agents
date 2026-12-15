@@ -16,7 +16,6 @@ const MODELS = {
   rug: 'models/Rug_HighDetail.glb',
 
   ceiling: 'models/Ceiling_HighDetail.glb',
-  wall: 'models/Wall_HighDetail.glb',
   window: 'models/Window_HighDetail.glb',
   door: 'models/Door_HighDetail.glb',
 
@@ -89,14 +88,13 @@ const LAYOUT = {
   door: { pos: [1.5, 0, -2.78], ry: 0 },
   window: { pos: [-3.19, 1.55, 0.4], ry: Math.PI / 2 },
   ceiling: { pos: [0, ROOM.h, 0], ry: 0 },
-  wall: { pos: [-1.6, 0, -2.75], ry: 0 },
   laptop: { pos: [-1.55, 0.76, -1.62], ry: Math.PI },
   notebook: { pos: [-0.95, 0.76, -1.5], ry: 0.3 }
 };
 
 const VIEWS = {
   default: { pos: [-2.3, 1.6, 1.35], target: [1.0, 1.0, -1.2], fov: 68 },
-  close: { pos: [0.35, 1.25, 1.5], target: [-0.9, 0.75, -1.3], fov: 50 }
+  close: { pos: [0.9, 1.5, 1.15], target: [-2.0, 1.15, -2.15], fov: 58 }
 };
 
 
@@ -235,7 +233,7 @@ function dressMesh(mesh, tex, size, forceFam) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: fam === 'walnut' ? 0x554b40 : forceFam === 'plaster' ? 0xe2d5c2 : 0xffffff,
+    color: fam === 'walnut' ? 0x3a3128 : forceFam === 'plaster' ? 0xe2d5c2 : 0xffffff,
     roughness: fam === 'metal' || fam === 'brass' ? 0.55 : fam === 'leather' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
@@ -329,7 +327,7 @@ function buildShell(scene, tex) {
     roughnessMap: tex.walnut.arm.clone(),
     metalnessMap: tex.walnut.arm.clone(),
     aoMap: tex.walnut.arm.clone(),
-    color: 0x6d5a49, roughness: 0.72, metalness: 0.03
+    color: 0x3f3730, roughness: 0.78, metalness: 0.02
   });
   const fr = 8;
   floorMat.map.repeat.set(fr, fr);
@@ -475,14 +473,6 @@ export async function mount() {
 
   contactShadow(scene, LAYOUT.desk.pos[0], LAYOUT.desk.pos[2], 3.0, 2.0, 0.95);
 
-  // The wall is a single 3 m panel, so a second copy closes the back of the room.
-  const wallPanel = scene.getObjectByName('wall');
-  if (wallPanel) {
-    const twin = wallPanel.clone(true);
-    twin.name = 'wall2';
-    twin.position.set(1.6, 0, -2.75);
-    scene.add(twin);
-  }
 
   const loadScan = (key, cfg) => new Promise((resolve, reject) => {
     loader.load(BASE + cfg.file, (gltf) => {
