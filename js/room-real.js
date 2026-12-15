@@ -426,7 +426,7 @@ function buildWindow(scene, tex) {
     new THREE.MeshBasicMaterial({ map: skyTex })
   );
   sky.rotation.y = Math.PI / 2;
-  sky.position.set(x - 0.06, cy, cz);
+  sky.position.set(x - 0.02, cy, cz);
   g.add(sky);
 
   const glass = new THREE.Mesh(
@@ -437,7 +437,7 @@ function buildWindow(scene, tex) {
     })
   );
   glass.rotation.y = Math.PI / 2;
-  glass.position.set(x + 0.01, cy, cz);
+  glass.position.set(x + 0.02, cy, cz);
   g.add(glass);
 
   // linen roller blind, two-thirds down
@@ -450,7 +450,7 @@ function buildWindow(scene, tex) {
     new THREE.MeshStandardMaterial({ map: linen, color: 0xc8bda9, roughness: 0.95, metalness: 0, side: THREE.DoubleSide })
   );
   blind.rotation.y = Math.PI / 2;
-  blind.position.set(x + 0.07, cy + H / 2 - blindH / 2 - 0.02, cz);
+  blind.position.set(x + 0.06, cy + H / 2 - blindH / 2 - 0.02, cz);
   blind.castShadow = true;
   g.add(blind);
 
@@ -458,7 +458,7 @@ function buildWindow(scene, tex) {
     new THREE.BoxGeometry(0.05, 0.035, W - 0.02),
     new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.45, metalness: 0.85 })
   );
-  rail.position.set(x + 0.07, cy + H / 2 - blindH - 0.03, cz);
+  rail.position.set(x + 0.06, cy + H / 2 - blindH - 0.03, cz);
   g.add(rail);
 
   scene.add(g);
@@ -604,7 +604,7 @@ export async function mount() {
     // individual spines read better than a repeated scan.
     const sb = new THREE.Box3().setFromObject(shelfPivot);
     const levels = [0.30, 0.80, 1.30, 1.78];
-    const palette = [0x7d6c55, 0x5d4c3b, 0x2f3a4d, 0x8b7d64, 0x40493a, 0x6d3c33, 0xa2917a, 0x36404a];
+    const palette = [0x7d6c55, 0x5d4c3b, 0x333c48, 0x8b7d64, 0x424a3c, 0x4e3a32, 0xa2917a, 0x3a4149];
     const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.10;
     const zc = (sb.min.z + sb.max.z) / 2 + 0.04;
     let k = 0;
