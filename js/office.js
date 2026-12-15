@@ -19,6 +19,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -1456,7 +1457,7 @@ function applyLighting(stage, hdri) {
   });
   // ACES with a slightly lifted exposure: the room stays dark and cinematic but the
   // face and the jacket keep detail instead of crushing to black.
-  if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.2 : 1.05;
+  if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.25 : 1.15;
 }
 
 /* ---------------------------------------------------------- post effects */
@@ -1511,7 +1512,13 @@ const GrainVignetteShader = {
 // The room's photographic finish. It rides on the composer avatar.js already owns
 // (GTAO + OutputPass), so the app's own watchdog can still drop the whole chain on a
 // phone that cannot hold 30 fps, and nothing here edits avatar.js.
+// ?post=0 and ?gtao=0 turn the chain off from the URL: the only honest way to
+// measure what the finish costs is to run the same scene with and without it.
+const POST_OFF = /[?&]post=0/.test(location.search);
+const GTAO_OFF = /[?&]gtao=0/.test(location.search);
+
 function installPostFX(stage) {
+  if (POST_OFF) return null;
   let composer = stage.composer;
   if (!composer || !Array.isArray(composer.passes)) {
     // The app skips the composer on a device it judges low-power from memory or
@@ -1523,9 +1530,31 @@ function installPostFX(stage) {
     composer = new EffectComposer(stage.renderer);
     composer.setSize(w, h);
     composer.addPass(new RenderPass(stage.scene, stage.camera));
+    // Ground-truth ambient occlusion: it is what puts weight under the desk, in the
+    // bookcase bays and along the sofa, and the single biggest step from "flat
+    // shaded boxes" to a room. Same settings the app uses when it builds its own.
+    if (!GTAO_OFF) {
+      try {
+        const gtao = new GTAOPass(stage.scene, stage.camera, w, h);
+        gtao.output = GTAOPass.OUTPUT.Default;
+        gtao.blendIntensity = 0.85;
+        gtao.updateGtaoMaterial({
+          radius: 0.30, distanceExponent: 1.0, thickness: 0.6, scale: 1.0,
+          samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false
+        });
+        gtao.updatePdMaterial({
+          lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4,
+          radiusExponent: 1, rings: 2, samples: 12
+        });
+        composer.addPass(gtao);
+        stage.__roomGTAO = gtao;
+      } catch (e) {
+        console.warn('[room] gtao skipped', e);
+      }
+    }
     composer.addPass(new OutputPass());
     stage.composer = composer;
-    stage.gtaoAllowed = false;
+    stage.gtaoAllowed = !!stage.__roomGTAO;
   }
   if (stage.__roomPostFX) return stage.__roomPostFX;
   const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -1648,4 +1677,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-}
+    }
