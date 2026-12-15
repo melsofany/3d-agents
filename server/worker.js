@@ -30,9 +30,11 @@
 import { cors, json, requireAuth } from './http.js';
 import { handleBridge, ttsShim, characterIdFor } from './bridge.js';
 import { handleModelApi } from './model-api.js';
+import { settingsPage } from './settings-page.js';
 import { handleChatViaBridge, handleChatReply } from './chat-bridge.js';
 import { memoryStore, d1Store } from './store.js';
 import { dutyTable, agentTokens, roster } from './config.js';
+import { scheduleTable } from './schedule.js';
 import { filterResults } from './relevance.js';
 
 const TEXT_MODEL_DEFAULT = 'gemini-3.1-flash-lite';
@@ -710,7 +712,7 @@ async function statusPage(env, store) {
   try {
     const now = Date.now();
     const rows = [];
-    for (const state of dutyTable(env)) {
+    for (const state of await scheduleTable(env, store)) {
       let pending = 0;
       let seen = 0;
       if (store) {
@@ -811,7 +813,7 @@ function storeFor(env) {
   return storePromise;
 }
 
-function healthBody(env, store) {
+async function healthBody(env, store) {
   return {
     ok: true,
     uptimeSec: Math.round((Date.now() - startedAt) / 1000),
@@ -829,7 +831,7 @@ function healthBody(env, store) {
       timezone: roster(env).timezone,
       routes: ['session', 'say', 'turn', 'inbox', 'reply', 'clips', 'clip', 'job', 'close', 'schedule']
     },
-    characters: dutyTable(env).map((d) => ({
+    characters: (await scheduleTable(env, store)).map((d) => ({
       character: d.character, name: d.name, onDuty: d.onDuty, window: d.window, days: d.window.days
     })),
     chat: {
@@ -861,7 +863,8 @@ export default {
 
       // Health stays open so a monitor can see the service is up. Everything
       // that carries data, spends quota or moves audio sits behind the token.
-      if (url.pathname === '/health') return json(healthBody(env, store), 200, env);
+      if (url.pathname === '/health') return json(await healthBody(env, store), 200, env);
+      if (url.pathname === '/settings') return settingsPage(env);
 
       // The bridge authorizes per caller — the app's master token, or one
       // agent's own mailbox token — so it is dispatched before the app gate.
