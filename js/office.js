@@ -26,6 +26,33 @@ import { buildRoomArchitecture, buildLounge } from './office-details.js?v=2026-1
 
 const BASE = 'assets/env/';
 
+// Rounded box: furniture edges in a real room are never razor sharp, and that one
+// 90-degree corner is what makes a box read as a render. Built in place from a
+// segmented box: every vertex is snapped onto the rounded-box surface, so the flat
+// faces stay flat and only the edges and corners roll. Radius is clamped so a thin
+// sheet of paper still works.
+function rbox(w, h, d, r = 0.01, seg = 3) {
+  const rr = Math.max(0.0015, Math.min(r, Math.min(w, h, d) / 2 - 0.0008));
+  const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg);
+  const pos = g.attributes.position;
+  const hx = w / 2 - rr, hy = h / 2 - rr, hz = d / 2 - rr;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const cx = Math.max(-hx, Math.min(hx, x));
+    const cy = Math.max(-hy, Math.min(hy, y));
+    const cz = Math.max(-hz, Math.min(hz, z));
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-6) {
+      const k = rr / len;
+      pos.setXYZ(i, cx + dx * k, cy + dy * k, cz + dz * k);
+    }
+  }
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
 // A broad, walkable reception room; the back wall stays at z = -2.1 while the
 // floor and return wall extend to give the character a real exploration area.
 const ROOM = { width: 9.6, depth: 9.6, height: 4.4, centerZ: 2.7, backZ: -2.1, frontZ: 7.5 };
@@ -246,7 +273,7 @@ function buildReferenceBookcase(mats) {
   const light = new THREE.MeshBasicMaterial({ color: 0x7a5c3d, toneMapped: false });
   const bookColors = [0xd7cec0, 0x29282a, 0xb4aa99, 0xede7dc, 0x5d5348, 0x97918a];
   const box = (w, h, d, x, y, z, mat) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const m = new THREE.Mesh(rbox(w, h, d, Math.min(0.012, Math.min(w, h, d) * 0.2)), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
     return m;
   };
@@ -260,13 +287,18 @@ function buildReferenceBookcase(mats) {
   }
   for (let row = 0; row < 3; row++) {
     let x = -0.42;
-    for (let i = 0; i < 11; i++) {
-      const width = 0.046 + (i % 3) * 0.007;
-      const height = 0.24 + ((i * 3 + row) % 4) * 0.04;
+    for (let i = 0; i < 10; i++) {
+      // A real shelf is not one rank of identical spines: widths, heights and
+      // depths all vary, and one book in five leans on its neighbour.
+      const seed = (i * 7 + row * 5) % 11;
+      const width = 0.036 + seed * 0.0055;
+      const height = 0.21 + ((i * 3 + row) % 5) * 0.035;
+      const depth = 0.115 + ((i + row) % 3) * 0.022;
       const color = bookColors[(i * 5 + row * 2) % bookColors.length];
       const m = new THREE.MeshStandardMaterial({ color, roughness: 0.88 });
-      box(width, height, 0.14, x + width / 2, 0.62 + row * 0.56 + height / 2, 0.07, m);
-      x += width + 0.008;
+      const book = box(width, height, depth, x + width / 2, 0.62 + row * 0.56 + height / 2, 0.07, m);
+      if (seed === 3 || seed === 8) book.rotation.z = 0.06;
+      x += width + 0.006 + (seed % 3) * 0.004;
     }
   }
   const glow = new THREE.PointLight(0xffc384, 0.5, 2.0, 2);
@@ -280,7 +312,7 @@ function buildReferenceDesk(mats) {
   const wood = mats.wood;
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1410, roughness: 0.7, map: mats.wood.map, mapIntensity: 0.4 });
   const box = (w, h, d, x, y, z, mat = wood) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const m = new THREE.Mesh(rbox(w, h, d, Math.min(0.014, Math.min(w, h, d) * 0.2)), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
   };
   box(1.45, 0.075, 0.70, 0, 0.735, 0);
@@ -299,7 +331,7 @@ function buildReferenceChair(mats) {
   const leather = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.58 });
   const metal = mats.metal;
   const box = (w, h, d, x, y, z, mat) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const m = new THREE.Mesh(rbox(w, h, d, Math.min(0.012, Math.min(w, h, d) * 0.2)), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m);
     return m;
   };
@@ -594,7 +626,7 @@ function buildRoom(stage, { models, tex }) {
   bodyShadow.renderOrder = 2;
   room.add(bodyShadow);
 
-  const gap = new THREE.Mesh(new THREE.BoxGeometry(gapW, 0.010, 0.006), gapMat);
+  const gap = new THREE.Mesh(rbox(gapW, 0.010, 0.006, 0.002), gapMat);
   gap.position.set(
     (deskBox.min.x + deskBox.max.x) / 2,
     deskBox.max.y - 0.022,
@@ -808,12 +840,12 @@ function buildSkirting(win) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x6e7078, roughness: 0.75, metalness: 0.02, envMapIntensity: 0.7 });
   const h = 0.095, d = 0.022;
-  const back = new THREE.Mesh(new THREE.BoxGeometry(ROOM.width, h, d), mat);
+  const back = new THREE.Mesh(rbox(ROOM.width, h, d, 0.004), mat);
   back.position.set(0, h / 2, ROOM.backZ + d / 2);
   back.castShadow = true; back.receiveShadow = true;
   g.add(back);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(d, h, ROOM.depth), mat);
+    const side = new THREE.Mesh(rbox(d, h, ROOM.depth, 0.004), mat);
     side.position.set(sx * ROOM.width / 2 - sx * d / 2, h / 2, ROOM.centerZ);
     side.receiveShadow = true;
     g.add(side);
@@ -847,11 +879,11 @@ function buildDeskProps(deskTop) {
 
   // keyboard: a slab with two rows of key ridges so it reads at phone size
   const kb = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.012, 0.125), dark);
+  const base = new THREE.Mesh(rbox(0.36, 0.012, 0.125, 0.005), dark);
   base.castShadow = true; base.receiveShadow = true;
   kb.add(base);
   for (let r = 0; r < 3; r++) {
-    const row = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.006, 0.03), keyMat);
+    const row = new THREE.Mesh(rbox(0.335, 0.006, 0.03, 0.002), keyMat);
     row.position.set(0, 0.008, -0.038 + r * 0.038);
     kb.add(row);
   }
@@ -869,7 +901,7 @@ function buildDeskProps(deskTop) {
   // a small stack of paper, slightly askew, with a second sheet peeking out
   const paperMat = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.92, metalness: 0 });
   for (let i = 0; i < 3; i++) {
-    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.0016, 0.297), paperMat);
+    const sheet = new THREE.Mesh(rbox(0.21, 0.0016, 0.297, 0.0006), paperMat);
     sheet.position.set(LAYOUT.desk.x + 0.46 + i * 0.004, deskTop + 0.001 + i * 0.0018, LAYOUT.desk.z + 0.21 - i * 0.002);
     sheet.rotation.y = -0.06 + i * 0.02;
     sheet.receiveShadow = true;
@@ -1210,7 +1242,7 @@ function buildMonitor(stage) {
   const panelH = screenH + 0.022;
   const lift = 0.155;                       // top of the neck
 
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(panelW, panelH, 0.014), shell);
+  const panel = new THREE.Mesh(rbox(panelW, panelH, 0.014, 0.006), shell);
   panel.position.set(0, lift + panelH / 2, 0);
   panel.castShadow = true;
   panel.receiveShadow = true;
@@ -1277,7 +1309,7 @@ function buildMonitor(stage) {
   led.position.set(panelW / 2 - 0.014, lift + 0.008, 0.0076);
   g.add(led);
 
-  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.075, lift, 0.022), shell);
+  const neck = new THREE.Mesh(rbox(0.075, lift, 0.022, 0.007), shell);
   neck.position.set(0, lift / 2, -0.008);
   neck.castShadow = true;
   g.add(neck);
@@ -1533,4 +1565,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-    }
+  }
