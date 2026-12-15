@@ -388,7 +388,7 @@ function contactShadow(scene, x, z, sx, sz, opacity) {
 // the opening reads as outside light rather than a white rectangle.
 function buildWindow(scene, tex) {
   const g = new THREE.Group();
-  const W = 1.5, H = 1.9, cy = 1.55, cz = 0.4;
+  const W = 1.15, H = 1.45, cy = 1.6, cz = 0.4;
   const x = -HALF_W + 0.04;
 
   const wood = tex.walnut.diff.clone();
@@ -441,7 +441,7 @@ function buildWindow(scene, tex) {
   g.add(glass);
 
   // linen roller blind, two-thirds down
-  const blindH = H * 0.62;
+  const blindH = H * 0.45;
   const linen = tex.fabric.diff.clone();
   linen.needsUpdate = true;
   linen.repeat.set(2, 2);
@@ -605,29 +605,21 @@ export async function mount() {
     const bs = bb0.getSize(new THREE.Vector3());
     const rowLen = Math.max(bs.x, bs.z);
     const alongX = bs.x >= bs.z;
-    const boards = [];
-    shelfPivot.traverse((o) => {
-      if (o.isMesh && /^Shelf_Board/.test(o.name) && o.visible) {
-        const bb = new THREE.Box3().setFromObject(o);
-        if (bb.max.y > 0.2) boards.push(bb);
-      }
-    });
-    const scale = Math.min(0.5, 0.42 / rowLen);
+    const sb = new THREE.Box3().setFromObject(shelfPivot);
+    const levels = [0.30, 0.80, 1.30, 1.78];   // board heights on this shelf, metres
+    const scale = Math.min(0.34, 0.30 / rowLen);
     const step = rowLen * scale + 0.05;
-    for (const bb of boards) {
-      const usable = (alongX ? bb.max.x - bb.min.x : bb.max.z - bb.min.z) - 0.22;
-      const n = Math.max(1, Math.min(4, Math.floor(usable / step)));
-      for (let i = 0; i < n; i++) {
+    const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.08;
+    const zc = (sb.min.z + sb.max.z) / 2 + 0.03;
+    for (const y of levels) {
+      let x = x0;
+      while (x + rowLen * scale * 1.05 < x1) {
         const copy = bookSrc.scene.clone(true);
-        copy.scale.setScalar(scale * (0.92 + Math.random() * 0.12));
-        const off = 0.11 + i * step + Math.random() * 0.015;
-        copy.position.set(
-          alongX ? bb.min.x + off : (bb.min.x + bb.max.x) / 2,
-          bb.max.y + 0.002,
-          alongX ? (bb.min.z + bb.max.z) / 2 : bb.min.z + off
-        );
-        copy.rotation.y = (alongX ? 0 : Math.PI / 2) + (Math.random() - 0.5) * 0.05;
+        copy.scale.setScalar(scale * (0.9 + Math.random() * 0.14));
+        copy.position.set(alongX ? x : x0, y, zc);
+        copy.rotation.y = (alongX ? 0 : Math.PI / 2) + (Math.random() - 0.5) * 0.04;
         scene.add(copy);
+        x += step * (0.82 + Math.random() * 0.34);
       }
     }
   } catch (e) { window.__bookErr = String(e && e.message || e); }
