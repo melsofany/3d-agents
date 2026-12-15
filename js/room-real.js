@@ -82,7 +82,7 @@ const LAYOUT = {
   sofa: { pos: [2.15, 0, 0.35], ry: -Math.PI / 2 },
   table: { pos: [0.75, 0, 0.55], ry: 0 },
   rug: { pos: [0.75, 0, 0.55], ry: 0 },
-  plant: { pos: [-2.6, 0, 1.9], ry: 0.4 },
+  plant: { pos: [2.55, 0, 2.05], ry: 0.4 },
   clock: { pos: [3.19, 2.02, -0.9], ry: -Math.PI / 2 },
   door: { pos: [1.5, 0, -2.78], ry: 0 },
   window: { pos: [-3.19, 1.55, 0.4], ry: Math.PI / 2 },
@@ -93,8 +93,8 @@ const LAYOUT = {
 };
 
 const VIEWS = {
-  default: { pos: [-2.5, 1.62, 2.3], target: [0.4, 1.0, -1.4], fov: 68 },
-  close: { pos: [0.2, 1.3, 1.95], target: [0.2, 0.8, -0.7], fov: 52 }
+  default: { pos: [-2.3, 1.6, 1.35], target: [1.0, 1.0, -1.2], fov: 68 },
+  close: { pos: [0.35, 1.25, 1.5], target: [-0.9, 0.75, -1.3], fov: 50 }
 };
 
 
