@@ -229,7 +229,7 @@ function dressMesh(mesh, tex, size, forceFam) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: fam === 'walnut' ? 0x4f3b2c : 0xffffff,
+    color: fam === 'walnut' ? 0x554b40 : forceFam === 'plaster' ? 0xe2d5c2 : 0xffffff,
     roughness: fam === 'metal' || fam === 'brass' ? 0.55 : fam === 'leather' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
