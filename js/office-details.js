@@ -155,7 +155,6 @@ function addCove(parent, rx, rz, y, color, centerZ = 2.7) {
   inner.position.y = -0.005;
   inner.frustumCulled = false;
   parent.add(inner);
-  parent.add(band);
 }
 
 export function buildRoomArchitecture(mats) {
