@@ -425,6 +425,7 @@ export class AvatarStage {
 
   async load(url = MODEL_URL, onProgress) {
     this.modelUrl = url;   // so a wrong body in a room is one line away from being seen
+    const isCustomLayla = this.modelUrl?.includes('agent-layla-custom');
     const loader = this.#loader();
     this.#resetAvatar();
 
@@ -443,6 +444,16 @@ export class AvatarStage {
           // specular, which reads as skin rather than plastic
           if (/skin|body|head|face|arm|leg|hand|foot/i.test(o.material.name || '') && o.material.isMeshStandardMaterial && !o.material.isMeshPhysicalMaterial) {
             o.material = skinMaterialFrom(o.material);
+          }
+          // Layla's generated GLB packs skin and fabric into one textured material.
+          // Keep all source maps, but prevent the default GLTF metallic factor from
+          // making skin and the blazer read as metal under the office environment.
+          if (isCustomLayla && o.material.isMeshStandardMaterial) {
+            o.material.metalness = 0;
+            o.material.roughness = 0.82;
+            o.material.envMapIntensity = 0.82;
+            if (o.material.normalScale) o.material.normalScale.setScalar(0.88);
+            o.material.needsUpdate = true;
           }
           o.castShadow = true;
           o.receiveShadow = true;
@@ -510,6 +521,16 @@ export class AvatarStage {
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
     this.avatar.position.y -= box.min.y;
+    if (isCustomLayla) {
+      // A low-energy, shadowless front fill keeps her face and jacket readable in
+      // both the HDRI desktop path and the lighter iOS lighting path. Parent it to
+      // Layla so it follows her existing room movement without touching the rig.
+      const fill = new THREE.PointLight(0xffeadc, 0.82, 2.8, 2);
+      fill.name = 'layla-soft-fill';
+      fill.position.set(0, 1.62 / (this.avatar.scale.y || 1), 0.72 / (this.avatar.scale.z || 1));
+      fill.castShadow = false;
+      this.avatar.add(fill);
+    }
     this.feetBones = ['Bip01_L_Toe0', 'Bip01_R_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot']
       .map(n => this.regions.get(n)).filter(Boolean);
     this.shadowMesh.scale.setScalar(this.height * 0.5);
