@@ -185,10 +185,16 @@ function dressMesh(mesh, tex, size, forceFam) {
     return name + ' -> emissive';
   }
   if (fam === 'leaf' || fam === 'stem' || fam === 'soil') {
-    // No CC0 monstera foliage was supplied, so the plant keeps flat colours with
-    // a little roughness variation from the fabric map. Temporary.
-    const base = fam === 'soil' ? 0x2a1f16 : fam === 'stem' ? 0x3d4a24 : 0x3f5c2c;
-    mesh.material = new THREE.MeshStandardMaterial({ color: base, roughness: 0.75, metalness: 0 });
+    // Still no CC0 monstera foliage: the leaf carries the fabric weave tinted
+    // green so it has surface texture instead of flat colour. Temporary.
+    const base = fam === 'soil' ? 0x2a1f16 : fam === 'stem' ? 0x3d4a24 : 0x4e6b32;
+    const weave = tex.fabric.diff.clone();
+    weave.needsUpdate = true;
+    weave.repeat.set(2, 2);
+    mesh.material = new THREE.MeshStandardMaterial({
+      map: fam === 'soil' ? null : weave,
+      color: base, roughness: 0.6, metalness: 0, side: THREE.DoubleSide
+    });
     return name + ' -> placeholder ' + fam;
   }
   if (!fam) {
@@ -211,8 +217,8 @@ function dressMesh(mesh, tex, size, forceFam) {
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: nor,
-    color: 0xffffff,
-    roughness: fam === 'metal' || fam === 'brass' ? 0.55 : 0.85,
+    color: fam === 'walnut' ? 0x6a5342 : 0xffffff,
+    roughness: fam === 'metal' || fam === 'brass' ? 0.55 : fam === 'leather' ? 0.55 : 0.85,
     metalness: fam === 'metal' || fam === 'brass' ? 0.9 : 0.0
   });
   if (set.arm) {
@@ -272,7 +278,7 @@ function buildShell(scene, tex) {
     roughnessMap: tex.plaster.arm.clone(),
     metalnessMap: tex.plaster.arm.clone(),
     aoMap: tex.plaster.arm.clone(),
-    color: 0x9a948e, roughness: 1, metalness: 0, side: THREE.DoubleSide
+    color: 0xd9cfc2, roughness: 1, metalness: 0, side: THREE.DoubleSide
   });
   wallMat.map.repeat.set(ROOM.w / TILE.plaster, ROOM.h / TILE.plaster);
   wallMat.normalMap.repeat.copy(wallMat.map.repeat);
@@ -351,19 +357,19 @@ function contactShadow(scene, x, z, sx, sz, opacity) {
 }
 
 function addLights(scene) {
-  const hemi = new THREE.HemisphereLight(0x8a7360, 0x241b15, 0.95);
+  const hemi = new THREE.HemisphereLight(0xcfc0ad, 0x40332a, 2.4);
   scene.add(hemi);
 
   // The ceiling coves are the room's own light: three warm points under the slab.
   const cove = [[-1.8, 2.72, -1.4], [1.8, 2.72, -1.4], [0, 2.72, 1.6]];
   for (const [x, y, z] of cove) {
-    const l = new THREE.PointLight(0xffe6cc, 11, 8, 2);
+    const l = new THREE.PointLight(0xffe8d2, 26, 9, 2);
     l.position.set(x, y, z);
     scene.add(l);
   }
 
   // Daylight through the window, from the left wall.
-  const sun = new THREE.DirectionalLight(0xbfd4ff, 0.7);
+  const sun = new THREE.DirectionalLight(0xcfe0ff, 1.6);
   sun.position.set(-5, 3.2, 1.5);
   sun.target.position.set(0.5, 0.8, -0.5);
   sun.castShadow = true;
@@ -389,7 +395,7 @@ export async function mount() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.3;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
