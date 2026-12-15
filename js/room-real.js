@@ -401,8 +401,10 @@ function addLights(scene) {
   sun.shadow.bias = -0.0006;
   scene.add(sun, sun.target);
 
-  const deskLamp = new THREE.SpotLight(0xffb877, 14, 4.5, 0.75, 0.45, 2);
-  deskLamp.position.set(-1.2, 2.0, -1.2);
+  // Kept gentle and pulled away from the wall: at full strength it burned a warm
+  // hotspot onto the plaster behind the desk that read as a wood panel.
+  const deskLamp = new THREE.SpotLight(0xffd0a0, 5, 6, 0.95, 0.6, 2);
+  deskLamp.position.set(-0.9, 2.35, -0.5);
   deskLamp.target.position.set(-1.55, 0.8, -1.75);
   deskLamp.castShadow = true;
   scene.add(deskLamp, deskLamp.target);
