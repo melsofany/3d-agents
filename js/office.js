@@ -737,10 +737,10 @@ function buildRoom(stage, { models, tex }) {
   cove(9.42, 0, -2.03, 0);
   cove(9.42, -4.73, ROOM.centerZ, Math.PI / 2);
   cove(9.42, 4.73, ROOM.centerZ, Math.PI / 2);
-  const coveLight = new THREE.PointLight(0x76b2f2, 1.25, 8.2, 2);
+  const coveLight = new THREE.PointLight(0x76b2f2, 1.7, 8.2, 2);
   coveLight.position.set(0, 3.95, -1.2);
   room.add(coveLight);
-  const coveLight2 = new THREE.PointLight(0x76b2f2, 0.8, 7.2, 2);
+  const coveLight2 = new THREE.PointLight(0x76b2f2, 1.1, 7.2, 2);
   coveLight2.position.set(0, 3.95, 3.0);
   room.add(coveLight2);
 
@@ -1565,4 +1565,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-  }
+}
