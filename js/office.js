@@ -1430,7 +1430,7 @@ function installPostFX(stage) {
     renderGrade(...args);
   };
 
-  stage.__roomPostFX = { bloom, grade };
+  stage.__roomPostFX = { bloom, grade, composer };
   return stage.__roomPostFX;
 }
 
@@ -1522,4 +1522,4 @@ export async function mountOffice(stage) {
 
 export function officePreload() {
   return loadAssets().catch(() => null);
-    }
+}
