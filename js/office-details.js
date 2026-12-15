@@ -76,7 +76,7 @@ function buildDoor(mats, { x = -1.25, z = -2.015, w = 0.95, h = 2.48 } = {}) {
   const wood = new THREE.MeshStandardMaterial({
     map: mats.wood.map, normalMap: mats.wood.normalMap,
     roughnessMap: mats.wood.roughnessMap, aoMap: mats.wood.aoMap,
-    roughness: 0.78, metalness: 0.0, color: 0x4a3226
+    roughness: 0.9, metalness: 0.0, color: 0x452b20
   });
   const trim = standard(0x171719, 0.62, 0.08);
   const inset = standard(0x39271c, 0.62, 0.02);
