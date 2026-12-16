@@ -126,7 +126,7 @@ const plugin = definePlugin({
       const deadline = Date.now() + waitMs;
       for (;;) {
         const rows = await ctx.db.query(
-          "SELECT id, body, created_at FROM " + QUEUE_TABLE + " WHERE agent_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 5",
+          "SELECT id, body, created_at FROM " + QUEUE_TABLE + " WHERE agent_id = $1 AND status = 'pending' ORDER BY created_at DESC LIMIT 5",
           [agentId]
         );
         if (rows.length || Date.now() >= deadline) {
