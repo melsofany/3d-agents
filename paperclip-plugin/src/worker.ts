@@ -1,5 +1,6 @@
 import { definePlugin, runWorker, type PluginApiRequestInput, type PluginApiResponse, type PluginContext } from "@paperclipai/plugin-sdk";
 import { DEFAULT_SCHEDULE, isOnDuty, normalizeSchedule, TIMEZONE, type Schedule } from "./schedule.js";
+import { QUEUE_TABLE } from "./queue.js";
 
 // Per-agent duty hours, stored in plugin state and enforced by pausing and
 // resuming the agent itself, so "outside the window" means the agent cannot run
@@ -125,7 +126,7 @@ const plugin = definePlugin({
       const deadline = Date.now() + waitMs;
       for (;;) {
         const rows = await ctx.db.query(
-          "SELECT id, body, created_at FROM instinct_queue WHERE agent_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 5",
+          "SELECT id, body, created_at FROM " + QUEUE_TABLE + " WHERE agent_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 5",
           [agentId]
         );
         if (rows.length || Date.now() >= deadline) {
@@ -147,7 +148,7 @@ const plugin = definePlugin({
       if (!messageId) return json(400, { error: "message_required" });
       if (!text) return json(400, { error: "text_required" });
       const updated = await ctx.db.execute(
-        "UPDATE instinct_queue SET status = 'done', reply = $1, replied_at = $2 WHERE id = $3 AND agent_id = $4",
+        "UPDATE " + QUEUE_TABLE + " SET status = 'done', reply = $1, replied_at = $2 WHERE id = $3 AND agent_id = $4",
         [text, Date.now(), messageId, agentId]
       );
       if (!updated.rowCount) return json(404, { error: "message_not_found" });
