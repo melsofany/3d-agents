@@ -119,9 +119,10 @@ const PAGE = `<!doctype html>
     var nm = document.createElement('div'); nm.className = 'name'; nm.textContent = entry.name || entry.character;
     var rl = document.createElement('div'); rl.className = 'role'; rl.textContent = entry.character;
     title.appendChild(nm); title.appendChild(rl);
+    var connected = entry.connected !== false;
     var pill = document.createElement('span');
-    pill.className = 'pill ' + (entry.onDuty ? 'on' : 'off');
-    pill.textContent = entry.onDuty ? 'في وقت العمل' : 'خارج وقت العمل';
+    pill.className = 'pill ' + (connected ? (entry.onDuty ? 'on' : 'off') : 'off');
+    pill.textContent = connected ? (entry.onDuty ? 'في وقت العمل' : 'خارج وقت العمل') : 'مش موصول';
     head.appendChild(title); head.appendChild(pill);
 
     var days = document.createElement('div'); days.className = 'days';
@@ -176,8 +177,10 @@ const PAGE = `<!doctype html>
         ? { character: entry.character, always: true }
         : { character: entry.character, days: pickedKeys, from: fi.value || '00:00', to: ti.value || '24:00', always: false };
       call('/bridge/schedule', { method: 'PUT', body: JSON.stringify(body) }).then(function (saved) {
-        pill.className = 'pill ' + (saved.onDuty ? 'on' : 'off');
-        pill.textContent = saved.onDuty ? 'في وقت العمل' : 'خارج وقت العمل';
+        if (connected) {
+          pill.className = 'pill ' + (saved.onDuty ? 'on' : 'off');
+          pill.textContent = saved.onDuty ? 'في وقت العمل' : 'خارج وقت العمل';
+        }
         flash('اتحفظ — ' + (entry.name || entry.character));
       }).catch(function (error) {
         flash('مش اتحفظ: ' + (error.message === 'token_missing' ? 'المفتاح ناقص' : error.message), true);

@@ -29,7 +29,7 @@ const TEXT_MAX = 2000;
 const REPLY_MAX = 4000;
 const LISTEN_FRESH_MS = 150000;
 
-const CHARACTER = /^[a-z0-9_-]{1,32}$/i;
+const CHARACTER = /^[a-z0-9_-]{1,64}$/i;
 
 // An id an older device still holds for a character who has no mailbox yet.
 // He gets one by adding a single entry to characters.js.

@@ -237,6 +237,14 @@ export function pgStore(pool) {
       );
     },
 
+    async deleteSchedulesExcept(prefix, keep) {
+      const list = Array.isArray(keep) ? keep : [];
+      await pool.query(
+        'DELETE FROM character_schedule WHERE character LIKE $1 AND NOT (character = ANY($2))',
+        [String(prefix || '') + '%', list]
+      );
+    },
+
     async prune() {
       const at = Date.now();
       await q('DELETE FROM sessions WHERE expires_at < $1', [at - DAY]);
