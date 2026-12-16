@@ -47,6 +47,16 @@ function promptFrom(context: Record<string, unknown>): string {
   return "[source: " + (reason || "run") + "]\n\n" + text;
 }
 
+const ACK_GRACE_MS = 45000;
+const ACK_WORDS = ["\u062a\u0645", "\u062a\u0645\u0627\u0645", "\u0623\u0648\u0643\u064a", "\u0627\u0648\u0643\u064a", "\u0623\u0648\u0643", "\u062d\u0627\u0636\u0631", "\u0648\u0635\u0644\u062a", "\u0648\u0635\u0644\u062a\u0646\u064a", "\u0645\u0627\u0634\u064a", "ok", "okay", "done", "received"];
+
+function looksLikeAck(text: string): boolean {
+  const last = (text.split(/\n+/).filter((line) => line.trim()).pop() || "").trim();
+  if (!last || last.length > 30) return false;
+  const first = last.split(/[\s\u060c,.:!?]+/)[0].toLowerCase();
+  return ACK_WORDS.indexOf(first) !== -1;
+}
+
 async function pool() {
   const { default: pg } = await import("pg");
   const connectionString = process.env.DATABASE_URL || process.env.PAPERCLIP_DATABASE_URL;
@@ -75,23 +85,40 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     ctx.onLog?.("stdout", "queued " + messageId + " for agent " + agentId + "\n");
 
     const deadline = Date.now() + Math.max(15, timeoutSec) * 1000;
+    // A run gets one chat bubble, so a reply that is only an acknowledgement
+    // ("تم") must not close it: the real answer usually follows seconds later
+    // and would otherwise be written to the row after nobody is listening.
+    let lastReply = "";
+    let ackGraceUntil = 0;
+    const answer = (reply: string) => {
+      ctx.onLog?.("stdout", reply + "\n");
+      return {
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        summary: reply,
+        resultJson: { finalResponse: { disposition: "final", text: reply } }
+      };
+    };
     while (Date.now() < deadline) {
       const res = await db.query(`SELECT status, reply FROM ${QUEUE_TABLE} WHERE id = $1`, [messageId]);
       const row = res.rows[0] as { status?: string; reply?: string | null } | undefined;
-      if (row && row.status === "done" && row.reply) {
-        ctx.onLog?.("stdout", row.reply + "\n");
-        // Paperclip only posts a chat bubble when the run carries a marked
-        // final response; a bare exit 0 closes the run silently.
-        return {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          summary: row.reply,
-          resultJson: { finalResponse: { disposition: "final", text: row.reply } }
-        };
+      const reply = row && row.reply ? String(row.reply) : "";
+      if (reply && reply !== lastReply) {
+        lastReply = reply;
+        // a new reply restarts the wait; only a final, non-acknowledgement reply closes the run
+        ackGraceUntil = 0;
+      }
+      if (lastReply) {
+        const isFinal = row?.status === "final";
+        const isAck = looksLikeAck(lastReply);
+        if (isFinal && !isAck) return answer(lastReply);
+        if (!ackGraceUntil) ackGraceUntil = Date.now() + ACK_GRACE_MS;
+        if (Date.now() >= ackGraceUntil || Date.now() + 2000 >= deadline) return answer(lastReply);
       }
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
+    if (lastReply) return answer(lastReply);
     const message = "instinct_timeout: no answer from the Instinct agent within " + timeoutSec + "s (message " + messageId + " is still pending)";
     ctx.onLog?.("stderr", message + "\n");
     return { exitCode: 1, signal: null, timedOut: true, errorMessage: message, errorCode: "instinct_timeout" };
