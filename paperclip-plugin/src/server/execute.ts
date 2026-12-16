@@ -1,0 +1,77 @@
+import type { AdapterExecutionContext, AdapterExecutionResult } from "@paperclipai/adapter-utils";
+import { newId, QUEUE_TABLE } from "../queue.js";
+
+// One Paperclip run = one prompt into the queue, one answer back.
+//
+// The prompt row is written to Paperclip's own Postgres (the same database the
+// plugin reads), the Instinct poller picks it up through the plugin's inbox
+// route, and this function waits for the answer. On timeout the run fails with
+// `instinct_timeout` and the row stays pending, so a late answer is still
+// delivered rather than lost.
+
+type Config = Record<string, unknown>;
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function slugFor(config: Config, model: string): string {
+  const explicit = str(config.agentSlug);
+  if (explicit) return explicit.toLowerCase();
+  const tail = model.includes("/") ? model.split("/").pop() || "" : model;
+  return tail.trim().toLowerCase();
+}
+
+function promptFrom(context: Record<string, unknown>): string {
+  const parts = [str(context.taskTitle), str(context.prompt), str(context.message), str(context.instructions)];
+  return parts.filter(Boolean).join("\n\n") || "Continue your work.";
+}
+
+async function pool() {
+  const { default: pg } = await import("pg");
+  const connectionString = process.env.DATABASE_URL || process.env.PAPERCLIP_DATABASE_URL;
+  if (!connectionString) throw new Error("no_database: DATABASE_URL is not set");
+  return new pg.Pool({ connectionString, max: 2 });
+}
+
+export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult> {
+  const config = (ctx.config || {}) as Config;
+  const agentId = str(ctx.agent?.id);
+  const timeoutSec = Number(config.timeoutSec ?? 120);
+  const text = promptFrom(ctx.context || {});
+  const messageId = newId();
+
+  if (!agentId) {
+    return { exitCode: 1, signal: null, timedOut: false, errorMessage: "no_agent_id", errorCode: "no_agent_id" };
+  }
+
+  let db: Awaited<ReturnType<typeof pool>> | null = null;
+  try {
+    db = await pool();
+    await db.query(
+      `INSERT INTO ${QUEUE_TABLE} (id, agent_id, body, status, created_at) VALUES ($1, $2, $3, 'pending', $4)`,
+      [messageId, agentId, text, Date.now()]
+    );
+    ctx.onLog?.("stdout", "queued " + messageId + " for agent " + agentId + "\n");
+
+    const deadline = Date.now() + Math.max(15, timeoutSec) * 1000;
+    while (Date.now() < deadline) {
+      const res = await db.query(`SELECT status, reply FROM ${QUEUE_TABLE} WHERE id = $1`, [messageId]);
+      const row = res.rows[0] as { status?: string; reply?: string | null } | undefined;
+      if (row && row.status === "done" && row.reply) {
+        ctx.onLog?.("stdout", row.reply + "\n");
+        return { exitCode: 0, signal: null, timedOut: false };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    const message = "instinct_timeout: no answer from the Instinct agent within " + timeoutSec + "s (message " + messageId + " is still pending)";
+    ctx.onLog?.("stderr", message + "\n");
+    return { exitCode: 1, signal: null, timedOut: true, errorMessage: message, errorCode: "instinct_timeout" };
+  } catch (error) {
+    const message = "queue_error: " + String((error as Error).message || error);
+    ctx.onLog?.("stderr", message + "\n");
+    return { exitCode: 1, signal: null, timedOut: false, errorMessage: message, errorCode: "queue_error" };
+  } finally {
+    if (db) await db.end().catch(() => undefined);
+  }
+}
