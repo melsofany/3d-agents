@@ -1,7 +1,13 @@
 import { build } from "esbuild";
+
+// The host loads one module per plugin: it fetches /_plugins/:id/ui/index.js,
+// rewrites the bare specifiers (react, react-dom, @paperclipai/plugin-sdk/ui)
+// to blob-URL shims, then imports it. A relative re-export cannot survive that
+// rewrite, so the entry has to be a single self-contained file that exports the
+// slot component by name.
 await build({
   entryPoints: ["src/ui/settings.tsx"],
-  outdir: "dist/ui",
+  outfile: "dist/ui/index.js",
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -10,11 +16,3 @@ await build({
   sourcemap: false,
   external: ["react", "react-dom", "react/jsx-runtime", "@paperclipai/plugin-sdk", "@paperclipai/plugin-sdk/ui"]
 });
-
-import { writeFileSync } from "node:fs";
-// The host imports /_plugins/:id/ui/index.js and resolves the slot exportName
-// (SettingsPage) as a named export, so index.js must re-export it by name.
-writeFileSync(
-  "dist/ui/index.js",
-  'export { default as SettingsPage } from "./settings.js";\nexport { default } from "./settings.js";\n'
-);
