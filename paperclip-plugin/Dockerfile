@@ -7,6 +7,7 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /build
 COPY package.json tsconfig.json build-ui.mjs ./
 COPY src ./src
+COPY migrations ./migrations
 RUN npm install --no-audit --no-fund \
  && npm run build \
  && node build-ui.mjs \
@@ -17,3 +18,5 @@ USER root
 COPY --from=build --chown=node:node /build /app/packages/plugins/instinct-bridge
 USER node
 ENV PAPERCLIP_BUNDLED_PLUGIN_ROOT=/app/packages/plugins
+# Register the external adapter at boot: the host reads this store file.
+COPY --chown=node:node adapter-plugins.json /paperclip/adapter-plugins.json
