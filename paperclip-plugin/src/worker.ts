@@ -141,18 +141,23 @@ const plugin = definePlugin({
 
     if (input.routeKey === "reply") {
       const agentId = String(input.actor?.agentId || "");
-      const body = (input.body || {}) as { messageId?: string; text?: string };
+      const body = (input.body || {}) as { messageId?: string; text?: string; final?: boolean };
       const messageId = String(body.messageId || "").trim();
       const text = String(body.text || "").trim();
       if (!agentId) return json(400, { error: "agent_required" });
       if (!messageId) return json(400, { error: "message_required" });
       if (!text) return json(400, { error: "text_required" });
+      // One run produces one chat bubble. A reply is kept as final (the run
+      // closes) unless the caller says final:false, which is how a quick
+      // acknowledgement is marked so the real answer can still follow. Replies
+      // are appended, never overwritten, so nothing a caller sends is lost.
+      const status = body.final === false ? "done" : "final";
       const updated = await ctx.db.execute(
-        "UPDATE " + QUEUE_TABLE + " SET status = 'done', reply = $1, replied_at = $2 WHERE id = $3 AND agent_id = $4",
-        [text, Date.now(), messageId, agentId]
+        "UPDATE " + QUEUE_TABLE + " SET status = $1, reply = CASE WHEN reply IS NULL OR reply = '' THEN $2 ELSE reply || chr(10) || chr(10) || $2 END, replied_at = $3 WHERE id = $4 AND agent_id = $5",
+        [status, text, Date.now(), messageId, agentId]
       );
       if (!updated.rowCount) return json(404, { error: "message_not_found" });
-      return json(200, { ok: true, state: "done", messageId });
+      return json(200, { ok: true, state: "done", final: status === "final", messageId });
     }
 
     return json(404, { error: "unknown_route" });
