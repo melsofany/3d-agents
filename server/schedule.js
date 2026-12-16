@@ -206,6 +206,7 @@ export function defaultDutyState(slug, env, now) {
  */
 
 let pcSession = null;
+let pcLastError = null;
 
 function pcBase(env) {
   return String(env.PAPERCLIP_URL || '').replace(/\/+$/, '');
@@ -218,10 +219,20 @@ function pcConfigured(env) {
 async function pcLogin(env) {
   const res = await fetch(pcBase(env) + '/api/auth/sign-in/email', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ email: env.PAPERCLIP_EMAIL, password: env.PAPERCLIP_PASSWORD })
+    body: JSON.stringify({ email: env.PAPERCLIP_EMAIL, password: env.PAPERCLIP_PASSWORD }),
+    // Paperclip's auth layer checks where a sign-in came from; send the origin
+    // a browser would send so a server-to-server sign-in is accepted.
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      origin: pcBase(env),
+      referer: pcBase(env) + '/'
+    }
   });
-  if (!res.ok) throw new Error('paperclip_signin_' + res.status);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error('paperclip_signin_' + res.status + (detail ? ':' + detail.slice(0, 120) : ''));
+  }
   const raw = typeof res.headers.getSetCookie === 'function'
     ? res.headers.getSetCookie()
     : [res.headers.get('set-cookie')].filter(Boolean);
@@ -232,7 +243,18 @@ async function pcLogin(env) {
 }
 
 /** The agents Paperclip says exist, or an error the caller can ignore. */
+/** The last Paperclip failure, for the status page and /health. */
+export function paperclipLastError() {
+  return pcLastError;
+}
+
 export async function paperclipAgents(env) {
+  const result = await paperclipAgentsInner(env);
+  pcLastError = result.error;
+  return result;
+}
+
+async function paperclipAgentsInner(env) {
   if (!pcConfigured(env)) return { agents: [], error: 'not_configured' };
   const company = String(env.PAPERCLIP_COMPANY_ID).trim();
   for (let attempt = 0; attempt < 2; attempt += 1) {

@@ -19,7 +19,7 @@
 
 import { json, binary, sleep, uid, hashText, authorize } from './http.js';
 import { characterMap, dutyFor, dutyTable, roster } from './config.js';
-import { scheduleTable, saveSchedule } from './schedule.js';
+import { scheduleTable, saveSchedule, paperclipLastError } from './schedule.js';
 
 const WAIT_MAX = 90000;
 const POLL_MS = 1200;
@@ -367,7 +367,7 @@ export async function handleBridge(request, url, env, store) {
         listening: seen > 0 && Date.now() - seen < LISTEN_FRESH_MS
       });
     }
-    return json({ timezone: roster(env).timezone, now: Date.now(), duty }, 200, env);
+    return json({ timezone: roster(env).timezone, now: Date.now(), duty, paperclipError: paperclipLastError() }, 200, env);
   }
 
   return json({ error: 'not_found' }, 404, env);
