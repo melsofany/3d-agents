@@ -61,7 +61,6 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "GET",
       path: "/inbox",
       auth: "agent",
-      companyResolution: { from: "agent", param: "agentId" },
       capability: "api.routes.register"
     },
     {
@@ -69,7 +68,6 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "POST",
       path: "/reply",
       auth: "agent",
-      companyResolution: { from: "agent", param: "agentId" },
       capability: "api.routes.register"
     }
   ],
