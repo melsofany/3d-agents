@@ -34,6 +34,7 @@ import { handleBridge, ttsShim, characterIdFor } from './bridge.js';
 import { handleChatViaBridge, handleChatReply } from './chat-bridge.js';
 import { memoryStore, d1Store } from './store.js';
 import { filterResults } from './relevance.js';
+import { handleDevice } from './device-controller.js';
 
 const TEXT_MODEL_DEFAULT = 'gemini-3.1-flash-lite';
 
@@ -707,6 +708,7 @@ export default {
       // Health stays open so a monitor can see the service is up. Everything
       // that carries data, spends quota or moves audio sits behind the token.
       if (url.pathname === '/health') return json(healthBody(env, store), 200, env);
+      if (url.pathname === '/device/pair' || url.pathname.startsWith('/device/')) return await handleDevice(request, url, env);
 
       const denied = requireAuth(request, env);
       if (denied) return denied;
