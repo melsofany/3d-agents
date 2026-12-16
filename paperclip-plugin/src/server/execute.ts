@@ -1,4 +1,5 @@
 import type { AdapterExecutionContext, AdapterExecutionResult } from "@paperclipai/adapter-utils";
+import { selectPaperclipPromptSections } from "@paperclipai/adapter-utils/server-utils";
 import { newId, QUEUE_TABLE } from "../queue.js";
 
 // One Paperclip run = one prompt into the queue, one answer back.
@@ -23,8 +24,27 @@ function slugFor(config: Config, model: string): string {
 }
 
 function promptFrom(context: Record<string, unknown>): string {
-  const parts = [str(context.taskTitle), str(context.prompt), str(context.message), str(context.instructions)];
-  return parts.filter(Boolean).join("\n\n") || "Continue your work.";
+  // Paperclip does not hand an adapter a plain "prompt" string: the turn lives
+  // in the wake payload plus the rendered task markdown. Reading only the old
+  // keys produced the constant fallback below, so the mailbox never saw what
+  // the person actually wrote.
+  let wakePrompt = "";
+  let taskContextNote = "";
+  try {
+    const sections = selectPaperclipPromptSections(context, { includeCommunicationGuidance: true });
+    wakePrompt = sections.wakePrompt || "";
+    taskContextNote = sections.taskContextNote || "";
+  } catch {
+    wakePrompt = "";
+    taskContextNote = "";
+  }
+  const wake = (context.paperclipWake || {}) as Record<string, unknown>;
+  const reason = str(wake.reason) || str(context.wakeReason) || "";
+  const body = [str(context.taskBody), str(context.taskTitle)].filter(Boolean).join("\n\n");
+  const text = [wakePrompt, taskContextNote, body, str(context.prompt), str(context.message), str(context.instructions)]
+    .filter(Boolean).join("\n\n").trim();
+  if (!text) return "[AUTOMATED" + (reason ? ": " + reason : "") + "] Continue your work. (no user message in this run's context)";
+  return "[source: " + (reason || "run") + "]\n\n" + text;
 }
 
 async function pool() {
