@@ -12,7 +12,7 @@ export interface QueueRow {
   replied_at: number | null;
 }
 
-export const QUEUE_TABLE = "instinct_queue";
+export const QUEUE_TABLE = "plugin_instinct_bridge_a6fe7fd95e.instinct_queue";
 
 export function newId(): string {
   return "iq_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);

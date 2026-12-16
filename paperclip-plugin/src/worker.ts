@@ -1,4 +1,4 @@
-import { definePlugin, type PluginApiRequestInput, type PluginApiResponse, type PluginContext } from "@paperclipai/plugin-sdk";
+import { definePlugin, runWorker, type PluginApiRequestInput, type PluginApiResponse, type PluginContext } from "@paperclipai/plugin-sdk";
 import { DEFAULT_SCHEDULE, isOnDuty, normalizeSchedule, TIMEZONE, type Schedule } from "./schedule.js";
 
 // Per-agent duty hours, stored in plugin state and enforced by pausing and
@@ -70,7 +70,7 @@ async function schedulePayload(ctx: PluginContext, companyId: string) {
   return { timezone: TIMEZONE, now: Date.now(), agents: rows };
 }
 
-export default definePlugin({
+const plugin = definePlugin({
   async setup(ctx: PluginContext) {
     workerCtx = ctx;
     ctx.data.register("schedule", async (params) => {
@@ -157,3 +157,6 @@ export default definePlugin({
     return json(404, { error: "unknown_route" });
   }
 });
+
+export default plugin;
+runWorker(plugin, import.meta.url);

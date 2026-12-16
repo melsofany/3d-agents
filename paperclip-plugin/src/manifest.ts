@@ -21,6 +21,7 @@ const manifest: PaperclipPluginManifestV1 = {
     "plugin.state.read",
     "plugin.state.write",
     "ui.page.register",
+    "instance.settings.register",
     "database.namespace.read",
     "database.namespace.write",
     "database.namespace.migrate"
@@ -44,6 +45,7 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "GET",
       path: "/schedule",
       auth: "board",
+      companyResolution: { from: "query", key: "companyId" },
       capability: "api.routes.register"
     },
     {
@@ -51,6 +53,7 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "POST",
       path: "/schedule",
       auth: "board",
+      companyResolution: { from: "query", key: "companyId" },
       capability: "api.routes.register"
     },
     {
@@ -58,6 +61,7 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "GET",
       path: "/inbox",
       auth: "agent",
+      companyResolution: { from: "agent", param: "agentId" },
       capability: "api.routes.register"
     },
     {
@@ -65,6 +69,7 @@ const manifest: PaperclipPluginManifestV1 = {
       method: "POST",
       path: "/reply",
       auth: "agent",
+      companyResolution: { from: "agent", param: "agentId" },
       capability: "api.routes.register"
     }
   ],
