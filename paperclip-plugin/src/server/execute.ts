@@ -80,7 +80,15 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       const row = res.rows[0] as { status?: string; reply?: string | null } | undefined;
       if (row && row.status === "done" && row.reply) {
         ctx.onLog?.("stdout", row.reply + "\n");
-        return { exitCode: 0, signal: null, timedOut: false };
+        // Paperclip only posts a chat bubble when the run carries a marked
+        // final response; a bare exit 0 closes the run silently.
+        return {
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          summary: row.reply,
+          resultJson: { finalResponse: { disposition: "final", text: row.reply } }
+        };
       }
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
