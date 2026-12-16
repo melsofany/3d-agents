@@ -22,6 +22,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The runner sometimes carries docker.io credentials that Docker Hub now
+      # rejects, which fails the base-image pull. ghcr stays logged in above.
+      - name: Drop stale Docker Hub credentials
+        run: docker logout docker.io || true
       - uses: docker/build-push-action@v6
         with:
           context: paperclip-plugin
