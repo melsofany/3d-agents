@@ -37,7 +37,7 @@ const LAYOUT = {
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
   plant: { x: 3.20, z: -1.88, ry: 0.5, w: 0.62 },
   shelf: { x: -2.30, z: -1.94, ry: 0, w: 0.92 },
-  plantSmall: { x: 0.52, z: -1.16, w: 0.15 },
+  plantSmall: { x: 1.06, z: -1.34, w: 0.15 },   // off the screen's sight line
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
   home: { x: 0.0, z: 0.02 },
