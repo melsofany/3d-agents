@@ -1377,30 +1377,91 @@ function boneFor(root, role) {
   return null;
 }
 
+// Aim one bone at a world direction, expressed in its parent's frame: the standing
+// pose and the idle both need this, so it lives outside either of them.
+const _aimV1 = new THREE.Vector3();
+const _aimV2 = new THREE.Vector3();
+const _aimQ = new THREE.Quaternion();
+function aimBone(bone, dx, dy, dz) {
+  if (!bone || !bone.parent) return;
+  const p = _aimV1;
+  const c = _aimV2;
+  bone.getWorldPosition(p);
+  const child = bone.children && bone.children[0];
+  if (child && child.getWorldPosition) child.getWorldPosition(c);
+  else {
+    const m = bone.matrixWorld.elements;
+    c.set(p.x + m[4] * 0.05, p.y + m[5] * 0.05, p.z + m[6] * 0.05);
+  }
+  const cur = c.sub(p).normalize();
+  const want = new THREE.Vector3(dx, dy, dz).normalize();
+  const q = _aimQ.setFromUnitVectors(cur, want);
+  const world = q.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+  const parent = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.copy(parent.invert().multiply(world));
+  bone.updateMatrixWorld(true);
+}
+
+// Arms hang at the sides. A game idle flares the elbows out, so the arms are left out
+// of the clip and aimed here instead, on top of whatever the body is doing.
+function aimArms(av) {
+  aimBone(boneFor(av, 'armL'), -0.14, -1, 0.04);
+  aimBone(boneFor(av, 'armR'), 0.14, -1, 0.04);
+  aimBone(boneFor(av, 'forearmL'), -0.10, -1, 0.10);
+  aimBone(boneFor(av, 'forearmR'), 0.10, -1, 0.10);
+}
+
+// The idle is a real Mixamo clip (three.js examples, MIT) shipped as animation data
+// only. Its quaternions are relative to each bone's own rest pose, so they are laid
+// onto this rig by multiplying in that bone's rest rotation; rotations only, because
+// hip height and floor contact belong to the model, not to a taller source rig.
+const IDLE_CLIP_URL = 'assets/animations/mixamo-idle.glb';
+const _normBone = (n) => String(n || '').replace(/[:\s_]/g, '').toLowerCase();
+
+function roleForNode(node) {
+  const n = _normBone(node);
+  for (const role of Object.keys(BONE_ALIASES)) {
+    if (BONE_ALIASES[role].some((alias) => _normBone(alias) === n)) return role;
+  }
+  return null;
+}
+
+function buildIdleClip(av, gltf) {
+  const rest = new Map();
+  av.traverse((o) => { if (o.isBone) rest.set(o.name, o.quaternion.clone()); });
+  const raw = gltf && gltf.animations && gltf.animations[0];
+  if (!raw) return null;
+  const tracks = [];
+  raw.tracks.forEach((track) => {
+    const dot = track.name.lastIndexOf('.');
+    const node = dot > 0 ? track.name.slice(0, dot) : track.name;
+    const prop = dot > 0 ? track.name.slice(dot + 1) : 'quaternion';
+    if (prop !== 'quaternion') return;
+    const role = roleForNode(node);
+    const bone = role ? boneFor(av, role) : av.getObjectByName(node);
+    if (!bone) return;
+    const r = rest.get(bone.name);
+    if (!r) return;
+    // arms are aimed separately (see aimArms)
+    if (role === 'armL' || role === 'armR' || role === 'forearmL' || role === 'forearmR') return;
+    const v = track.values;
+    for (let i = 0; i < v.length; i += 4) {
+      const x = v[i], y = v[i + 1], z = v[i + 2], w = v[i + 3];
+      const rx = r.x, ry = r.y, rz = r.z, rw = r.w;
+      v[i] = rw * x + rx * w + ry * z - rz * y;
+      v[i + 1] = rw * y - rx * z + ry * w + rz * x;
+      v[i + 2] = rw * z + rx * y - ry * x + rz * w;
+      v[i + 3] = rw * w - rx * x - ry * y - rz * z;
+    }
+    track.name = bone.name + '.quaternion';
+    tracks.push(track);
+  });
+  return tracks.length ? new THREE.AnimationClip('idle', raw.duration, tracks) : null;
+}
+
 function standFigure(stage) {
   const av = stage.avatar;
   if (!av) return;
-  const V = av.position.constructor;
-  const Q = av.quaternion.constructor;
-  const aim = (bone, dx, dy, dz) => {
-    if (!bone || !bone.parent) return;
-    const p = new V();
-    const c = new V();
-    bone.getWorldPosition(p);
-    const child = bone.children && bone.children[0];
-    if (child && child.getWorldPosition) child.getWorldPosition(c);
-    else {
-      const m = bone.matrixWorld.elements;
-      c.set(p.x + m[4] * 0.05, p.y + m[5] * 0.05, p.z + m[6] * 0.05);
-    }
-    const cur = c.sub(p).normalize();
-    const want = new V(dx, dy, dz).normalize();
-    const q = new Q().setFromUnitVectors(cur, want);
-    const world = q.multiply(bone.getWorldQuaternion(new Q()));
-    const parent = bone.parent.getWorldQuaternion(new Q());
-    bone.quaternion.copy(parent.invert().multiply(world));
-    bone.updateMatrixWorld(true);
-  };
   const AIM = [
     ['spine', 0, 1, 0], ['spine1', 0, 1, 0], ['spine2', 0, 1, 0], ['neck', 0, 1, 0], ['head', 0, 1, 0],
     ['upLegL', -0.08, -1, 0.02], ['upLegR', 0.08, -1, 0.02],
@@ -1409,7 +1470,7 @@ function standFigure(stage) {
     ['armL', -0.14, -1, 0.04], ['armR', 0.14, -1, 0.04],
     ['forearmL', -0.10, -1, 0.10], ['forearmR', 0.10, -1, 0.10]
   ];
-  AIM.forEach(([role, dx, dy, dz]) => aim(boneFor(av, role), dx, dy, dz));
+  AIM.forEach(([role, dx, dy, dz]) => aimBone(boneFor(av, role), dx, dy, dz));
 }
 
 // A photograph frozen by standFigure() reads as a statue, so the figure gets a
@@ -1606,14 +1667,50 @@ async function applyPanoramaMode(stage, room) {
   // The figure stands on the floor beside the desk, facing across the room, and
   // the pose is re-applied right before every draw: the app's own reset and any
   // late animation frame would otherwise put it back on the sofa.
+  // A real idle clip drives the figure when it loads; if the fetch fails the aimed pose
+  // plus the procedural sway still keeps it from standing like a statue.
+  const idle = { mixer: null, clip: null, t0: 0, tried: false };
+  // The first fetch after boot can sit unanswered while the service worker installs,
+  // so each attempt is raced against a timeout and retried a couple of times.
+  const withTimeout = (p, ms) => Promise.race([
+    p, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+  ]);
+  const loadIdle = (attempt) => {
+    withTimeout(fetch(IDLE_CLIP_URL).then((r) => r.arrayBuffer()), 2500)
+      .then((buf) => new Promise((resolve, reject) => loader().parse(buf, '', resolve, reject)))
+      .then((gltf) => {
+        const clip = buildIdleClip(stage.avatar, gltf);
+        if (!clip || !clip.duration) throw new Error('no clip');
+        idle.mixer = new THREE.AnimationMixer(stage.avatar);
+        idle.mixer.clipAction(clip).play();
+        idle.clip = clip;
+        idle.t0 = performance.now();
+        stage.__panoIdleClip = clip;
+      })
+      .catch((e) => {
+        if (attempt < 4) setTimeout(() => loadIdle(attempt + 1), 1200);
+      });
+  };
+  const ensureIdle = () => {
+    if (idle.tried || !stage.avatar) return;
+    idle.tried = true;
+    loadIdle(0);
+  };
   const stand = () => {
     const av = stage.avatar;
     if (!av) return;
+    ensureIdle();
     av.position.set(P.spot.x, 0, P.spot.z);
     av.rotation.y = P.face;
     av.updateMatrixWorld(true);
-    standFigure(stage);
-    idleFigure(stage, performance.now());
+    if (idle.mixer && idle.clip) {
+      idle.mixer.setTime(((performance.now() - idle.t0) / 1000) % idle.clip.duration);
+      av.updateMatrixWorld(true);
+      aimArms(av);
+    } else {
+      standFigure(stage);
+      idleFigure(stage, performance.now());
+    }
   };
   if (stage.mixer) stage.mixer.timeScale = 0;
   const wrap = (obj, key) => {
