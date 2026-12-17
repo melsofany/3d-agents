@@ -103,30 +103,36 @@ const VIEWS = {
 
 // A blank canvas for ten seconds reads as broken on a phone, so the page paints
 // its own progress bar and takes it away on the first frame.
-const LOADER = { done: 0, total: 33, el: null, bar: null, label: null };
+const LOADER = { done: 0, total: 33, el: null, bar: null, label: null, pct: null };
+const AR = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+const arNum = (n) => String(n).split('').map((c) => AR[+c] || c).join('');
 function makeLoader() {
   if (LOADER.el) return;
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;background:#0a0908;display:flex;flex-direction:column;' +
-    'align-items:center;justify-content:center;gap:14px;font:15px system-ui,sans-serif;color:#cdbfa8;z-index:10';
+    'align-items:center;justify-content:center;gap:10px;font:15px system-ui,sans-serif;color:#cdbfa8;z-index:10';
   const label = document.createElement('div');
-  label.textContent = 'تجهيز الأوضة… 0%';
+  label.textContent = 'تجهيز الأوضة';
+  const pct = document.createElement('div');
+  pct.style.cssText = 'font-size:26px;color:#b08d57;letter-spacing:1px';
+  pct.textContent = '٠٪';
   const track = document.createElement('div');
-  track.style.cssText = 'width:220px;height:3px;background:#241f1a;border-radius:2px;overflow:hidden';
+  track.style.cssText = 'width:220px;height:3px;background:#241f1a;border-radius:2px;overflow:hidden;margin-top:6px';
   const bar = document.createElement('div');
   bar.style.cssText = 'width:0%;height:100%;background:#b08d57;transition:width .2s';
   track.appendChild(bar);
   el.appendChild(label);
+  el.appendChild(pct);
   el.appendChild(track);
   document.body.appendChild(el);
-  LOADER.el = el; LOADER.bar = bar; LOADER.label = label;
+  LOADER.el = el; LOADER.bar = bar; LOADER.label = label; LOADER.pct = pct;
 }
 function bump(n) {
   LOADER.done += (n || 1);
   if (!LOADER.el) return;
   const pct = Math.min(99, Math.round((LOADER.done / LOADER.total) * 100));
   LOADER.bar.style.width = pct + '%';
-  LOADER.label.textContent = 'تجهيز الأوضة… ' + pct + '%';
+  LOADER.pct.textContent = arNum(pct) + '٪';
 }
 function clearLoader() {
   if (!LOADER.el) return;
