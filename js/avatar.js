@@ -1777,7 +1777,10 @@ export class AvatarStage {
     // here and posed from its rest orientation: arm down and a little forward, hand
     // open beside the hip. A breath sway and, while she talks, a small hand gesture
     // keep it from freezing. Seated, walking and one-shot clips keep the clip's arms.
-    if (this.mixer && this.regions && this.bindArm && !this.seated && !this.walk && !this.oneShot) {
+    // one-shot clips (the greeting wave among them) drive the arms into the same
+    // hands-behind pose, so the standing arms hold over them too; only sitting and
+    // walking hand the arms back to the clip.
+    if (this.mixer && this.regions && this.bindArm && !this.seated && !this.walk) {
       const tt = performance.now() / 1000;
       const breath = Math.sin(tt * 1.35);
       const talk = Math.min(1, Math.max(0, (this.lipTarget || 0) * 4));
