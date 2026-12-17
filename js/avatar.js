@@ -366,7 +366,10 @@ export class AvatarStage {
     if (this.roomNav?.enabled) {
       const horizontal = THREE.MathUtils.degToRad(72);
       const vertical = 2 * Math.atan(Math.tan(horizontal / 2) / this.camera.aspect);
-      this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 110);
+      // A tall phone screen turns that horizontal field into a 110 degree vertical
+      // one, which shrank the room to a diorama and bent everything near the edges.
+      // Cap it so the room reads like a photograph rather than a fisheye.
+      this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 80);
     }
     this.camera.updateProjectionMatrix();
     if (this.roomNav?.enabled) this.#applyRoomCamera();

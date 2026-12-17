@@ -1804,9 +1804,32 @@ export async function mountOffice(stage) {
       maxDistance: 11.5
     });
   }
+  // The photograph was shot from one spot in the middle of the room; the modelled
+  // room opens from the same idea instead of the old wide establishing shot. At eye
+  // height, a few steps back from the desk, the character reads at phone size and
+  // the desk and the shelves stay in frame. nav.initial carries it too, so the
+  // reset button returns here rather than to the old wide view.
+  const nav = stage.roomNav;
+  if (nav) {
+    nav.target.set(LAYOUT.home.x, 1.10, LAYOUT.home.z);
+    nav.yaw = 0;
+    nav.pitch = 0.125;
+    nav.distance = 3.6;
+    nav.initial = { yaw: 0, pitch: 0.125, distance: 3.6 };
+    stage.resetRoomView?.();
+  }
+
   stage.officeReady = true;
   if (ROOM_MODE === 'pano') {
     applyPanoramaMode(stage, room).catch((e) => console.warn('[room] panorama failed', e));
+  } else if (!document.getElementById('room-vignette')) {
+    // The photograph came with its own falloff at the edges; the modelled room needs
+    // a gentler version of it to keep the same dark, warm mood on a phone screen.
+    const vig = document.createElement('div');
+    vig.id = 'room-vignette';
+    vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;'
+      + 'background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 40%,rgba(0,0,0,0.16) 76%,rgba(0,0,0,0.36) 100%)';
+    document.body.appendChild(vig);
   }
   return room;
 }
