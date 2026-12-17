@@ -1794,7 +1794,7 @@ export async function mountOffice(stage) {
   // the features sit in half light; the character talks, and the face is what the
   // viewer looks at. The light is parented to the figure so it follows her when she
   // walks, and it throws no shadow: this is a portrait fill, not another room light.
-  const faceFill = new THREE.SpotLight(0xffe2cb, 0.45, 4.0, 0.34, 0.9, 2);
+  const faceFill = new THREE.SpotLight(0xffead9, 0.15, 4.0, 0.34, 0.9, 2);
   faceFill.castShadow = false;
   const faceTarget = new THREE.Object3D();
   faceTarget.position.set(0, 1.47, 0.05);
