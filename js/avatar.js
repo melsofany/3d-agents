@@ -527,9 +527,11 @@ export class AvatarStage {
         // The arm chain's rest pose, captured before any clip touches it. The
         // standing pose is built from these instead of from the idle clip, whose
         // arms end up clasped behind her back on this rig.
-        if (ARM_BONES.includes(rawName)) {
+        // keyed by the canonical name so a Mixamo-rigged body (the generated ones,
+        // and the MetaPerson export when it lands) gets the same standing pose
+        if (ARM_BONES.includes(canonical)) {
           if (!this.bindArm) this.bindArm = new Map();
-          this.bindArm.set(rawName, o.quaternion.clone());
+          this.bindArm.set(canonical, o.quaternion.clone());
         }
       }
     });
