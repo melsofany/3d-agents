@@ -1193,6 +1193,22 @@ function buildMonitor(stage) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
+  // No sheen and no vignette over the picture: they read as haze, and they are
+  // what made the screen look dim and unreadable at phone size.
+  stage.screenMesh = screen;
+  g.add(screen);
+
+  // Glass over the panel: a diagonal reflection of the room and a soft vignette at
+  // the edges. A bare canvas texture reads as a bright rectangle pasted on the
+  // bezel; these two cost a plane each and make it read as a lit display.
+  const mkGrad = (w, h, draw) => {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    draw(cv.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
   const sheenTex = mkGrad(64, 64, (c, w, h) => {
     const gr = c.createLinearGradient(0, h, w, 0);
     gr.addColorStop(0.0, 'rgba(255,255,255,0)');
