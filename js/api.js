@@ -64,9 +64,6 @@ export async function fetchAgentScreen(slug) {
   const base = apiBase();
   const s = encodeURIComponent(slug);
   const metaRes = await fetch(base + '/frame?slug=' + s + '&meta=1', { cache: 'no-store', headers: authHeaders() });
-  // A missing key on the backend (503) or an unknown agent (404) will not fix
-  // itself in the next second: say the screen is stopped and try again rarely.
-  if (metaRes.status === 503 || metaRes.status === 404) return { kind: 'stopped', backoff: 15000 };
   if (!metaRes.ok) throw new Error('meta_' + metaRes.status);
   const meta = await metaRes.json();
   // a real frame wins; otherwise the last step, so the screen shows work in

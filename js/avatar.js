@@ -1288,7 +1288,6 @@ export class AvatarStage {
         return;
       }
       let next;
-      let wait = everyMs;
       try {
         next = await fetchState();
         this.feedFails = 0;
@@ -1296,17 +1295,8 @@ export class AvatarStage {
         this.feedFails++;
         next = this.feedFails >= 2 ? { kind: 'stopped' } : null;
       }
-      if (next && this.feedOn) {
-        if (next.backoff) {
-          // the backend said it cannot answer yet (no key, unknown agent): stop
-          // asking every second and say it plainly instead
-          wait = next.backoff;
-          this.feedKind = '';
-          this.feedDown = 0;
-        }
-        await this.#applyFeedState(next);
-      }
-      if (this.feedOn) this.feedTimer = setTimeout(step, wait);
+      if (next && this.feedOn) await this.#applyFeedState(next);
+      if (this.feedOn) this.feedTimer = setTimeout(step, everyMs);
     };
     step();
     return true;
