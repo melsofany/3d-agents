@@ -524,10 +524,12 @@ function addLights(scene) {
   }
 
   // Daylight through the window, from the left wall.
-  const sun = new THREE.DirectionalLight(0xcfe0ff, 0.75);
+  const sun = new THREE.DirectionalLight(0xcfe0ff, 0.6);
   sun.position.set(-5, 3.2, 1.5);
   sun.target.position.set(0.5, 0.8, -0.5);
-  sun.castShadow = true;
+  // No shadow map on the daylight: the shell walls are single-sided planes that
+  // do not block it, so the map only painted a hard trapezoid on the right wall.
+  sun.castShadow = false;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -6;
   sun.shadow.camera.right = 6;
