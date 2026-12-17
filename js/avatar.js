@@ -507,27 +507,43 @@ export class AvatarStage {
     // to a 1.72m figure, so the framing below holds for every character.
     // Precise bounds are required for SkinnedMesh: the static geometry bounds can
     // be much shorter than the posed body when the bind pose rotates the mesh.
-    const preciseBounds = this.modelUrl?.includes('agent-layla-custom');
+    const preciseBounds = /agent-layla-custom|agent-f014/.test(this.modelUrl || '');
     if (preciseBounds) {
       this.avatar.updateMatrixWorld(true);
       this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
     }
     const pre = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const preY = pre.getSize(new THREE.Vector3()).y;
-    if (preY > 0) {
-      const k = 1.72 / preY;
+    // Some exports (FBX unit scale) keep the skin geometry in a different unit space
+    // than the skeleton, so the geometry box is a fraction of the posed figure. When
+    // the skeleton is clearly the larger of the two, measure the bones instead.
+    const boneSpanOf = () => {
+      const bb = new THREE.Box3();
+      const v = new THREE.Vector3();
+      this.avatar.updateMatrixWorld(true);
+      this.avatar.traverse((o) => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
+      return bb;
+    };
+    let boneBox = boneSpanOf();
+    let boneY = boneBox.getSize(new THREE.Vector3()).y;
+    const boneRig = boneY > 0.3 && preY > 0 && boneY > preY * 1.4;
+    const spanY = boneRig ? boneY * 1.12 : preY;
+    if (spanY > 0) {
+      const k = 1.72 / spanY;
       if (Math.abs(k - 1) > 0.02) this.avatar.scale.multiplyScalar(k);
     }
+    if (boneRig) { boneBox = boneSpanOf(); boneY = boneBox.getSize(new THREE.Vector3()).y; }
 
     // measure the figure for framing; the feet are planted every frame in #update
     if (preciseBounds) {
       this.avatar.updateMatrixWorld(true);
       this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
     }
-    const box = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
+    const box = boneRig ? boneBox : new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
-    this.avatar.position.y -= box.min.y;
+    // a bone-measured box stops at the toe joint, which sits above the sole
+    this.avatar.position.y -= boneRig ? box.min.y - 0.05 : box.min.y;
     if (isCustomLayla) {
       // A low-energy, shadowless front fill keeps her face and jacket readable in
       // both the HDRI desktop path and the lighter iOS lighting path. Parent it to
@@ -614,8 +630,12 @@ export class AvatarStage {
       // The user may switch agents while this non-blocking request is in flight.
       if (this.avatar !== avatar || this.mixer !== mixer) return;
       const customRig = this.modelUrl?.includes('agent-layla-custom');
+      // A Rocketbox FBX converted here carries the original bone rest orientations,
+      // which are not the ones the shared clip set was authored against. Same fix as
+      // the generated body: re-express each clip rotation in this rig's rest frame.
+      const restCorrected = customRig || /agent-f014/.test(this.modelUrl || '');
       const sourceRest = new Map();
-      if (customRig) {
+      if (restCorrected) {
         clipGltf.scene.traverse((o) => {
           const key = canonicalRigBone(o.name);
           if (rigTrackNames.has(key) && !sourceRest.has(key)) sourceRest.set(key, o.quaternion.clone());
@@ -629,7 +649,25 @@ export class AvatarStage {
         if (rocketboxRig) {
           const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
           if (usable.length < clip.tracks.length * 0.5) continue;
-          clips[clip.name] = clip;
+          if (!restCorrected) {
+            clips[clip.name] = clip;
+            continue;
+          }
+          const tracks = [];
+          for (const track of usable) {
+            if (!track.name.endsWith('.quaternion')) continue;
+            const bone = track.name.slice(0, track.name.indexOf('.'));
+            const sourceBind = sourceRest.get(canonicalRigBone(bone));
+            const target = avatar.getObjectByName(bone);
+            if (!sourceBind || !target) continue;
+            const mapped = track.clone();
+            retargetQuaternionTrack(mapped, sourceBind, target.quaternion);
+            tracks.push(mapped);
+          }
+          if (tracks.length < 12) continue;
+          const mappedClip = clip.clone();
+          mappedClip.tracks = tracks;
+          clips[clip.name] = mappedClip;
           continue;
         }
 
