@@ -1345,13 +1345,44 @@ function contactShadow(stage) {
 // it there, so in photo mode it is stood up by aiming the rig's own bones at world
 // directions after the animation has run. The mixer is frozen at the same time: a
 // running clip would pull the pose back down on the next frame.
+// Every bone is looked up by role, not by name. A replacement mesh can arrive on any
+// of the rigs this project has used: Mixamo (mixamorig*), Rocketbox (Bip01 ...),
+// Valley/MakeHuman (pelvis, spine_01, upperarm_l) or an Unreal mannequin export.
+const BONE_ALIASES = {
+  hips: ['mixamorigHips', 'Bip01 Pelvis', 'Bip01_Pelvis', 'pelvis', 'Hips'],
+  spine: ['mixamorigSpine', 'Bip01 Spine', 'Bip01_Spine', 'spine_01', 'Spine'],
+  spine1: ['mixamorigSpine1', 'Bip01 Spine1', 'Bip01_Spine1', 'spine_02', 'Spine1'],
+  spine2: ['mixamorigSpine2', 'Bip01 Spine2', 'Bip01_Spine2', 'spine_03', 'Spine2'],
+  neck: ['mixamorigNeck', 'Bip01 Neck', 'Bip01_Neck', 'neck_01', 'Neck'],
+  head: ['mixamorigHead', 'Bip01 Head', 'Bip01_Head', 'head', 'Head'],
+  armL: ['mixamorigLeftArm', 'Bip01 L UpperArm', 'Bip01_L_UpperArm', 'upperarm_l', 'LeftArm'],
+  armR: ['mixamorigRightArm', 'Bip01 R UpperArm', 'Bip01_R_UpperArm', 'upperarm_r', 'RightArm'],
+  forearmL: ['mixamorigLeftForeArm', 'Bip01 L Forearm', 'Bip01_L_Forearm', 'lowerarm_l', 'LeftForeArm'],
+  forearmR: ['mixamorigRightForeArm', 'Bip01 R Forearm', 'Bip01_R_Forearm', 'lowerarm_r', 'RightForeArm'],
+  upLegL: ['mixamorigLeftUpLeg', 'Bip01 L Thigh', 'Bip01_L_Thigh', 'thigh_l', 'LeftUpLeg'],
+  upLegR: ['mixamorigRightUpLeg', 'Bip01 R Thigh', 'Bip01_R_Thigh', 'thigh_r', 'RightUpLeg'],
+  legL: ['mixamorigLeftLeg', 'Bip01 L Calf', 'Bip01_L_Calf', 'calf_l', 'LeftLeg'],
+  legR: ['mixamorigRightLeg', 'Bip01 R Calf', 'Bip01_R_Calf', 'calf_r', 'RightLeg'],
+  footL: ['mixamorigLeftFoot', 'Bip01 L Foot', 'Bip01_L_Foot', 'foot_l', 'LeftFoot'],
+  footR: ['mixamorigRightFoot', 'Bip01 R Foot', 'Bip01_R_Foot', 'foot_r', 'RightFoot']
+};
+
+function boneFor(root, role) {
+  const names = BONE_ALIASES[role];
+  if (!names) return null;
+  for (let i = 0; i < names.length; i++) {
+    const b = root.getObjectByName(names[i]);
+    if (b) return b;
+  }
+  return null;
+}
+
 function standFigure(stage) {
   const av = stage.avatar;
   if (!av) return;
   const V = av.position.constructor;
   const Q = av.quaternion.constructor;
-  const aim = (name, dx, dy, dz) => {
-    const bone = av.getObjectByName(name);
+  const aim = (bone, dx, dy, dz) => {
     if (!bone || !bone.parent) return;
     const p = new V();
     const c = new V();
@@ -1370,21 +1401,15 @@ function standFigure(stage) {
     bone.quaternion.copy(parent.invert().multiply(world));
     bone.updateMatrixWorld(true);
   };
-  aim('mixamorigSpine', 0, 1, 0);
-  aim('mixamorigSpine1', 0, 1, 0);
-  aim('mixamorigSpine2', 0, 1, 0);
-  aim('mixamorigNeck', 0, 1, 0);
-  aim('mixamorigHead', 0, 1, 0);
-  aim('mixamorigLeftUpLeg', -0.08, -1, 0.02);
-  aim('mixamorigRightUpLeg', 0.08, -1, 0.02);
-  aim('mixamorigLeftLeg', 0, -1, 0.06);
-  aim('mixamorigRightLeg', 0, -1, 0.06);
-  aim('mixamorigLeftFoot', 0, -0.15, 1);
-  aim('mixamorigRightFoot', 0, -0.15, 1);
-  aim('mixamorigLeftArm', -0.14, -1, 0.04);
-  aim('mixamorigRightArm', 0.14, -1, 0.04);
-  aim('mixamorigLeftForeArm', -0.10, -1, 0.10);
-  aim('mixamorigRightForeArm', 0.10, -1, 0.10);
+  const AIM = [
+    ['spine', 0, 1, 0], ['spine1', 0, 1, 0], ['spine2', 0, 1, 0], ['neck', 0, 1, 0], ['head', 0, 1, 0],
+    ['upLegL', -0.08, -1, 0.02], ['upLegR', 0.08, -1, 0.02],
+    ['legL', 0, -1, 0.06], ['legR', 0, -1, 0.06],
+    ['footL', 0, -0.15, 1], ['footR', 0, -0.15, 1],
+    ['armL', -0.14, -1, 0.04], ['armR', 0.14, -1, 0.04],
+    ['forearmL', -0.10, -1, 0.10], ['forearmR', 0.10, -1, 0.10]
+  ];
+  AIM.forEach(([role, dx, dy, dz]) => aim(boneFor(av, role), dx, dy, dz));
 }
 
 // A photograph frozen by standFigure() reads as a statue, so the figure gets a
@@ -1394,11 +1419,7 @@ function standFigure(stage) {
 // re-aimed the bones, so the two never fight over the same quaternion.
 const _idleEuler = new THREE.Euler();
 const _idleQuat = new THREE.Quaternion();
-const _IDLE_BONES = [
-  ['hips', 'mixamorigHips'], ['spine1', 'mixamorigSpine1'], ['spine2', 'mixamorigSpine2'],
-  ['neck', 'mixamorigNeck'], ['head', 'mixamorigHead'],
-  ['armL', 'mixamorigLeftArm'], ['forearmL', 'mixamorigLeftForeArm']
-];
+const _IDLE_ROLES = ['hips', 'spine1', 'spine2', 'neck', 'head', 'armL', 'forearmL'];
 
 function idleFigure(stage, nowMs) {
   const av = stage.avatar;
@@ -1407,8 +1428,8 @@ function idleFigure(stage, nowMs) {
   let S = stage.__panoIdle;
   if (!S || S.avatar !== av) {
     S = stage.__panoIdle = { avatar: av, t0: nowMs, bones: {}, base: new Map(), hipsPos: null };
-    _IDLE_BONES.forEach(([key, name]) => {
-      const b = av.getObjectByName(name);
+    _IDLE_ROLES.forEach((key) => {
+      const b = boneFor(av, key);
       if (!b) return;
       S.bones[key] = b;
       S.base.set(b, b.quaternion.clone());
