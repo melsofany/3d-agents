@@ -3,12 +3,12 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-17feed2';
+import { AvatarStage } from './avatar.js?v=2026-12-17feed3';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-17feed2';
+import { mountOffice } from './office.js?v=2026-12-17feed3';
 import { AudioCache } from './audiocache.js';
 import {
   apiBase,
@@ -26,7 +26,7 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-17feed2';
+} from './api.js?v=2026-12-17feed3';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
