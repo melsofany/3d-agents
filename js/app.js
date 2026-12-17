@@ -1281,8 +1281,9 @@ function syncGlobalSettings() {
     const state = $('#serverState');
     if (!state) return;
     const audio = (h.data && h.data.audio && h.data.audio.mode) || '—';
-    const tok = h.data && h.data.bridge && h.data.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
-    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${tok}` : `مش راضي يوصل (${h.error})`;
+    // /health is open, so it says nothing about THIS device's token. Claiming one
+    // here read as 'paired' next to 'not paired' below, so it is gone.
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}` : `مش راضي يوصل (${h.error})`;
   }).catch(() => {});
 }
 
@@ -1335,8 +1336,7 @@ function wireSettings() {
     const h = await health();
     const d = h.data || {};
     const audio = d.audio && d.audio.mode === 'disabled' ? 'مقفول' : 'من Instinct';
-    const token = d.bridge && d.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
-    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${token}` : `مش راضي يوصل (${h.error})`;
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}` : `مش راضي يوصل (${h.error})`;
   });
   $('#setBridgeToken').addEventListener('change', (e) => {
     setBridgeToken(e.target.value.trim());
