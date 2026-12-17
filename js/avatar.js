@@ -1233,6 +1233,9 @@ export class AvatarStage {
 
   /** Keep the monitor following the real page. */
   startShotLoop(url, everyMs = 1500, label = '') {
+    // the agent's own frame feed owns the screen: the old page-shot loop must not
+    // paint over it with whatever page it was pointed at
+    if (this.feedOn) return;
     this.stopShotLoop();
     if (!url) return;
     this.shotUrl = url;
@@ -1270,6 +1273,8 @@ export class AvatarStage {
    */
   startFrameFeed(fetchState, { everyMs = 1000, name = '' } = {}) {
     this.stopFrameFeed();
+    this.stopShotLoop();
+    this.shotUrl = '';
     if (typeof fetchState !== 'function' || !this.screenCtx) return false;
     this.feedOn = true;
     this.feedFails = 0;
