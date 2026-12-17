@@ -67,6 +67,34 @@ const VISEME_SHAPES = {
 // the shapes that open the jaw; the jaw follows the louder of the two sources
 const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
 
+// A rig can carry a full face skeleton instead of morph targets. Rocketbox does:
+// jaw, three upper-lip bones, three lower-lip bones, both mouth corners, cheeks and
+// tongue, all with real skin weights. These coefficients turn the same viseme
+// weights the morphs use into small rotations of those bones, so a mouth shapes the
+// vowels and consonants instead of only opening and closing.
+const FACE_BONE_GAIN = { jaw: 0.42, upperLip: 0.30, lowerLip: 0.26, spread: 0.34, pucker: 0.30, tongue: 0.30 };
+const VISEME_BONES = {
+  viseme_sil: {},
+  viseme_PP: { pucker: 0.25 },
+  viseme_FF: { jaw: 0.18, lowerLip: 0.85 },
+  viseme_TH: { jaw: 0.26, tongue: 0.85 },
+  viseme_DD: { jaw: 0.20, tongue: 0.5 },
+  viseme_kk: { jaw: 0.28 },
+  viseme_CH: { jaw: 0.22, pucker: 0.55 },
+  viseme_SS: { jaw: 0.10, spread: 0.35 },
+  viseme_nn: { jaw: 0.16, tongue: 0.35 },
+  viseme_RR: { jaw: 0.18, pucker: 0.45 },
+  viseme_aa: { jaw: 0.55, lowerLip: 0.30 },
+  viseme_E: { jaw: 0.30, upperLip: 0.45, spread: 0.75 },
+  viseme_I: { jaw: 0.20, upperLip: 0.35, spread: 1.0 },
+  viseme_O: { jaw: 0.50, upperLip: 0.15, lowerLip: 0.55, pucker: 0.85 },
+  viseme_U: { jaw: 0.28, lowerLip: 0.40, pucker: 1.0 }
+};
+// local axes that move the mouth, measured on f015: X lifts the upper lip, X pushes
+// the lower lip out, X stretches the corners wide, Z pulls them into a pucker
+const FACE_BONE_AXIS = new THREE.Vector3(1, 0, 0);
+const FACE_BONE_PUCKER_AXIS = new THREE.Vector3(0, 0, 1);
+
 // The app asks for these names; the six-expression set is what the face speaks.
 const EXPRESSION_ALIAS = {
   soft: 'neutral',
@@ -584,6 +612,29 @@ export class AvatarStage {
       if (jaw) {
         jaw.userData.rest = jaw.quaternion.clone();
         this.jawBone = jaw;
+      }
+    }
+
+    // the rest of the face, for rigs whose mouth is bones rather than blendshapes
+    this.faceBones = null;
+    if (!this.morphMap.has(VISEME_SHAPES.viseme_aa)) {
+      const take = names => names
+        .map(n => this.avatar.getObjectByName(n))
+        .filter(Boolean);
+      const corners = take(['Bip01_LMouthCorner', 'Bip01_RMouthCorner']);
+      const faceBones = {
+        upperLip: take(['Bip01_MUpperLip', 'Bip01_LUpperlip', 'Bip01_RUpperlip']),
+        lowerLip: take(['Bip01_MBottomLip', 'Bip01_LMouthBottom', 'Bip01_RMouthBottom']),
+        corners,
+        tongue: take(['Bip01_MTongue'])
+      };
+      const any = faceBones.upperLip.length + faceBones.lowerLip.length + corners.length;
+      if (any > 2) {
+        for (const b of [...faceBones.upperLip, ...faceBones.lowerLip, ...corners, ...faceBones.tongue]) {
+          if (!b.userData.rest) b.userData.rest = b.quaternion.clone();
+        }
+        faceBones.cornerSign = corners.map(b => (/(^|_)L/.test(b.name.replace(/^Bip01_/, '')) ? 1 : -1));
+        this.faceBones = faceBones;
       }
     }
 
@@ -2040,5 +2091,40 @@ export class AvatarStage {
         this.jawBone.quaternion.multiply(this._jawSpin);
       }
     }
+
+    if (this.faceBones) this.#updateFaceBones();
+  }
+
+  // The bone-side of a viseme: the same blended weights the morphs use, summed per
+  // mouth part, then applied as rotations on top of each bone's rest pose.
+  #updateFaceBones() {
+    const fb = this.faceBones;
+    const acc = { jaw: 0, upperLip: 0, lowerLip: 0, spread: 0, pucker: 0, tongue: 0 };
+    for (const [key, shape] of Object.entries(VISEME_SHAPES)) {
+      const w = this.morphTargets.get(shape) || 0;
+      if (w < 0.002) continue;
+      const table = VISEME_BONES[key];
+      if (!table) continue;
+      for (const part in table) acc[part] += w * table[part];
+    }
+    const spin = this._faceSpin || (this._faceSpin = new THREE.Quaternion());
+    const apply = (bone, axis, angle) => {
+      const rest = bone.userData.rest || bone.quaternion;
+      bone.quaternion.copy(rest);
+      if (Math.abs(angle) > 0.0015) {
+        spin.setFromAxisAngle(axis, angle);
+        bone.quaternion.multiply(spin);
+      }
+    };
+    for (const b of fb.upperLip) apply(b, FACE_BONE_AXIS, acc.upperLip * FACE_BONE_GAIN.upperLip);
+    for (const b of fb.lowerLip) apply(b, FACE_BONE_AXIS, acc.lowerLip * FACE_BONE_GAIN.lowerLip);
+    fb.corners.forEach((b, i) => {
+      apply(b, FACE_BONE_AXIS, acc.spread * FACE_BONE_GAIN.spread);
+      if (Math.abs(acc.pucker) > 0.0015) {
+        spin.setFromAxisAngle(FACE_BONE_PUCKER_AXIS, acc.pucker * FACE_BONE_GAIN.pucker * fb.cornerSign[i]);
+        b.quaternion.multiply(spin);
+      }
+    });
+    for (const b of fb.tongue) apply(b, FACE_BONE_AXIS, acc.tongue * FACE_BONE_GAIN.tongue);
   }
 }
