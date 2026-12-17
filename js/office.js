@@ -1822,7 +1822,8 @@ export async function mountOffice(stage) {
       bounds: { minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08 },
       obstacles: [
         { minX: -0.48, maxX: 1.30, minZ: -2.10, maxZ: -0.76 },
-        { minX: 0.10, maxX: 0.80, minZ: -0.90, maxZ: -0.28 },
+        // the chair only, so it does not wall off the floor in front of the desk
+        { minX: 0.36, maxX: 0.96, minZ: -0.86, maxZ: -0.26 },
         { minX: -2.98, maxX: -1.68, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 2.42, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 3.82, minZ: -1.84, maxZ: 0.58 }
