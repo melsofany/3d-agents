@@ -1425,24 +1425,24 @@ function idleFigure(stage, nowMs) {
   };
   // Breath: 4.2 s in, 4.2 s out, carried by the two spine bones only.
   const breath = Math.sin(t * TAU / 4.2);
-  if (B.spine1) turn(B.spine1, breath * 0.009, 0, 0);
-  if (B.spine2) turn(B.spine2, Math.sin(t * TAU / 4.2 + 0.5) * 0.006, 0, 0);
+  if (B.spine1) turn(B.spine1, breath * 0.014, 0, 0);
+  if (B.spine2) turn(B.spine2, Math.sin(t * TAU / 4.2 + 0.5) * 0.009, 0, 0);
   // Weight shift: one slow lean every ~10 s, hips first and the spine catching up.
   const shift = Math.sin(t * TAU / 10.5);
   if (B.hips) {
-    turn(B.hips, 0, 0, shift * 0.016);
-    if (S.hipsPos) B.hips.position.set(S.hipsPos.x + shift * 0.011, S.hipsPos.y, S.hipsPos.z);
+    turn(B.hips, 0, 0, shift * 0.022);
+    if (S.hipsPos) B.hips.position.set(S.hipsPos.x + shift * 0.015, S.hipsPos.y, S.hipsPos.z);
   }
-  if (B.spine1) B.spine1.quaternion.multiply(_idleQuat.setFromEuler(_idleEuler.set(0, 0, -shift * 0.010, 'XYZ')));
+  if (B.spine1) B.spine1.quaternion.multiply(_idleQuat.setFromEuler(_idleEuler.set(0, 0, -shift * 0.014, 'XYZ')));
   // Head: two incommensurate periods so it never repeats a rhythm, 5-11 s.
-  const yaw = Math.sin(t * TAU / 11.3) * 0.085 + Math.sin(t * TAU / 5.9 + 1.3) * 0.035;
-  const pitch = Math.sin(t * TAU / 7.9 + 0.6) * 0.028;
+  const yaw = Math.sin(t * TAU / 11.3) * 0.11 + Math.sin(t * TAU / 5.9 + 1.3) * 0.045;
+  const pitch = Math.sin(t * TAU / 7.9 + 0.6) * 0.035;
   if (B.neck) turn(B.neck, pitch * 0.4, yaw * 0.35, 0);
   if (B.head) turn(B.head, pitch, yaw * 0.65, 0);
   // One hand: the left arm drifts a couple of centimetres, elbow follows.
   const drift = Math.sin(t * TAU / 7.3 + 0.9);
-  if (B.armL) turn(B.armL, drift * 0.020, 0, drift * 0.012);
-  if (B.forearmL) turn(B.forearmL, Math.sin(t * TAU / 6.1 + 2.0) * 0.016, 0, 0);
+  if (B.armL) turn(B.armL, drift * 0.028, 0, drift * 0.017);
+  if (B.forearmL) turn(B.forearmL, Math.sin(t * TAU / 6.1 + 2.0) * 0.022, 0, 0);
 }
 
 // The name on the wall and the flag on the desk are real objects in front of the
