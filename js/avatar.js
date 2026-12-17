@@ -2126,7 +2126,7 @@ export class AvatarStage {
       .setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, upAxis, back));
 
     const teethMat = new THREE.MeshStandardMaterial({
-      color: 0xe9e2d4, roughness: 0.42, metalness: 0, side: THREE.DoubleSide
+      color: 0xd9d0be, roughness: 0.55, metalness: 0, side: THREE.DoubleSide
     });
     const cavityMat = new THREE.MeshStandardMaterial({
       color: 0x2b0d12, roughness: 0.85, metalness: 0, side: THREE.DoubleSide
