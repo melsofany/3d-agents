@@ -636,6 +636,7 @@ export class AvatarStage {
         }
         faceBones.cornerSign = corners.map(b => (/(^|_)L/.test(b.name.replace(/^Bip01_/, '')) ? 1 : -1));
         this.faceBones = faceBones;
+        this.#buildMouth();
       }
     }
 
@@ -2079,7 +2080,11 @@ export class AvatarStage {
 
     // the jaw follows whichever is wider, the loudness or the open-mouth shape;
     // adding them would open the jaw past the model's limit on loud vowels
-    const visemeJaw = (talking && OPEN_JAW.has(name)) ? 0.45 * Math.max(conf, 0.5) : 0;
+    // an open vowel should reach most of the jaw's travel, not a token 0.45 of it;
+    // the jaw used to open about eleven degrees, which read as a slit rather than a mouth
+    const visemeJaw = (talking && OPEN_JAW.has(name))
+      ? (name === 'viseme_aa' ? 0.92 : 0.62) * Math.max(conf, 0.6)
+      : 0;
     const jawOpen = Math.max(lvl * 0.5, visemeJaw);
     this.morphTargets.set(JAW, jawOpen);
 
@@ -2094,6 +2099,67 @@ export class AvatarStage {
     }
 
     if (this.faceBones) this.#updateFaceBones();
+  }
+
+  // A rig with no blendshapes and no modelled mouth interior shows a black hole the
+  // moment the jaw opens. The rig itself has what is needed to fill it: the lip bones
+  // give the mouth's size and orientation, the head bone its direction, and the jaw
+  // bone carries the lower row so the teeth travel with the chin. Everything is built
+  // from measured distances, so it lands on any rig of this family.
+  #buildMouth() {
+    const head = this.avatar.getObjectByName('Bip01_Head');
+    const jaw = this.jawBone;
+    const up = this.avatar.getObjectByName('Bip01_MUpperLip');
+    const lo = this.avatar.getObjectByName('Bip01_MBottomLip');
+    const lc = this.avatar.getObjectByName('Bip01_LMouthCorner');
+    const rc = this.avatar.getObjectByName('Bip01_RMouthCorner');
+    if (!head || !jaw || !up || !lo || !lc || !rc) return;
+    this.avatar.updateMatrixWorld(true);
+    const P = o => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    const centre = P(up).add(P(lo)).add(P(lc)).add(P(rc)).multiplyScalar(0.25);
+    const width = P(rc).distanceTo(P(lc));
+    if (!(width > 0)) return;
+    const right = P(rc).sub(P(lc)).normalize();
+    const back = P(head).sub(centre).normalize();
+    const upAxis = new THREE.Vector3().crossVectors(back, right).normalize();
+    const quat = new THREE.Quaternion()
+      .setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, upAxis, back));
+
+    const teethMat = new THREE.MeshStandardMaterial({
+      color: 0xe9e2d4, roughness: 0.42, metalness: 0, side: THREE.DoubleSide
+    });
+    const cavityMat = new THREE.MeshStandardMaterial({
+      color: 0x2b0d12, roughness: 0.85, metalness: 0, side: THREE.DoubleSide
+    });
+    const r = width * 0.48;
+    const band = (h, y) => {
+      const g = new THREE.CylinderGeometry(r, r, h, 18, 1, true, -0.62, 1.24);
+      const m = new THREE.Mesh(g, teethMat);
+      m.position.set(0, y, -r + width * 0.16);
+      return m;
+    };
+    const upper = new THREE.Group();
+    upper.add(band(width * 0.20, width * 0.06));
+    const lower = new THREE.Group();
+    lower.add(band(width * 0.17, -width * 0.06));
+    const cavity = new THREE.Group();
+    const cg = new THREE.SphereGeometry(width * 0.44, 16, 12);
+    const cm = new THREE.Mesh(cg, cavityMat);
+    cm.scale.set(1, 0.72, 0.7);
+    cm.position.set(0, 0, width * 0.34);
+    cavity.add(cm);
+
+    const place = (group, parent) => {
+      group.position.copy(centre);
+      group.quaternion.copy(quat);
+      this.avatar.add(group);
+      this.avatar.updateMatrixWorld(true);
+      parent.attach(group);
+    };
+    place(cavity, head);
+    place(upper, head);
+    place(lower, jaw);
+    this.mouthParts = [cavity, upper, lower];
   }
 
   // The bone-side of a viseme: the same blended weights the morphs use, summed per
