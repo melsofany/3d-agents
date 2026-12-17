@@ -43,6 +43,8 @@ const BROW_INNER = 'AK_03_BrowInnerUp';
 const MOUTH_FROWN = ['AK_30_MouthFrownLeft', 'AK_31_MouthFrownRight'];
 const MOUTH_PRESS = ['AK_36_MouthPressLeft', 'AK_37_MouthPressRight'];
 const JAW = 'AK_25_JawOpen';
+// Local axis that swings a Rocketbox jaw open (Bip01_MJaw); checked on f015.
+const JAW_BONE_AXIS = new THREE.Vector3(1, 0, 0);
 // The rig carries the 15 Oculus viseme shapes, AA_VI_00_Sil .. AA_VI_14_U, in
 // that exact order. The classifier names map onto them one for one.
 const VISEME_SHAPES = {
@@ -64,6 +66,37 @@ const VISEME_SHAPES = {
 };
 // the shapes that open the jaw; the jaw follows the louder of the two sources
 const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
+
+// A rig can carry a full face skeleton instead of morph targets. Rocketbox does:
+// jaw, three upper-lip bones, three lower-lip bones, both mouth corners, cheeks and
+// tongue, all with real skin weights. These coefficients turn the same viseme
+// weights the morphs use into small rotations of those bones, so a mouth shapes the
+// vowels and consonants instead of only opening and closing.
+// off: rotating this rig's lip bones tears the mouth shape
+const FACE_BONE_VISEMES = false;
+const FACE_BONE_GAIN = { jaw: 0.48, upperLip: 0.42, lowerLip: 0.34, spread: 0.40, pucker: 0.45, puckerIn: 0.55, tongue: 0.32 };
+const VISEME_BONES = {
+  viseme_sil: {},
+  viseme_PP: { pucker: 0.25 },
+  viseme_FF: { jaw: 0.10, lowerLip: 1.0 },
+  viseme_TH: { jaw: 0.26, tongue: 0.85 },
+  viseme_DD: { jaw: 0.20, tongue: 0.5 },
+  viseme_kk: { jaw: 0.28 },
+  viseme_CH: { jaw: 0.22, pucker: 0.55 },
+  viseme_SS: { jaw: 0.10, spread: 0.35 },
+  viseme_nn: { jaw: 0.16, tongue: 0.35 },
+  viseme_RR: { jaw: 0.18, pucker: 0.45 },
+  viseme_aa: { jaw: 0.55, lowerLip: 0.30 },
+  viseme_E: { jaw: 0.30, upperLip: 0.50, spread: 0.60 },
+  viseme_I: { jaw: 0.20, upperLip: 0.35, spread: 1.0 },
+  viseme_O: { jaw: 0.50, upperLip: 0.15, lowerLip: 0.55, pucker: 0.85 },
+  viseme_U: { jaw: 0.22, lowerLip: 0.30, pucker: 1.0 }
+};
+// local axes that move the mouth, measured on f015: X lifts the upper lip, X pushes
+// the lower lip out, X stretches the corners wide, Z pulls them into a pucker
+const FACE_BONE_AXIS = new THREE.Vector3(1, 0, 0);
+const FACE_BONE_PUCKER_AXIS = new THREE.Vector3(0, 0, 1);
+const FACE_BONE_PUCKER_IN_AXIS = new THREE.Vector3(0, 1, 0);
 
 // The app asks for these names; the six-expression set is what the face speaks.
 const EXPRESSION_ALIAS = {
@@ -96,6 +129,15 @@ const BONE_REGIONS = [
   ['Bip01_Spine', 'waist'],
   ['Bip01_Pelvis', 'hips'],
   ['Bip01_L_Thigh', 'leg'], ['Bip01_R_Thigh', 'leg']
+];
+
+// The bones the standing pose owns. The idle clip keeps the spine, legs and head;
+// these four per side are driven here so the arms read as a person standing.
+const ARM_BONES = [
+  'Bip01_L_Clavicle', 'Bip01_R_Clavicle',
+  'Bip01_L_UpperArm', 'Bip01_R_UpperArm',
+  'Bip01_L_Forearm', 'Bip01_R_Forearm',
+  'Bip01_L_Hand', 'Bip01_R_Hand'
 ];
 
 // the sole sits a hair above the floor so it never clips into it
@@ -329,11 +371,16 @@ export class AvatarStage {
   #initLiveScreen() {
     this.screenCanvas = document.createElement('canvas');
     this.screenCanvas.width = 1024;
-    this.screenCanvas.height = 640;
+    this.screenCanvas.height = 576;   // 16:9, so a captured frame fills the panel
     this.screenCtx = this.screenCanvas.getContext('2d');
     this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
     this.screenTexture.colorSpace = THREE.SRGBColorSpace;
     this.screenTexture.anisotropy = 8;
+    // The monitor's content hook. Empty by default: whoever owns the screen plugs
+    // content in with setScreenContent() and nothing changes until they do.
+    this.screenContent = null;
+    this.screenDraw = null;
+    this.screenMesh = null;
     this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
     this.#redrawWhenFontsReady();
   }
@@ -366,7 +413,10 @@ export class AvatarStage {
     if (this.roomNav?.enabled) {
       const horizontal = THREE.MathUtils.degToRad(72);
       const vertical = 2 * Math.atan(Math.tan(horizontal / 2) / this.camera.aspect);
-      this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 110);
+      // A tall phone screen turns that horizontal field into a 110 degree vertical
+      // one, which shrank the room to a diorama and bent everything near the edges.
+      // Cap it so the room reads like a photograph rather than a fisheye.
+      this.camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vertical), 55, 80);
     }
     this.camera.updateProjectionMatrix();
     if (this.roomNav?.enabled) this.#applyRoomCamera();
@@ -456,7 +506,7 @@ export class AvatarStage {
             o.material.metalness = 0;
             o.material.roughness = 1.0;
             o.material.envMapIntensity = 1.0;
-            if (o.material.normalScale) o.material.normalScale.setScalar(1.0);
+            if (o.material.normalScale) o.material.normalScale.setScalar(1.18);
             o.material.needsUpdate = true;
           }
           o.castShadow = true;
@@ -479,6 +529,15 @@ export class AvatarStage {
         this.regions.set(rawName, o);
         this.regions.set(canonical, o);
         this.rigTrackNames.set(canonical, o.name);
+        // The arm chain's rest pose, captured before any clip touches it. The
+        // standing pose is built from these instead of from the idle clip, whose
+        // arms end up clasped behind her back on this rig.
+        // keyed by the canonical name so a Mixamo-rigged body (the generated ones,
+        // and the MetaPerson export when it lands) gets the same standing pose
+        if (ARM_BONES.includes(canonical)) {
+          if (!this.bindArm) this.bindArm = new Map();
+          this.bindArm.set(canonical, o.quaternion.clone());
+        }
       }
     });
     if (!this.pickMeshes.length) {
@@ -504,27 +563,43 @@ export class AvatarStage {
     // to a 1.72m figure, so the framing below holds for every character.
     // Precise bounds are required for SkinnedMesh: the static geometry bounds can
     // be much shorter than the posed body when the bind pose rotates the mesh.
-    const preciseBounds = this.modelUrl?.includes('agent-layla-custom');
+    const preciseBounds = /agent-layla-custom|agent-f01\d/.test(this.modelUrl || '');
     if (preciseBounds) {
       this.avatar.updateMatrixWorld(true);
       this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
     }
     const pre = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const preY = pre.getSize(new THREE.Vector3()).y;
-    if (preY > 0) {
-      const k = 1.72 / preY;
+    // Some exports (FBX unit scale) keep the skin geometry in a different unit space
+    // than the skeleton, so the geometry box is a fraction of the posed figure. When
+    // the skeleton is clearly the larger of the two, measure the bones instead.
+    const boneSpanOf = () => {
+      const bb = new THREE.Box3();
+      const v = new THREE.Vector3();
+      this.avatar.updateMatrixWorld(true);
+      this.avatar.traverse((o) => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
+      return bb;
+    };
+    let boneBox = boneSpanOf();
+    let boneY = boneBox.getSize(new THREE.Vector3()).y;
+    const boneRig = boneY > 0.3 && preY > 0 && boneY > preY * 1.4;
+    const spanY = boneRig ? boneY * 1.12 : preY;
+    if (spanY > 0) {
+      const k = 1.72 / spanY;
       if (Math.abs(k - 1) > 0.02) this.avatar.scale.multiplyScalar(k);
     }
+    if (boneRig) { boneBox = boneSpanOf(); boneY = boneBox.getSize(new THREE.Vector3()).y; }
 
     // measure the figure for framing; the feet are planted every frame in #update
     if (preciseBounds) {
       this.avatar.updateMatrixWorld(true);
       this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
     }
-    const box = new THREE.Box3().setFromObject(this.avatar, preciseBounds);
+    const box = boneRig ? boneBox : new THREE.Box3().setFromObject(this.avatar, preciseBounds);
     const size = box.getSize(new THREE.Vector3());
     this.height = size.y;
-    this.avatar.position.y -= box.min.y;
+    // a bone-measured box stops at the toe joint, which sits above the sole
+    this.avatar.position.y -= boneRig ? box.min.y - 0.05 : box.min.y;
     if (isCustomLayla) {
       // A low-energy, shadowless front fill keeps her face and jacket readable in
       // both the HDRI desktop path and the lighter iOS lighting path. Parent it to
@@ -551,6 +626,43 @@ export class AvatarStage {
     }
     for (const b of Object.values(this.bones)) {
       if (b) b.userData.rest = b.quaternion.clone();
+    }
+    // A rig can talk without viseme morphs: Rocketbox carries a jaw bone instead.
+    // Drive that bone from the same open-mouth weight the morphs use, so lip sync
+    // works on both kinds of model.
+    this.jawBone = null;
+    if (!this.morphMap.has(JAW)) {
+      const jaw = this.avatar.getObjectByName('Bip01_MJaw')
+        || this.avatar.getObjectByName('mixamorig:Jaw')
+        || this.avatar.getObjectByName('Jaw');
+      if (jaw) {
+        jaw.userData.rest = jaw.quaternion.clone();
+        this.jawBone = jaw;
+      }
+    }
+
+    // the rest of the face, for rigs whose mouth is bones rather than blendshapes
+    this.faceBones = null;
+    if (!this.morphMap.has(VISEME_SHAPES.viseme_aa)) {
+      const take = names => names
+        .map(n => this.avatar.getObjectByName(n))
+        .filter(Boolean);
+      const corners = take(['Bip01_LMouthCorner', 'Bip01_RMouthCorner']);
+      const faceBones = {
+        upperLip: take(['Bip01_MUpperLip', 'Bip01_LUpperlip', 'Bip01_RUpperlip']),
+        lowerLip: take(['Bip01_MBottomLip', 'Bip01_LMouthBottom', 'Bip01_RMouthBottom']),
+        corners,
+        tongue: take(['Bip01_MTongue'])
+      };
+      const any = faceBones.upperLip.length + faceBones.lowerLip.length + corners.length;
+      if (any > 2) {
+        for (const b of [...faceBones.upperLip, ...faceBones.lowerLip, ...corners, ...faceBones.tongue]) {
+          if (!b.userData.rest) b.userData.rest = b.quaternion.clone();
+        }
+        faceBones.cornerSign = corners.map(b => (/(^|_)L/.test(b.name.replace(/^Bip01_/, '')) ? 1 : -1));
+        this.faceBones = faceBones;
+        this.#buildMouth();
+      }
     }
 
     // Expressions ride on the same morph weights the visemes use, but the jaw is
@@ -611,8 +723,12 @@ export class AvatarStage {
       // The user may switch agents while this non-blocking request is in flight.
       if (this.avatar !== avatar || this.mixer !== mixer) return;
       const customRig = this.modelUrl?.includes('agent-layla-custom');
+      // A Rocketbox FBX converted here carries the original bone rest orientations,
+      // which are not the ones the shared clip set was authored against. Same fix as
+      // the generated body: re-express each clip rotation in this rig's rest frame.
+      const restCorrected = customRig || /agent-f01\d/.test(this.modelUrl || '');
       const sourceRest = new Map();
-      if (customRig) {
+      if (restCorrected) {
         clipGltf.scene.traverse((o) => {
           const key = canonicalRigBone(o.name);
           if (rigTrackNames.has(key) && !sourceRest.has(key)) sourceRest.set(key, o.quaternion.clone());
@@ -626,7 +742,25 @@ export class AvatarStage {
         if (rocketboxRig) {
           const usable = clip.tracks.filter(t => available.has(t.name.split('.')[0]));
           if (usable.length < clip.tracks.length * 0.5) continue;
-          clips[clip.name] = clip;
+          if (!restCorrected) {
+            clips[clip.name] = clip;
+            continue;
+          }
+          const tracks = [];
+          for (const track of usable) {
+            if (!track.name.endsWith('.quaternion')) continue;
+            const bone = track.name.slice(0, track.name.indexOf('.'));
+            const sourceBind = sourceRest.get(canonicalRigBone(bone));
+            const target = avatar.getObjectByName(bone);
+            if (!sourceBind || !target) continue;
+            const mapped = track.clone();
+            retargetQuaternionTrack(mapped, sourceBind, target.quaternion);
+            tracks.push(mapped);
+          }
+          if (tracks.length < 12) continue;
+          const mappedClip = clip.clone();
+          mappedClip.tracks = tracks;
+          clips[clip.name] = mappedClip;
           continue;
         }
 
@@ -744,7 +878,9 @@ export class AvatarStage {
    */
   walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
     if (!this.ready || !this.clips) return false;
-    if (this.oneShot) return false;
+    // A greeting one-shot runs for the first seconds after the room opens. A command
+    // has to win over it, otherwise «روحي هناك» says she is walking and then does not.
+    if (this.oneShot) this.#endOneShot();
     // Offsets are from her home spot, so a walk keeps her in the same part of the room.
     if (this.roomNav) {
       this.roomNav.moveInput = { x: 0, z: 0 };
@@ -858,7 +994,36 @@ export class AvatarStage {
   }
 
   /** Draw the agent's live work on the monitor. Cheap: redraws only on change. */
+  /**
+   * Put real content on the monitor instead of the built-in agent views.
+   *   setScreenContent({ draw(ctx, W, H, t) })   a live canvas, redrawn every frame
+   *   setScreenContent({ image })                an <img>, drawn 1:1 every frame
+   *   setScreenContent({ video })                a <video>, so the screen plays
+   *   setScreenContent({ canvas })               another canvas, used as the source
+   *   setScreenContent({ texture })              a ready THREE texture
+   *   setScreenContent(null)                     hand it back to the built-in views
+   * Nothing is drawn until content is set, so the room is unchanged by default.
+   */
+  setScreenContent(content) {
+    this.screenContent = content || null;
+    const mesh = this.screenMesh;
+    if (mesh && mesh.material) {
+      if (!this.screenBaseMap) this.screenBaseMap = mesh.material.map;
+      mesh.material.map = (content && content.texture) || this.screenBaseMap;
+      mesh.material.needsUpdate = true;
+    }
+    let draw = null;
+    if (content && typeof content.draw === 'function') draw = content.draw;
+    else if (content) {
+      const src = content.image || content.video || content.canvas;
+      if (src) draw = (ctx, W, H) => { ctx.drawImage(src, 0, 0, W, H); };
+    }
+    this.screenDraw = draw;
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
   setScreen(task) {
+    if (this.screenDraw || this.feedOn) return;
     if (!this.screenCtx) return;
     const t = task || {};
     this.lastScreenTask = t;
@@ -880,6 +1045,7 @@ export class AvatarStage {
    * gets its own layout instead of one generic text block.
    */
   setActivity(a) {
+    if (this.screenDraw || this.feedOn) return;
     if (!this.screenCtx) return;
     const act = a || null;
     if (!act) {
@@ -1067,6 +1233,9 @@ export class AvatarStage {
 
   /** Keep the monitor following the real page. */
   startShotLoop(url, everyMs = 1500, label = '') {
+    // the agent's own frame feed owns the screen: the old page-shot loop must not
+    // paint over it with whatever page it was pointed at
+    if (this.feedOn) return;
     this.stopShotLoop();
     if (!url) return;
     this.shotUrl = url;
@@ -1086,6 +1255,218 @@ export class AvatarStage {
     };
     grab();
     this.shotTimer = setInterval(grab, Math.max(700, everyMs));
+  }
+
+  /**
+   * Follow an agent's live screen.
+   *
+   * `fetchState` is async and answers one of three things, which are the three
+   * layers the monitor can show:
+   *   { kind: 'frame', blob }        a real capture -> the picture
+   *   { kind: 'step', name, step }   no capture, but the agent is working -> a status panel
+   *   { kind: 'stopped' }            nothing at all -> the calm stopped state
+   *
+   * One request at a time: the next one is scheduled only after the previous has
+   * settled, so a slow network never stacks requests, and a hidden tab pauses it.
+   * Going up to a frame is immediate; dropping down a layer waits for a second
+   * answer, so one lost request never blanks a working screen.
+   */
+  startFrameFeed(fetchState, { everyMs = 1000, name = '' } = {}) {
+    this.stopFrameFeed();
+    this.stopShotLoop();
+    this.shotUrl = '';
+    if (typeof fetchState !== 'function' || !this.screenCtx) return false;
+    this.feedOn = true;
+    this.feedFails = 0;
+    this.feedDown = 0;
+    this.feedKind = '';
+    this.feedName = name || '';
+    this.feedStep = '';
+    const step = async () => {
+      if (!this.feedOn) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.feedTimer = setTimeout(step, everyMs);
+        return;
+      }
+      let next;
+      try {
+        next = await fetchState();
+        this.feedFails = 0;
+      } catch (e) {
+        this.feedFails++;
+        next = this.feedFails >= 2 ? { kind: 'stopped' } : null;
+      }
+      if (next && this.feedOn) await this.#applyFeedState(next);
+      if (this.feedOn) this.feedTimer = setTimeout(step, everyMs);
+    };
+    step();
+    return true;
+  }
+
+  async #applyFeedState(next) {
+    const kind = next.kind || 'stopped';
+    const rank = { stopped: 0, step: 1, frame: 2 };
+    const changed = kind !== this.feedKind;
+    if (changed && rank[kind] < rank[this.feedKind || 'stopped']) {
+      // a downgrade has to be confirmed by a second answer before it shows
+      if (++this.feedDown < 2) return;
+    }
+    this.feedDown = 0;
+    if (kind === 'frame' && next.blob) {
+      const objUrl = URL.createObjectURL(next.blob);
+      const img = new Image();
+      try {
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = objUrl; });
+      } catch (e) {
+        URL.revokeObjectURL(objUrl);
+        return;
+      }
+      if (this.feedObjectUrl) URL.revokeObjectURL(this.feedObjectUrl);
+      this.feedObjectUrl = objUrl;
+      this.feedImage = img;
+      this.feedKind = 'frame';
+      this.feedStep = '';
+      this.feedAgeMs = next.ageMs || 0;
+      this.#drawFeedFrame(true);
+      return;
+    }
+    if (kind === 'step') {
+      const text = next.step || '';
+      if (this.feedKind === 'step' && text === this.feedStep) return;
+      this.feedStep = text;
+      this.feedKind = 'step';
+      if (next.name) this.feedName = next.name;
+      this.#drawFeedStep();
+      return;
+    }
+    if (this.feedKind !== 'stopped') {
+      this.feedKind = 'stopped';
+      this.#drawFeedStopped();
+    }
+  }
+
+  stopFrameFeed() {
+    this.feedOn = false;
+    if (this.feedTimer) clearTimeout(this.feedTimer);
+    this.feedTimer = null;
+    if (this.feedObjectUrl) { URL.revokeObjectURL(this.feedObjectUrl); this.feedObjectUrl = null; }
+  }
+
+  get showingFeed() { return !!this.feedOn; }
+
+  // Layer 1: the real capture, letterboxed so nothing is cropped.
+  #drawFeedFrame(fresh) {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    c.fillStyle = '#0a0f18';
+    c.fillRect(0, 0, W, H);
+    const img = this.feedImage;
+    if (img) {
+      const k = Math.min(W / img.width, H / img.height);
+      const dw = img.width * k, dh = img.height * k;
+      c.globalAlpha = fresh ? 0.82 : 1;
+      c.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      c.globalAlpha = 1;
+      if (fresh) setTimeout(() => { if (this.feedKind === 'frame') this.#drawFeedFrame(false); }, 90);
+    }
+    this.#drawFeedBadge(true);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // Layer 2: no capture yet, but the agent is mid-step. A work screen, not an off one.
+  #drawFeedStep() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0b1526');
+    bg.addColorStop(1, '#132540');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = 'rgba(255,255,255,0.07)';
+    c.fillRect(0, 0, W, 92);
+    c.fillStyle = '#7aa2ff';
+    c.fillRect(0, 0, W, 7);
+
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.fillStyle = '#43d18f';
+    c.beginPath(); c.arc(W - 40, 48, 10, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#dfe8fb';
+    c.font = `bold 34px ${FONT}`;
+    c.fillText(this.feedName || 'الوكيل', W - 62, 48);
+    c.fillStyle = '#8fb6ff';
+    c.font = `26px ${FONT}`;
+    c.fillText('شغال دلوقتي', W - 62 - 150, 48);
+
+    c.fillStyle = '#9fb3d1';
+    c.font = `24px ${FONT}`;
+    c.fillText('آخر خطوة', W - 56, 168);
+    c.fillStyle = '#eaf1ff';
+    c.font = `bold 38px ${FONT}`;
+    const lines = this.#wrap(c, this.feedStep || '…', W - 112, 2);
+    let y = 232;
+    for (const l of lines) { c.fillText(l, W - 56, y); y += 52; }
+
+    c.fillStyle = '#6b7f9e';
+    c.font = `22px ${FONT}`;
+    c.fillText('أول ما تيجي صورة من الشغل هتظهر هنا', W - 56, H - 56);
+    this.#drawFeedBadge(false);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // Layer 3: nothing to show. Said plainly, once.
+  #drawFeedStopped() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0a0f18');
+    bg.addColorStop(1, '#121a26');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+    c.direction = 'rtl';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#e0876a';
+    c.font = `bold 42px ${FONT}`;
+    c.fillText('الشاشة واقفة', W / 2, H / 2 - 22);
+    c.fillStyle = '#9fb3d1';
+    c.font = `26px ${FONT}`;
+    c.fillText('مفيش وكيل بيرفع صورة دلوقتي', W / 2, H / 2 + 36);
+    c.textAlign = 'right';
+    this.#drawFeedBadge(false);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // A small name plate so the monitor says whose screen it is, in every layer.
+  #drawFeedBadge(live) {
+    const c = this.screenCtx;
+    if (!c || !this.feedName) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    c.direction = 'rtl';
+    c.textAlign = 'right';
+    c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(8,12,20,0.62)';
+    c.fillRect(W - 250, H - 58, 250, 58);
+    c.fillStyle = live ? '#43d18f' : '#e0c86a';
+    c.beginPath(); c.arc(W - 30, H - 29, 8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#dfe8fb';
+    c.font = `bold 24px ${FONT}`;
+    c.fillText(this.feedName, W - 50, H - 28);
+    const age = this.feedAgeMs || 0;
+    if (age > 90000) {
+      const mins = Math.round(age / 60000);
+      const when = mins >= 60 ? `${Math.round(mins / 60)} س` : `${mins} د`;
+      c.fillStyle = '#e0c86a';
+      c.font = `20px ${FONT}`;
+      c.fillText(`آخر تحديث قبل ${when}`, W - 50, H - 6);
+    }
   }
 
   stopShotLoop() {
@@ -1250,7 +1631,7 @@ export class AvatarStage {
   #redrawWhenFontsReady() {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
-      if (!this.screenCtx) return;
+      if (!this.screenCtx || this.screenDraw || this.feedOn) return;
       if (this.shotUrl) this.#drawShotFrame();
       else if (this.lastActivity) this.#drawActivity(this.lastActivity);
       else {
@@ -1607,6 +1988,14 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
+    // Plugged-in screen content runs after the clip so it owns the display.
+    if (this.screenDraw) {
+      try {
+        this.screenDraw(this.screenCtx, this.screenCanvas.width, this.screenCanvas.height, performance.now() / 1000);
+      } catch (e) { this.screenDraw = null; }
+      if (this.screenTexture) this.screenTexture.needsUpdate = true;
+    }
+
     // Life on top of the clip. The Rocketbox idle moves the head and hands a few
     // millimetres, which reads as a statue at phone size. A slow weight shift from
     // one leg to the other plus a slightly deeper breath costs two sines and no
@@ -1632,39 +2021,76 @@ export class AvatarStage {
       if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
       if (head) head.rotation.z -= prev.hz;
 
-      const px = sway * 0.022;
+      // The lateral half of the sway used to carry the whole body ~7 cm off the
+      // pelvis centre line, which is what reads as a crooked body at phone size.
+      // Kept small enough that the shoulders stay centred; the vertical breath and
+      // the chest scale still carry the life.
+      const px = sway * 0.006;
       const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
-      const pz = sway * 0.032;
+      const pz = sway * 0.008;
       const psc = 1;
-      const spz = -sway * 0.038;
+      const spz = -sway * 0.010;
       const sps = 1 + breath * 0.009;
-      const hz = sway * 0.018;
+      const hz = sway * 0.005;
       if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
       if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
       if (head) head.rotation.z += hz;
       this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
     }
 
-    // Desk stance: the idle clip holds the arms out about half a metre from the
-    // spine, which reads as a mannequin behind a desk. Bring them in to the sides
-    // and a little forward: shoulder adduction plus a small forward swing, no elbow
-    // IK (a solved elbow bends backwards and looks broken). Standing still only.
-    if (this.mixer && this.regions && !this.seated && !this.walk && !this.oneShot) {
-      const prevArms = this.stanceOffset || {};
+    // Standing arms. The idle clip parks the hands behind her hips, which on a phone
+    // reads as hands clasped behind her back, so the arm chain is taken off the clip
+    // here and posed from its rest orientation: arm down and a little forward, hand
+    // open beside the hip. A breath sway and, while she talks, a small hand gesture
+    // keep it from freezing. Seated, walking and one-shot clips keep the clip's arms.
+    // one-shot clips (the greeting wave among them) drive the arms into the same
+    // hands-behind pose, so the standing arms hold over them too; only sitting and
+    // walking hand the arms back to the clip.
+    if (this.mixer && this.regions && this.bindArm && !this.walk) {
+      const tt = performance.now() / 1000;
+      const breath = Math.sin(tt * 1.35);
+      const talk = Math.min(1, Math.max(0, (this.lipTarget || 0) * 4));
+      // a slow, uneven alternation so the two hands never move together
+      const beat = 0.5 + 0.5 * Math.sin(tt * 1.9);
+      // Seated, the chair-idle clip holds one hand out in the air, which reads as a
+      // broken pose at phone size. Same override, different rest pose: upper arm a
+      // hand's width forward, forearm swung down so both hands rest on the thighs.
+      // The forearm flex is negative here because the euler order that carries the
+      // standing pose flips that axis once the upper arm is only slightly rotated.
+      const seated = !!this.seated;
       for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? 1 : -1;
+        const clav = this.regions.get(`Bip01_${side}_Clavicle`);
         const ua = this.regions.get(`Bip01_${side}_UpperArm`);
-        if (!ua) continue;
-        const prev = prevArms[side] || { z: 0, y: 0 };
-        // undo last frame first, so a bone the clip does not drive cannot drift
-        ua.rotation.z -= prev.z;
-        ua.rotation.y -= prev.y;
-        const dz = -0.10;
-        const dy = side === 'L' ? 0.22 : -0.22;
-        ua.rotation.z += dz;
-        ua.rotation.y += dy;
-        prevArms[side] = { z: dz, y: dy };
+        const fa = this.regions.get(`Bip01_${side}_Forearm`);
+        const hand = this.regions.get(`Bip01_${side}_Hand`);
+        if (!clav || !ua || !fa) continue;
+        const gest = talk * (side === 'L' ? beat : 1 - beat);
+        // the two arms do not share a roll: the right one needs more abduction and
+        // less forearm travel to mirror the left (calibrated against the left hand)
+        // seated, both arms mirror each other: same magnitudes on both sides, with the
+        // twist flipped, which is what puts the left hand on the thigh beside the right
+        const cal = seated
+          ? { uz: 1.175, fz: 0.8, uy: (side === 'L' ? 0.20 : -0.20) }
+          : (side === 'L' ? { uz: 1, fz: 1, uy: 0 } : { uz: 1.175, fz: 0.8, uy: -0.20 });
+        const ux = seated ? 0.15 : (0.82 - gest * 0.14);
+        const uz = seated ? -0.05 : (-0.95 + gest * 0.12);
+        const fz = seated ? -0.95 : (0.06 + gest * 0.30);
+        clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`))
+          .multiply(_q3.setFromEuler(_e.set(0, 0, breath * 0.012, 'YXZ')));
+        ua.quaternion.copy(this.bindArm.get(`Bip01_${side}_UpperArm`))
+          .multiply(_q3.setFromEuler(_e.set(
+            sign * ux + breath * 0.012,
+            cal.uy,
+            uz * cal.uz,
+            'XYZ')));
+        fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
+          .multiply(_q3.setFromEuler(_e.set(0, 0, fz * cal.fz + (seated ? beat * 0.01 : 0), 'XYZ')));
+        if (hand) {
+          hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
+          if (seated) hand.quaternion.multiply(_q3.setFromEuler(_e.set(0, 0, sign * 0.12, 'XYZ')));
+        }
       }
-      this.stanceOffset = prevArms;
     }
 
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
@@ -1839,12 +2265,12 @@ export class AvatarStage {
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      _e.set(breath, g.lean * 0.5 + sway * 0.4, sway * 0.5, 'YXZ');
+      _e.set(breath, g.lean * 0.5 + sway * 0.05, sway * 0.03, 'YXZ');
       spine.quaternion.multiply(_q3.setFromEuler(_e));
     }
     const chest = this.bones['Bip01_Spine2'];
     if (chest) {
-      _e.set(-breath * 0.5, sway * 0.3, 0, 'YXZ');
+      _e.set(-breath * 0.5, sway * 0.06, 0, 'YXZ');
       chest.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
@@ -1859,12 +2285,18 @@ export class AvatarStage {
     const weightLag = Math.sin(now * 0.00021 - 0.9);
     const clavL = this.bones['Bip01_L_Clavicle'];
     const clavR = this.bones['Bip01_R_Clavicle'];
-    if (clavL) {
-      _e.set(0, 0, breath * 0.35 + weightLag * 0.014, 'YXZ');
+    // Breathing used to move the two clavicles with opposite signs, which on this rig
+    // twists the shoulder line: one shoulder goes forward, the other back, every
+    // breath. It read as a crooked shoulder on the phone. The chest scale carries the
+    // breath now; the clavicles only take the small, symmetric weight-shift roll.
+    // Standing, the arm pose above already owns the clavicles; seated and walking
+    // the clip does, so this small roll only applies there.
+    if (clavL && (this.seated || this.walk || this.oneShot)) {
+      _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavL.quaternion.multiply(_q3.setFromEuler(_e));
     }
-    if (clavR) {
-      _e.set(0, 0, -breath * 0.35 + weightLag * 0.014, 'YXZ');
+    if (clavR && (this.seated || this.walk || this.oneShot)) {
+      _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavR.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
@@ -1971,7 +2403,152 @@ export class AvatarStage {
 
     // the jaw follows whichever is wider, the loudness or the open-mouth shape;
     // adding them would open the jaw past the model's limit on loud vowels
-    const visemeJaw = (talking && OPEN_JAW.has(name)) ? 0.45 * Math.max(conf, 0.5) : 0;
-    this.morphTargets.set(JAW, Math.max(lvl * 0.5, visemeJaw));
+    // an open vowel should reach most of the jaw's travel, not a token 0.45 of it;
+    // the jaw used to open about eleven degrees, which read as a slit rather than a mouth
+    const visemeJaw = (talking && OPEN_JAW.has(name))
+      ? (name === 'viseme_aa' ? 1.0 : 0.66) * Math.max(conf, 0.6)
+      : 0;
+    const jawOpen = Math.max(lvl * 0.5, visemeJaw);
+    this.morphTargets.set(JAW, jawOpen);
+
+    if (this.jawBone) {
+      const rest = this.jawBone.userData.rest || this.jawBone.quaternion;
+      this.jawBone.quaternion.copy(rest);
+      if (jawOpen > 0.002) {
+        this._jawSpin = this._jawSpin || new THREE.Quaternion();
+        this._jawSpin.setFromAxisAngle(JAW_BONE_AXIS, Math.min(1, jawOpen) * 0.42);
+        this.jawBone.quaternion.multiply(this._jawSpin);
+      }
+    }
+
+    // The lip, corner and tongue bones on this rig break the mouth into a twisted
+    // shape when they rotate, so they stay still: the jaw alone opens and closes it,
+    // and the teeth and cavity keep the inside from reading as a hole.
+    if (this.faceBones && FACE_BONE_VISEMES) this.#updateFaceBones();
+  }
+
+  // A rig with no blendshapes and no modelled mouth interior shows a black hole the
+  // moment the jaw opens. The rig itself has what is needed to fill it: the lip bones
+  // give the mouth's size and orientation, the head bone its direction, and the jaw
+  // bone carries the lower row so the teeth travel with the chin. Everything is built
+  // from measured distances, so it lands on any rig of this family.
+  #buildMouth() {
+    const head = this.avatar.getObjectByName('Bip01_Head');
+    const jaw = this.jawBone;
+    const up = this.avatar.getObjectByName('Bip01_MUpperLip');
+    const lo = this.avatar.getObjectByName('Bip01_MBottomLip');
+    const lc = this.avatar.getObjectByName('Bip01_LMouthCorner');
+    const rc = this.avatar.getObjectByName('Bip01_RMouthCorner');
+    if (!head || !jaw || !up || !lo || !lc || !rc) return;
+    this.avatar.updateMatrixWorld(true);
+    const P = o => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    const centre = P(up).add(P(lo)).add(P(lc)).add(P(rc)).multiplyScalar(0.25);
+    const width = P(rc).distanceTo(P(lc));
+    if (!(width > 0)) return;
+    const right = P(rc).sub(P(lc)).normalize();
+    const back = P(head).sub(centre).normalize();
+    const upAxis = new THREE.Vector3().crossVectors(back, right).normalize();
+    const quat = new THREE.Quaternion()
+      .setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, upAxis, back));
+
+    const teethMat = new THREE.MeshStandardMaterial({
+      color: 0xd9d0be, roughness: 0.55, metalness: 0, side: THREE.DoubleSide
+    });
+    const cavityMat = new THREE.MeshStandardMaterial({
+      color: 0x2b0d12, roughness: 0.85, metalness: 0, side: THREE.DoubleSide
+    });
+    const r = width * 0.42;
+    // a row of separate teeth on an arc reads as teeth; one curved band read as a strip
+    const row = (count, h, y, spread, front) => {
+      const g = new THREE.Group();
+      const w = (2 * r * Math.sin(spread / 2)) / count * 0.82;
+      const geo = new THREE.BoxGeometry(w, h, width * 0.06);
+      for (let i = 0; i < count; i++) {
+        const a = count === 1 ? 0 : -spread / 2 + (spread * i) / (count - 1);
+        const m = new THREE.Mesh(geo, teethMat);
+        m.position.set(r * Math.sin(a), y, r * Math.cos(a) - r + front);
+        m.rotation.y = a;
+        g.add(m);
+      }
+      return g;
+    };
+    const upper = new THREE.Group();
+    upper.add(row(8, width * 0.22, width * 0.05, 1.30, width * 0.12));
+    const lower = new THREE.Group();
+    lower.add(row(6, width * 0.18, -width * 0.06, 1.06, width * 0.12));
+    const cavity = new THREE.Group();
+    const cg = new THREE.SphereGeometry(width * 0.44, 16, 12);
+    const cm = new THREE.Mesh(cg, cavityMat);
+    cm.scale.set(1, 0.72, 0.7);
+    cm.position.set(0, 0, width * 0.34);
+    cavity.add(cm);
+
+    const place = (group, parent) => {
+      group.position.copy(centre);
+      group.quaternion.copy(quat);
+      this.avatar.add(group);
+      this.avatar.updateMatrixWorld(true);
+      parent.attach(group);
+    };
+    place(cavity, head);
+    place(upper, head);
+    place(lower, jaw);
+    this.mouthParts = [cavity, upper, lower];
+    // the tongue sits on its own bone, so it lifts with the jaw and can follow the voice
+    const tongueBone = this.avatar.getObjectByName('Bip01_MTongue');
+    if (tongueBone) {
+      const tongue = new THREE.Group();
+      const tm = new THREE.Mesh(
+        new THREE.SphereGeometry(width * 0.15, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0x7d3a45, roughness: 0.5, metalness: 0 })
+      );
+      // small and low, tucked behind the lower teeth: a tongue that fills the mouth hides them
+      tm.scale.set(1, 0.26, 1.25);
+      tm.position.set(0, -width * 0.10, width * 0.34);
+      tongue.add(tm);
+      place(tongue, tongueBone);
+      this.tongueGroup = tongue;
+      this.tongueRest = tongue.rotation.clone();
+      this.mouthParts.push(tongue);
+    }
+  }
+
+  // The bone-side of a viseme: the same blended weights the morphs use, summed per
+  // mouth part, then applied as rotations on top of each bone's rest pose.
+  #updateFaceBones() {
+    const fb = this.faceBones;
+    const acc = { jaw: 0, upperLip: 0, lowerLip: 0, spread: 0, pucker: 0, tongue: 0 };
+    for (const [key, shape] of Object.entries(VISEME_SHAPES)) {
+      const w = this.morphTargets.get(shape) || 0;
+      if (w < 0.002) continue;
+      const table = VISEME_BONES[key];
+      if (!table) continue;
+      for (const part in table) acc[part] += w * table[part];
+    }
+    const spin = this._faceSpin || (this._faceSpin = new THREE.Quaternion());
+    const apply = (bone, axis, angle) => {
+      const rest = bone.userData.rest || bone.quaternion;
+      bone.quaternion.copy(rest);
+      if (Math.abs(angle) > 0.0015) {
+        spin.setFromAxisAngle(axis, angle);
+        bone.quaternion.multiply(spin);
+      }
+    };
+    for (const b of fb.upperLip) apply(b, FACE_BONE_AXIS, acc.upperLip * FACE_BONE_GAIN.upperLip);
+    for (const b of fb.lowerLip) apply(b, FACE_BONE_AXIS, acc.lowerLip * FACE_BONE_GAIN.lowerLip);
+    fb.corners.forEach((b, i) => {
+      apply(b, FACE_BONE_AXIS, acc.spread * FACE_BONE_GAIN.spread);
+      if (Math.abs(acc.pucker) > 0.0015) {
+        spin.setFromAxisAngle(FACE_BONE_PUCKER_AXIS, acc.pucker * FACE_BONE_GAIN.pucker * fb.cornerSign[i]);
+        b.quaternion.multiply(spin);
+        spin.setFromAxisAngle(FACE_BONE_PUCKER_IN_AXIS, acc.pucker * FACE_BONE_GAIN.puckerIn * fb.cornerSign[i]);
+        b.quaternion.multiply(spin);
+      }
+    });
+    for (const b of fb.tongue) apply(b, FACE_BONE_AXIS, acc.tongue * FACE_BONE_GAIN.tongue);
+    if (this.tongueGroup) {
+      const lift = Math.min(1, this.lipLevel) * 0.05 + acc.tongue * 0.16;
+      this.tongueGroup.rotation.x = (this.tongueRest ? this.tongueRest.x : 0) - lift;
+    }
   }
 }

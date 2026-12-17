@@ -3,12 +3,12 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-15look-materials1';
+import { AvatarStage } from './avatar.js?v=2026-12-17feed11';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-15look-materials1';
+import { mountOffice } from './office.js?v=2026-12-17feed11';
 import { AudioCache } from './audiocache.js';
 import {
   apiBase,
@@ -20,12 +20,13 @@ import {
   getTask,
   getActivity,
   searchWeb,
+  fetchAgentScreen,
   warmUp,
   chatReply,
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js';
+} from './api.js?v=2026-12-17feed11';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -260,10 +261,8 @@ async function openAgent(id) {
       }
     }
     const roomControls = $('#roomControls');
-    const avatarControls = $('#avatarControls');
     const canNavigateRoom = !!stage.roomNav?.enabled;
     if (roomControls) roomControls.hidden = !canNavigateRoom;
-    if (avatarControls) avatarControls.hidden = !canNavigateRoom;
     document.querySelector('.agent-view')?.classList.toggle('room-controls-on', canNavigateRoom);
     el.boot.classList.add('hide');
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
@@ -558,8 +557,19 @@ async function refreshTask() {
   if (r.ok && r.task) stage.setScreen(r.task);
 }
 
+// The dashboard's screen slugs are not the app's character slugs.
+const SCREEN_SLUG = { nour: 'noor', siraj: 'siraj', amin: 'amin', hazem: 'hazem', raseed: 'rased', hares: 'haris' };
+
+function startScreenFeed() {
+  if (!stage || !stage.startFrameFeed) return;
+  const agent = store.getAgent(currentAgentId) || {};
+  const slug = SCREEN_SLUG[agent.character] || 'main';
+  stage.startFrameFeed(() => fetchAgentScreen(slug), { everyMs: 1000, name: agent.name || '' });
+}
+
 function startTaskPolling() {
   stopTaskPolling();
+  startScreenFeed();
   refreshTask();
   refreshActivity();
   refreshStatus();
@@ -573,6 +583,7 @@ function startTaskPolling() {
 function stopTaskPolling() {
   if (taskTimer) clearInterval(taskTimer);
   taskTimer = null;
+  if (stage && stage.stopFrameFeed) stage.stopFrameFeed();
 }
 
 /* --------------------------------------------------------------- reactions */
@@ -654,6 +665,9 @@ async function liveLabel() {
 /** Start showing the live frame once one actually exists, never before. */
 function startLiveShot() {
   if (!stage || typeof stage.startShotLoop !== 'function') return;
+  // the dashboard frame feed is the screen now; the old page-shot loop would put a
+  // white web page back on it
+  if (stage.showingFeed) return;
   if (stage.showingShot) return;
   const url = liveShotUrl();
   const probe = new Image();
@@ -1030,62 +1044,9 @@ function wireStageInput() {
   };
   const pointerPair = () => [...pointers.values()].slice(0, 2);
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const movementPad = $('#avatarControls');
-  const movementPointers = new Map();
-  const movementKeys = new Set();
-  const syncMovement = () => {
-    let x = 0, z = 0;
-    for (const move of movementPointers.values()) { x += move.x; z += move.z; }
-    if (movementKeys.has('a')) x -= 1;
-    if (movementKeys.has('d')) x += 1;
-    if (movementKeys.has('w')) z -= 1;
-    if (movementKeys.has('s')) z += 1;
-    stage?.setRoomMovement?.(x, z);
-  };
-
-  movementPad?.addEventListener('pointerdown', (e) => {
-    const button = e.target.closest('button[data-move-x]');
-    if (!button) return;
-    e.preventDefault();
-    button.classList.add('is-active');
-    movementPointers.set(e.pointerId, {
-      button,
-      x: Number(button.dataset.moveX) || 0,
-      z: Number(button.dataset.moveZ) || 0
-    });
-    try { button.setPointerCapture(e.pointerId); } catch (_) {}
-    syncMovement();
-  });
-  const stopMovementPointer = (e) => {
-    const move = movementPointers.get(e.pointerId);
-    if (!move) return;
-    move.button.classList.remove('is-active');
-    movementPointers.delete(e.pointerId);
-    syncMovement();
-  };
-  movementPad?.addEventListener('pointerup', stopMovementPointer);
-  movementPad?.addEventListener('pointercancel', stopMovementPointer);
-  movementPad?.addEventListener('lostpointercapture', stopMovementPointer);
-  window.addEventListener('keydown', (e) => {
-    if ($('#agentView')?.hidden || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    const key = e.key.toLowerCase();
-    if (!['w', 'a', 's', 'd'].includes(key) || !stage?.roomNav?.enabled) return;
-    e.preventDefault();
-    movementKeys.add(key);
-    syncMovement();
-  });
-  window.addEventListener('keyup', (e) => {
-    const key = e.key.toLowerCase();
-    if (!movementKeys.delete(key)) return;
-    syncMovement();
-  });
-  window.addEventListener('blur', () => {
-    movementKeys.clear();
-    for (const move of movementPointers.values()) move.button.classList.remove('is-active');
-    movementPointers.clear();
-    stage?.setRoomMovement?.(0, 0);
-  });
-
+  // Movement is by command now: «روحي هناك» and «اقعدي» walk her about. The
+  // d-pad and WASD were removed at Ahmed's request, so nothing here listens for
+  // them any more.
   canvas.addEventListener('pointerdown', (e) => {
     player.unlock();
     canvas.focus({ preventScroll: true });

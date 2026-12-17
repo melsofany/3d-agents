@@ -29,17 +29,21 @@ const ROOM = { width: 9.6, depth: 9.6, height: 4.4, centerZ: 2.7, backZ: -2.1, f
 // leaving the middle and front of the room clear for walking.
 const LAYOUT = {
   desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
-  monitor: { x: 0.50, z: -1.14, ry: 0.10 },
+  monitor: { x: 0.50, z: -1.08, ry: 0.10 },
   lamp: { x: 0.92, z: -1.44, ry: -0.25, w: 0.34 },
-  chair: { x: 0.45, z: -1.75, ry: -0.08, w: 0.60 },
+  // The chair belongs in the desk's knee space, on the room side of the monitor,
+  // turned to face the screen: seated, she looks at the display instead of its back.
+  chair: { x: 0.66, z: -0.56, ry: 2.62, w: 0.60 },
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
   plant: { x: 3.20, z: -1.88, ry: 0.5, w: 0.62 },
   shelf: { x: -2.30, z: -1.94, ry: 0, w: 0.92 },
-  plantSmall: { x: 0.52, z: -1.16, w: 0.15 },
+  plantSmall: { x: 1.06, z: -1.34, w: 0.15 },   // off the screen's sight line
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
-  home: { x: 0.0, z: -0.20 },
-  flag: { x: 0.65, z: -0.96, h: 0.28 },
+  home: { x: 0.0, z: 0.02 },
+  // Off the desk's working area: at the far end from the screen, so the monitor,
+  // keyboard and mouse own the middle and the flag only decorates the corner.
+  flag: { x: -0.17, z: -1.42, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
   lounge: { x: 2.52, z: -0.55 }
 };
@@ -229,7 +233,9 @@ function buildReferenceChair() {
     return m;
   };
   box(0.58, 0.12, 0.54, 0, 0.46, 0, leather);
-  const back = box(0.57, 0.76, 0.12, 0, 0.86, -0.24, leather);
+  // a low-back task chair: with her seated facing the desk, a tall back would hide
+  // her completely from the room camera
+  const back = box(0.57, 0.50, 0.12, 0, 0.72, -0.24, leather);
   back.rotation.x = -0.08;
   for (const x of [-0.32, 0.32]) {
     box(0.06, 0.26, 0.06, x, 0.57, 0.02, metal);
@@ -243,6 +249,7 @@ function buildReferenceChair() {
     arm.rotation.y = -a;
   }
   g.position.set(LAYOUT.chair.x, 0, LAYOUT.chair.z);
+  g.rotation.y = LAYOUT.chair.ry || 0;
   return g;
 }
 
@@ -550,7 +557,9 @@ function buildRoom(stage, { models, tex }) {
   stage.chairSpot = {
     x: (chairBox.min.x + chairBox.max.x) / 2,
     z: (chairBox.min.z + chairBox.max.z) / 2,
-    yaw: 0.08
+    // seated facing the desk, so the monitor is in front of her and not behind her,
+    // angled a little toward the room so the camera still finds her face
+    yaw: 2.62
   };
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
@@ -776,26 +785,37 @@ function buildSocket() {
 function buildDeskProps(deskTop) {
   const g = new THREE.Group();
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.55, metalness: 0.25, envMapIntensity: 0.8 });
-  const keyMat = new THREE.MeshStandardMaterial({ color: 0x2e3238, roughness: 0.7, metalness: 0.1 });
+  const keyMat = new THREE.MeshStandardMaterial({ color: 0x3b414a, roughness: 0.7, metalness: 0.1 });
 
-  // keyboard: a slab with two rows of key ridges so it reads at phone size
+  // A full-size keyboard (44 x 14 cm, the width of a real 104-key board) with a key
+  // grid instead of three ridges, sitting square in front of the screen.
   const kb = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.012, 0.125), dark);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.014, 0.14), dark);
   base.castShadow = true; base.receiveShadow = true;
   kb.add(base);
-  for (let r = 0; r < 3; r++) {
-    const row = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.006, 0.03), keyMat);
-    row.position.set(0, 0.008, -0.038 + r * 0.038);
-    kb.add(row);
+  const cols = 15, rows = 5;
+  const kw = 0.026, kh = 0.022, gapx = 0.0018, gapz = 0.0016;
+  for (let r = 0; r < rows; r++) {
+    const inset = r === 0 ? 0.02 : 0;                 // a function row, slightly inset
+    for (let c = 0; c < cols - (r === 0 ? 3 : 0); c++) {
+      const k = new THREE.Mesh(new THREE.BoxGeometry(kw, 0.005, kh), keyMat);
+      k.position.set(
+        -((cols - (r === 0 ? 3 : 0)) * (kw + gapx)) / 2 + kw / 2 + c * (kw + gapx) + inset,
+        0.009,
+        -(rows * (kh + gapz)) / 2 + kh / 2 + r * (kh + gapz)
+      );
+      k.castShadow = false; k.receiveShadow = true;
+      kb.add(k);
+    }
   }
-  kb.position.set(LAYOUT.desk.x - 0.28, deskTop + 0.007, LAYOUT.desk.z + 0.27);
-  kb.rotation.y = LAYOUT.desk.ry + 0.20;
+  kb.position.set(LAYOUT.desk.x - 0.02, deskTop + 0.007, LAYOUT.desk.z + 0.20);
+  kb.rotation.y = LAYOUT.desk.ry;
   g.add(kb);
 
-  // mouse
+  // mouse, right of the keyboard, a 6 x 3.5 x 10 cm shell
   const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 12), dark);
   mouse.scale.set(1, 0.55, 1.45);
-  mouse.position.set(LAYOUT.desk.x + 0.04, deskTop + 0.018, LAYOUT.desk.z + 0.25);
+  mouse.position.set(LAYOUT.desk.x + 0.30, deskTop + 0.018, LAYOUT.desk.z + 0.19);
   mouse.castShadow = true;
   g.add(mouse);
 
@@ -1137,8 +1157,8 @@ function buildMonitor(stage) {
   const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
 
-  const screenW = 0.48;
-  const screenH = screenW / (1024 / 640);
+  const screenW = 0.56;
+  const screenH = screenW / (1024 / 576);   // 16:9, the frame's own shape
   const panelW = screenW + 0.022;
   const panelH = screenH + 0.022;
   const lift = 0.155;                       // top of the neck
@@ -1155,10 +1175,11 @@ function buildMonitor(stage) {
 
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false })
+    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false, color: 0xffffff, fog: false })
   );
   screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
+  stage.screenMesh = screen;
   g.add(screen);
 
   // Glass over the panel: a diagonal reflection of the room and a soft vignette at
@@ -1172,35 +1193,9 @@ function buildMonitor(stage) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  const sheenTex = mkGrad(64, 64, (c, w, h) => {
-    const gr = c.createLinearGradient(0, h, w, 0);
-    gr.addColorStop(0.0, 'rgba(255,255,255,0)');
-    gr.addColorStop(0.30, 'rgba(240,246,255,0.05)');
-    gr.addColorStop(0.44, 'rgba(240,246,255,0.15)');
-    gr.addColorStop(0.60, 'rgba(240,246,255,0.035)');
-    gr.addColorStop(1.0, 'rgba(255,255,255,0)');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-  });
-  const sheen = new THREE.Mesh(
-    new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
-  );
-  sheen.position.set(0, lift + panelH / 2, 0.0092);
-  g.add(sheen);
+  // No sheen and no vignette over the picture: they read as haze, and they are
+  // what made the screen look dim and unreadable at phone size.
 
-  const vigTex = mkGrad(128, 128, (c, w, h) => {
-    const gr = c.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w * 0.62);
-    gr.addColorStop(0, 'rgba(0,0,0,0)');
-    gr.addColorStop(0.72, 'rgba(0,0,0,0.06)');
-    gr.addColorStop(1, 'rgba(0,0,0,0.30)');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-  });
-  const vignette = new THREE.Mesh(
-    new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: vigTex, transparent: true, depthWrite: false, toneMapped: false })
-  );
-  vignette.position.set(0, lift + panelH / 2, 0.0094);
-  g.add(vignette);
   stage.screenMesh = screen;
 
   const led = new THREE.Mesh(
@@ -1278,6 +1273,483 @@ function applyLighting(stage, hdri) {
   if (stage.renderer) stage.renderer.toneMappingExposure = lowPower ? 1.2 : 1.05;
 }
 
+/* ------------------------------------------------------------ panorama mode */
+
+// The room as a photograph. `?room=pano` swaps the modelled shell for a 2:1
+// equirectangular picture: it becomes the background and, through PMREM, the
+// environment that lights the figure. `?room=mesh` (the default) is the modelled
+// room exactly as it was, so the two can be compared from the same URL.
+const PANO_URL = 'assets/panorama/2-office-360.jpg';
+const ROOM_MODE = /[?&]room=pano/.test(location.search) ? 'pano' : 'mesh';
+// Where the picture looks: the equirect's centre column sits at +x in the scene, and
+// the room's default view looks down -z, so a quarter turn puts the photo's own
+// centre (the desk) straight ahead with the window to the left.
+const PANO_YAW = -Math.PI / 2;
+
+// The photo arrives as a normal JPEG from a phone generator; the CC0 Poly Haven
+// interior the room already ships with is the stand-in until it does.
+async function loadPanorama() {
+  const tl = new THREE.TextureLoader();
+  try {
+    const t = await tl.loadAsync(PANO_URL);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  } catch (e) {
+    const rgbe = new RGBELoader();
+    const t = await rgbe.loadAsync(BASE + HDRI);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    return t;
+  }
+}
+
+// A soft blob under the feet. In photo mode the modelled floor is gone, so the
+// figure's real shadow has nothing to fall on and it reads as pasted in; this
+// puts the weight back without a second render pass.
+function contactShadow(stage) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.60)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.30)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.25, 0.80),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.95 })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(LAYOUT.home.x, 0.012, LAYOUT.home.z);
+  mesh.renderOrder = 3;
+  stage.scene.add(mesh);
+  // The idle clip sways the root a few centimetres; the blob follows it so it never
+  // slides out from under the shoes.
+  const follow = () => {
+    if (stage.avatar) mesh.position.set(stage.avatar.position.x, 0.012, stage.avatar.position.z);
+    mesh.__raf = requestAnimationFrame(follow);
+  };
+  follow();
+  return mesh;
+}
+
+// The character was modelled reclining on the sofa and every clip in the GLB keeps
+// it there, so in photo mode it is stood up by aiming the rig's own bones at world
+// directions after the animation has run. The mixer is frozen at the same time: a
+// running clip would pull the pose back down on the next frame.
+// Every bone is looked up by role, not by name. A replacement mesh can arrive on any
+// of the rigs this project has used: Mixamo (mixamorig*), Rocketbox (Bip01 ...),
+// Valley/MakeHuman (pelvis, spine_01, upperarm_l) or an Unreal mannequin export.
+const BONE_ALIASES = {
+  hips: ['mixamorigHips', 'Bip01 Pelvis', 'Bip01_Pelvis', 'pelvis', 'Hips'],
+  spine: ['mixamorigSpine', 'Bip01 Spine', 'Bip01_Spine', 'spine_01', 'Spine'],
+  spine1: ['mixamorigSpine1', 'Bip01 Spine1', 'Bip01_Spine1', 'spine_02', 'Spine1'],
+  spine2: ['mixamorigSpine2', 'Bip01 Spine2', 'Bip01_Spine2', 'spine_03', 'Spine2'],
+  neck: ['mixamorigNeck', 'Bip01 Neck', 'Bip01_Neck', 'neck_01', 'Neck'],
+  head: ['mixamorigHead', 'Bip01 Head', 'Bip01_Head', 'head', 'Head'],
+  armL: ['mixamorigLeftArm', 'Bip01 L UpperArm', 'Bip01_L_UpperArm', 'upperarm_l', 'LeftArm'],
+  armR: ['mixamorigRightArm', 'Bip01 R UpperArm', 'Bip01_R_UpperArm', 'upperarm_r', 'RightArm'],
+  forearmL: ['mixamorigLeftForeArm', 'Bip01 L Forearm', 'Bip01_L_Forearm', 'lowerarm_l', 'LeftForeArm'],
+  forearmR: ['mixamorigRightForeArm', 'Bip01 R Forearm', 'Bip01_R_Forearm', 'lowerarm_r', 'RightForeArm'],
+  upLegL: ['mixamorigLeftUpLeg', 'Bip01 L Thigh', 'Bip01_L_Thigh', 'thigh_l', 'LeftUpLeg'],
+  upLegR: ['mixamorigRightUpLeg', 'Bip01 R Thigh', 'Bip01_R_Thigh', 'thigh_r', 'RightUpLeg'],
+  legL: ['mixamorigLeftLeg', 'Bip01 L Calf', 'Bip01_L_Calf', 'calf_l', 'LeftLeg'],
+  legR: ['mixamorigRightLeg', 'Bip01 R Calf', 'Bip01_R_Calf', 'calf_r', 'RightLeg'],
+  footL: ['mixamorigLeftFoot', 'Bip01 L Foot', 'Bip01_L_Foot', 'foot_l', 'LeftFoot'],
+  footR: ['mixamorigRightFoot', 'Bip01 R Foot', 'Bip01_R_Foot', 'foot_r', 'RightFoot']
+};
+
+function boneFor(root, role) {
+  const names = BONE_ALIASES[role];
+  if (!names) return null;
+  for (let i = 0; i < names.length; i++) {
+    const b = root.getObjectByName(names[i]);
+    if (b) return b;
+  }
+  return null;
+}
+
+// Aim one bone at a world direction, expressed in its parent's frame: the standing
+// pose and the idle both need this, so it lives outside either of them.
+const _aimV1 = new THREE.Vector3();
+const _aimV2 = new THREE.Vector3();
+const _aimQ = new THREE.Quaternion();
+function aimBone(bone, dx, dy, dz) {
+  if (!bone || !bone.parent) return;
+  const p = _aimV1;
+  const c = _aimV2;
+  bone.getWorldPosition(p);
+  const child = bone.children && bone.children[0];
+  if (child && child.getWorldPosition) child.getWorldPosition(c);
+  else {
+    const m = bone.matrixWorld.elements;
+    c.set(p.x + m[4] * 0.05, p.y + m[5] * 0.05, p.z + m[6] * 0.05);
+  }
+  const cur = c.sub(p).normalize();
+  const want = new THREE.Vector3(dx, dy, dz).normalize();
+  const q = _aimQ.setFromUnitVectors(cur, want);
+  const world = q.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+  const parent = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.copy(parent.invert().multiply(world));
+  bone.updateMatrixWorld(true);
+}
+
+// Arms hang at the sides. A game idle flares the elbows out, so the arms are left out
+// of the clip and aimed here instead, on top of whatever the body is doing.
+function aimArms(av) {
+  aimBone(boneFor(av, 'armL'), -0.14, -1, 0.04);
+  aimBone(boneFor(av, 'armR'), 0.14, -1, 0.04);
+  aimBone(boneFor(av, 'forearmL'), -0.10, -1, 0.10);
+  aimBone(boneFor(av, 'forearmR'), 0.10, -1, 0.10);
+}
+
+// The idle is a real Mixamo clip (three.js examples, MIT) shipped as animation data
+// only. Its quaternions are relative to each bone's own rest pose, so they are laid
+// onto this rig by multiplying in that bone's rest rotation; rotations only, because
+// hip height and floor contact belong to the model, not to a taller source rig.
+const IDLE_CLIP_URL = 'assets/animations/mixamo-idle.glb';
+const _normBone = (n) => String(n || '').replace(/[:\s_]/g, '').toLowerCase();
+
+function roleForNode(node) {
+  const n = _normBone(node);
+  for (const role of Object.keys(BONE_ALIASES)) {
+    if (BONE_ALIASES[role].some((alias) => _normBone(alias) === n)) return role;
+  }
+  return null;
+}
+
+function buildIdleClip(av, gltf) {
+  const rest = new Map();
+  av.traverse((o) => { if (o.isBone) rest.set(o.name, o.quaternion.clone()); });
+  const raw = gltf && gltf.animations && gltf.animations[0];
+  if (!raw) return null;
+  const tracks = [];
+  raw.tracks.forEach((track) => {
+    const dot = track.name.lastIndexOf('.');
+    const node = dot > 0 ? track.name.slice(0, dot) : track.name;
+    const prop = dot > 0 ? track.name.slice(dot + 1) : 'quaternion';
+    if (prop !== 'quaternion') return;
+    const role = roleForNode(node);
+    const bone = role ? boneFor(av, role) : av.getObjectByName(node);
+    if (!bone) return;
+    const r = rest.get(bone.name);
+    if (!r) return;
+    // arms are aimed separately (see aimArms)
+    if (role === 'armL' || role === 'armR' || role === 'forearmL' || role === 'forearmR') return;
+    const v = track.values;
+    for (let i = 0; i < v.length; i += 4) {
+      const x = v[i], y = v[i + 1], z = v[i + 2], w = v[i + 3];
+      const rx = r.x, ry = r.y, rz = r.z, rw = r.w;
+      v[i] = rw * x + rx * w + ry * z - rz * y;
+      v[i + 1] = rw * y - rx * z + ry * w + rz * x;
+      v[i + 2] = rw * z + rx * y - ry * x + rz * w;
+      v[i + 3] = rw * w - rx * x - ry * y - rz * z;
+    }
+    track.name = bone.name + '.quaternion';
+    tracks.push(track);
+  });
+  return tracks.length ? new THREE.AnimationClip('idle', raw.duration, tracks) : null;
+}
+
+function standFigure(stage) {
+  const av = stage.avatar;
+  if (!av) return;
+  const AIM = [
+    ['spine', 0, 1, 0], ['spine1', 0, 1, 0], ['spine2', 0, 1, 0], ['neck', 0, 1, 0], ['head', 0, 1, 0],
+    ['upLegL', -0.08, -1, 0.02], ['upLegR', 0.08, -1, 0.02],
+    ['legL', 0, -1, 0.06], ['legR', 0, -1, 0.06],
+    ['footL', 0, -0.15, 1], ['footR', 0, -0.15, 1],
+    ['armL', -0.14, -1, 0.04], ['armR', 0.14, -1, 0.04],
+    ['forearmL', -0.10, -1, 0.10], ['forearmR', 0.10, -1, 0.10]
+  ];
+  AIM.forEach(([role, dx, dy, dz]) => aimBone(boneFor(av, role), dx, dy, dz));
+}
+
+// A photograph frozen by standFigure() reads as a statue, so the figure gets a
+// procedural idle on top of the aimed pose: breath, a slow weight shift, a
+// wandering head and one hand that never quite settles. Everything is a sum of
+// sines with no library and no clips, and it is applied after standFigure() has
+// re-aimed the bones, so the two never fight over the same quaternion.
+const _idleEuler = new THREE.Euler();
+const _idleQuat = new THREE.Quaternion();
+const _IDLE_ROLES = ['hips', 'spine1', 'spine2', 'neck', 'head', 'armL', 'forearmL'];
+
+function idleFigure(stage, nowMs) {
+  const av = stage.avatar;
+  if (!av) return;
+  const TAU = Math.PI * 2;
+  let S = stage.__panoIdle;
+  if (!S || S.avatar !== av) {
+    S = stage.__panoIdle = { avatar: av, t0: nowMs, bones: {}, base: new Map(), hipsPos: null };
+    _IDLE_ROLES.forEach((key) => {
+      const b = boneFor(av, key);
+      if (!b) return;
+      S.bones[key] = b;
+      S.base.set(b, b.quaternion.clone());
+      if (key === 'hips') S.hipsPos = b.position.clone();
+    });
+  }
+  const t = (nowMs - S.t0) / 1000;
+  const B = S.bones;
+  // Local-axis delta on top of the pose the aim pass left behind.
+  const turn = (bone, ax, ay, az) => {
+    const base = S.base.get(bone);
+    if (!base) return;
+    bone.quaternion.copy(base).multiply(_idleQuat.setFromEuler(_idleEuler.set(ax, ay, az, 'XYZ')));
+  };
+  // Breath: 4.2 s in, 4.2 s out, carried by the two spine bones only.
+  const breath = Math.sin(t * TAU / 4.2);
+  if (B.spine1) turn(B.spine1, breath * 0.014, 0, 0);
+  if (B.spine2) turn(B.spine2, Math.sin(t * TAU / 4.2 + 0.5) * 0.009, 0, 0);
+  // Weight shift: one slow lean every ~10 s, hips first and the spine catching up.
+  const shift = Math.sin(t * TAU / 10.5);
+  if (B.hips) {
+    turn(B.hips, 0, 0, shift * 0.022);
+    if (S.hipsPos) B.hips.position.set(S.hipsPos.x + shift * 0.015, S.hipsPos.y, S.hipsPos.z);
+  }
+  if (B.spine1) B.spine1.quaternion.multiply(_idleQuat.setFromEuler(_idleEuler.set(0, 0, -shift * 0.014, 'XYZ')));
+  // Head: two incommensurate periods so it never repeats a rhythm, 5-11 s.
+  const yaw = Math.sin(t * TAU / 11.3) * 0.11 + Math.sin(t * TAU / 5.9 + 1.3) * 0.045;
+  const pitch = Math.sin(t * TAU / 7.9 + 0.6) * 0.035;
+  if (B.neck) turn(B.neck, pitch * 0.4, yaw * 0.35, 0);
+  if (B.head) turn(B.head, pitch, yaw * 0.65, 0);
+  // One hand: the left arm drifts a couple of centimetres, elbow follows.
+  const drift = Math.sin(t * TAU / 7.3 + 0.9);
+  if (B.armL) turn(B.armL, drift * 0.028, 0, drift * 0.017);
+  if (B.forearmL) turn(B.forearmL, Math.sin(t * TAU / 6.1 + 2.0) * 0.022, 0, 0);
+}
+
+// The name on the wall and the flag on the desk are real objects in front of the
+// photo, not painted into it: the lettering stays sharp at any distance and the flag
+// carries the company's actual logo. Both sit in world space, so turning the camera
+// moves them out of frame instead of dragging them along.
+const NAME_ART = 'assets/panorama/3-wall-name-c3094730.png';
+const LOGO_ART = 'assets/panorama/4-logo-main-d9465565.png';
+const NAME_AT = { dist: 4.28, side: 1.55, y: 1.60, w: 2.20, h: 0.55 };
+const FLAG_AT = { dist: 0.97, side: 0.36, y: 0.41, pole: 0.30, w: 0.15, h: 0.09 };
+
+function wallName(stage, yaw, origin) {
+  const tl = new THREE.TextureLoader();
+  return tl.loadAsync(NAME_ART).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = stage.renderer ? stage.renderer.capabilities.getMaxAnisotropy() : 1;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, color: 0xffffff, toneMapped: false
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(NAME_AT.w, NAME_AT.h), mat);
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);
+    mesh.position.set(
+      origin.x + fx * NAME_AT.dist + sx * NAME_AT.side,
+      NAME_AT.y,
+      origin.z + fz * NAME_AT.dist + sz * NAME_AT.side
+    );
+    mesh.rotation.y = yaw;
+    mesh.renderOrder = 4;
+    stage.scene.add(mesh);
+    stage.__panoName = mesh;
+    return mesh;
+  }).catch(() => null);
+}
+
+function deskFlag(stage, yaw, origin) {
+  const tl = new THREE.TextureLoader();
+  return tl.loadAsync(LOGO_ART).then((tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const group = new THREE.Group();
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    // "side" walks the flag along the desk's own axis so it sits on the edge of the
+    // picture's desk instead of in the middle of the frame.
+    const sx = Math.cos(yaw), sz = -Math.sin(yaw);
+    group.position.set(
+      origin.x + fx * FLAG_AT.dist + sx * FLAG_AT.side,
+      FLAG_AT.y,
+      origin.z + fz * FLAG_AT.dist + sz * FLAG_AT.side
+    );
+    group.rotation.y = yaw;
+
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0035, 0.0035, FLAG_AT.pole, 10),
+      new THREE.MeshStandardMaterial({ color: 0x6a5a44, metalness: 0.85, roughness: 0.35 })
+    );
+    pole.position.y = FLAG_AT.pole / 2;
+    group.add(pole);
+
+    const cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(FLAG_AT.w, FLAG_AT.h),
+      new THREE.MeshStandardMaterial({
+        map: tex, transparent: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0
+      })
+    );
+    cloth.position.set(FLAG_AT.w / 2, FLAG_AT.pole - FLAG_AT.h / 2 - 0.006, 0);
+    group.add(cloth);
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.026, 0.008, 16),
+      new THREE.MeshStandardMaterial({ color: 0x3a3128, metalness: 0.6, roughness: 0.45 })
+    );
+    base.position.y = 0.004;
+    group.add(base);
+
+    stage.scene.add(group);
+    stage.__panoFlag = group;
+    return group;
+  }).catch(() => null);
+}
+
+async function applyPanoramaMode(stage, room) {
+  const scene = stage.scene;
+  const tex = await loadPanorama();
+
+  scene.background = tex;
+  const pmrem = new THREE.PMREMGenerator(stage.renderer);
+  pmrem.compileEquirectangularShader();
+  const env = pmrem.fromEquirectangular(tex).texture;
+  pmrem.dispose();
+  if (scene.environment && scene.environment !== env) scene.environment.dispose();
+  scene.environment = env;
+
+  // Hidden, never disposed: ?room=mesh brings the same room straight back, and the
+  // lights inside it are lifted to the scene root first so the figure stays lit.
+  const lights = [];
+  scene.traverse((o) => { if (o.isLight) lights.push(o); });
+  if (room) room.visible = false;
+  lights.forEach((l) => {
+    let p = l.parent;
+    while (p && p !== room) p = p.parent;
+    if (p === room) scene.attach(l);
+  });
+
+  // A photograph is only correct from the point it was taken. So the camera does
+  // not travel at all: it sits at one point in the middle of the room and only
+  // turns. A drag still arrives through the room's own controls as a yaw and a
+  // pitch, and the pose is rewritten right before every draw, so nothing else in
+  // the app can slide the viewpoint and make the photo swim against the figure.
+  const nav = stage.roomNav;
+  const cam = stage.camera;
+  // Everything the framing depends on lives in one object so it can be dialled in
+  // against the real photograph instead of guessed: the camera height and the yaw
+  // that puts the desk straight ahead come from where the picture was taken.
+  const P = stage.__pano = Object.assign({
+    yaw: PANO_YAW, pitch: -0.02, height: 1.42,
+    stand: 3.14, exposure: 1.15, vignette: 0.34,
+    spot: { x: -1.25, z: -0.15 }, face: -Math.PI / 2 + 0.25
+  }, stage.__pano || {});
+  // The figure keeps the spot the room gave it; the camera steps back from there
+  // along the view axis. Placing the camera instead of the figure also means the
+  // app's own "stand at home" reset cannot quietly undo the framing.
+  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  const pivot = new THREE.Vector3(LAYOUT.home.x - fx * P.stand, P.height, LAYOUT.home.z - fz * P.stand);
+  stage.__panoPivot = pivot;
+  if (nav) {
+    nav.target.set(LAYOUT.home.x, 1.20, LAYOUT.home.z);
+    nav.yaw = P.yaw;
+    nav.pitch = P.pitch;
+    nav.active = true;
+    nav.manualPosition = false;
+    nav.moveInput = { x: 0, z: 0 };
+    nav.cameraBounds = { minX: -12, maxX: 12, minY: -4, maxY: 12, minZ: -12, maxZ: 12 };
+  }
+  const pose = () => {
+    if (!cam) return;
+    cam.position.copy(pivot);
+    cam.rotation.set(-(nav ? nav.pitch : 0), (nav ? nav.yaw : 0), 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+  };
+  // The figure stands on the floor beside the desk, facing across the room, and
+  // the pose is re-applied right before every draw: the app's own reset and any
+  // late animation frame would otherwise put it back on the sofa.
+  // A real idle clip drives the figure when it loads; if the fetch fails the aimed pose
+  // plus the procedural sway still keeps it from standing like a statue.
+  const idle = { mixer: null, clip: null, t0: 0, tried: false };
+  // The first fetch after boot can sit unanswered while the service worker installs,
+  // so each attempt is raced against a timeout and retried a couple of times.
+  const withTimeout = (p, ms) => Promise.race([
+    p, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
+  ]);
+  const loadIdle = (attempt) => {
+    withTimeout(fetch(IDLE_CLIP_URL).then((r) => r.arrayBuffer()), 2500)
+      .then((buf) => new Promise((resolve, reject) => loader().parse(buf, '', resolve, reject)))
+      .then((gltf) => {
+        const clip = buildIdleClip(stage.avatar, gltf);
+        if (!clip || !clip.duration) throw new Error('no clip');
+        idle.mixer = new THREE.AnimationMixer(stage.avatar);
+        idle.mixer.clipAction(clip).play();
+        idle.clip = clip;
+        idle.t0 = performance.now();
+        stage.__panoIdleClip = clip;
+      })
+      .catch((e) => {
+        if (attempt < 4) setTimeout(() => loadIdle(attempt + 1), 1200);
+      });
+  };
+  const ensureIdle = () => {
+    if (idle.tried || !stage.avatar) return;
+    idle.tried = true;
+    loadIdle(0);
+  };
+  const stand = () => {
+    const av = stage.avatar;
+    if (!av) return;
+    ensureIdle();
+    av.position.set(P.spot.x, 0, P.spot.z);
+    av.rotation.y = P.face;
+    av.updateMatrixWorld(true);
+    if (idle.mixer && idle.clip) {
+      idle.mixer.setTime(((performance.now() - idle.t0) / 1000) % idle.clip.duration);
+      av.updateMatrixWorld(true);
+      aimArms(av);
+    } else {
+      standFigure(stage);
+      idleFigure(stage, performance.now());
+    }
+  };
+  if (stage.mixer) stage.mixer.timeScale = 0;
+  const wrap = (obj, key) => {
+    if (!obj || typeof obj[key] !== 'function') return;
+    const orig = obj[key].bind(obj);
+    obj[key] = (...a) => { pose(); stand(); return orig(...a); };
+  };
+  wrap(stage.composer, 'render');
+  wrap(stage.renderer, 'render');
+  pose();
+  // Walking and zooming have no meaning inside a photograph: swallow the controls
+  // and take the movement pads off the screen, since their hint promises a walk.
+  stage.setRoomMovement = () => false;
+  stage.zoomRoom = () => {};
+  const pads = document.createElement('style');
+  pads.textContent = '.room-controls,.avatar-controls{display:none!important}';
+  document.head.appendChild(pads);
+
+  // The photo is dark and warm; the room's own key light is warm too, so a cool
+  // fill would read as a spotlight on a cut-out. Drop the cool side and let the
+  // picture's own environment light do the shaping.
+  stage.scene.traverse((o) => {
+    if (o.isDirectionalLight && !o.castShadow) o.intensity *= 0.45;
+    if (o.isHemisphereLight) {
+      o.color.set(0x6a5747);
+      o.groundColor.set(0x241812);
+      o.intensity *= 0.85;
+    }
+  });
+
+  contactShadow(stage);
+  wallName(stage, P.yaw, pivot);
+  deskFlag(stage, P.yaw, pivot);
+
+  if (stage.renderer) stage.renderer.toneMappingExposure = P.exposure;
+  const vig = document.createElement('div');
+  vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;'
+    + 'background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 38%,rgba(0,0,0,' + (P.vignette * 0.55).toFixed(2) + ') 74%,rgba(0,0,0,' + P.vignette.toFixed(2) + ') 100%)';
+  document.body.appendChild(vig);
+
+  stage.__panoMode = { tex, env, room, vig };
+  return stage.__panoMode;
+}
+
 /* ---------------------------------------------------------------- mount */
 
 export async function mountOffice(stage) {
@@ -1313,12 +1785,33 @@ export async function mountOffice(stage) {
   stage.office = room;
 
   applyLighting(stage, models.hdri);
+  // A warm fill on the face only. The room's key comes from the cove at the side, so
+  // the features sit in half light; the character talks, and the face is what the
+  // viewer looks at. The light is parented to the figure so it follows her when she
+  // walks, and it throws no shadow: this is a portrait fill, not another room light.
+  const faceFill = new THREE.SpotLight(0xffead9, 0.15, 4.0, 0.34, 0.9, 2);
+  faceFill.castShadow = false;
+  const faceTarget = new THREE.Object3D();
+  faceTarget.position.set(0, 1.47, 0.05);
+  faceFill.position.set(0.86, 1.60, 0.44);
+  faceFill.target = faceTarget;
+  const attachFaceFill = () => {
+    const av = stage.avatar;
+    if (!av) { setTimeout(attachFaceFill, 400); return; }
+    if (faceFill.parent === av) return;
+    av.add(faceFill);
+    av.add(faceTarget);
+    stage.faceFill = faceFill;
+  };
+  attachFaceFill();
   if (typeof stage.enableRoomNavigation === 'function') {
     stage.enableRoomNavigation({
       center: { x: LAYOUT.home.x, y: 1.42, z: LAYOUT.home.z },
       bounds: { minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08 },
       obstacles: [
         { minX: -0.48, maxX: 1.30, minZ: -2.10, maxZ: -0.76 },
+        // the chair only, so it does not wall off the floor in front of the desk
+        { minX: 0.36, maxX: 0.96, minZ: -0.86, maxZ: -0.26 },
         { minX: -2.98, maxX: -1.68, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 2.42, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 3.82, minZ: -1.84, maxZ: 0.58 }
@@ -1327,7 +1820,33 @@ export async function mountOffice(stage) {
       maxDistance: 11.5
     });
   }
+  // The photograph was shot from one spot in the middle of the room; the modelled
+  // room opens from the same idea instead of the old wide establishing shot. At eye
+  // height, a few steps back from the desk, the character reads at phone size and
+  // the desk and the shelves stay in frame. nav.initial carries it too, so the
+  // reset button returns here rather than to the old wide view.
+  const nav = stage.roomNav;
+  if (nav) {
+    nav.target.set(LAYOUT.home.x, 1.10, LAYOUT.home.z);
+    nav.yaw = 0;
+    nav.pitch = 0.125;
+    nav.distance = 3.6;
+    nav.initial = { yaw: 0, pitch: 0.125, distance: 3.6 };
+    stage.resetRoomView?.();
+  }
+
   stage.officeReady = true;
+  if (ROOM_MODE === 'pano') {
+    applyPanoramaMode(stage, room).catch((e) => console.warn('[room] panorama failed', e));
+  } else if (!document.getElementById('room-vignette')) {
+    // The photograph came with its own falloff at the edges; the modelled room needs
+    // a gentler version of it to keep the same dark, warm mood on a phone screen.
+    const vig = document.createElement('div');
+    vig.id = 'room-vignette';
+    vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;'
+      + 'background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 40%,rgba(0,0,0,0.16) 76%,rgba(0,0,0,0.36) 100%)';
+    document.body.appendChild(vig);
+  }
   return room;
 }
 

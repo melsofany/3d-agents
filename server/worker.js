@@ -481,6 +481,84 @@ async function jinaSearch(query) {
   return results.length ? { results, engine: 'jina-bing' } : { error: 'jina_empty' };
 }
 
+/* ------------------------------------------------------------------ frame */
+
+// The agent's live screen lives on the agents dashboard, which wants its own
+// token. A token compiled into a public app is not a secret, so the app never
+// sees one: it asks this route, and this route asks the dashboard.
+const SCREEN_HOST = 'https://alkhedivi-agents.onrender.com';
+const SCREEN_SLUGS = new Set(['noor', 'siraj', 'rased', 'hazem', 'haris', 'rezq', 'amin', 'main']);
+const frameCache = new Map();   // slug -> { at, body, type }
+
+async function handleFrame(url, env) {
+  const slug = String(url.searchParams.get('slug') || 'main').toLowerCase();
+  if (!SCREEN_SLUGS.has(slug)) return json({ error: 'unknown_slug' }, 400, env);
+  const token = env.SCREEN_TOKEN;
+  if (!token) return json({ error: 'screen_token_missing' }, 503, env);
+
+  // ?meta=1 answers the small question first: is there a frame, or only a step?
+  // It is what lets the app decide between the picture and the status panel
+  // without downloading a JPEG it will not use.
+  if (url.searchParams.get('meta')) {
+    const cachedMeta = frameCache.get('meta:' + slug);
+    if (cachedMeta && Date.now() - cachedMeta.at < 300) return json(cachedMeta.body, 200, env);
+    let mr;
+    try {
+      mr = await fetch(`${SCREEN_HOST}/api/instinct/screen/${slug}.json`, {
+        headers: { Authorization: `Bearer ${token}`, 'x-instinct-token': token, 'Cache-Control': 'no-store' }
+      });
+    } catch (e) {
+      return json({ error: 'screen_unreachable' }, 502, env);
+    }
+    if (mr.status === 404) return json({ has: false, fresh: false, step: '' }, 200, env);
+    if (!mr.ok) return json({ error: 'screen_' + mr.status }, 502, env);
+    const meta = await mr.json().catch(() => ({}));
+    const out = {
+      slug,
+      name: String(meta.name || '').slice(0, 40),
+      has: !!meta.has,
+      fresh: !!meta.fresh,
+      step: String(meta.step || '').slice(0, 200),
+      at: String(meta.at || ''),
+      ts: Number(meta.ts) || 0
+    };
+    frameCache.set('meta:' + slug, { at: Date.now(), body: out });
+    if (frameCache.size > 24) frameCache.delete(frameCache.keys().next().value);
+    return json(out, 200, env);
+  }
+
+  const hit = frameCache.get(slug);
+  // a burst of viewers on the same agent is one dashboard call, not twenty
+  if (hit && Date.now() - hit.at < 250) {
+    return new Response(hit.body, {
+      status: 200,
+      headers: { ...cors(env), 'Content-Type': hit.type, 'Cache-Control': 'no-store' }
+    });
+  }
+
+  let res;
+  try {
+    res = await fetch(`${SCREEN_HOST}/api/instinct/screen/${slug}.png`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'x-instinct-token': token,
+        'Cache-Control': 'no-store'
+      }
+    });
+  } catch (e) {
+    return json({ error: 'screen_unreachable' }, 502, env);
+  }
+  if (!res.ok) return json({ error: 'screen_' + res.status }, 502, env);
+  const type = res.headers.get('content-type') || 'image/png';
+  const body = await res.arrayBuffer();
+  frameCache.set(slug, { at: Date.now(), body, type });
+  if (frameCache.size > 24) frameCache.delete(frameCache.keys().next().value);
+  return new Response(body, {
+    status: 200,
+    headers: { ...cors(env), 'Content-Type': type, 'Cache-Control': 'no-store' }
+  });
+}
+
 async function handleScreen(request, url, env) {
   const t0 = Date.now();
   let query = '';
@@ -717,6 +795,7 @@ export default {
       if (url.pathname === '/activity') return await handleActivity(request, url, env);
       if (url.pathname === '/screen') return await handleScreen(request, url, env);
       if (url.pathname === '/task') return await handleTask(request, url, env, store);
+      if (url.pathname === '/frame') return await handleFrame(url, env);
       // A GET, so it sits above the POST-only guard.
       if (url.pathname === '/chat/reply' && request.method === 'GET') return await handleChatReply(url, env, store);
       if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, env);

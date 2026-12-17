@@ -52,6 +52,40 @@ export function setBridgeToken(value) {
   } catch (e) { /* ignore */ }
 }
 
+/**
+ * The agent's live screen, as an image blob.
+ *
+ * The dashboard's frame endpoint needs its own token, and a token in the public
+ * app is not a secret. So the app asks our backend (/frame?slug=...), which holds
+ * the token in its environment and returns the bytes. Same auth as every other
+ * data route here.
+ */
+export async function fetchAgentScreen(slug) {
+  const base = apiBase();
+  const s = encodeURIComponent(slug);
+  const metaRes = await fetch(base + '/frame?slug=' + s + '&meta=1', { cache: 'no-store', headers: authHeaders() });
+  if (!metaRes.ok) throw new Error('meta_' + metaRes.status);
+  const meta = await metaRes.json();
+  // a real frame wins; otherwise the last step, so the screen shows work in
+  // progress instead of a black rectangle while nothing is being captured
+  // A frame that is a few minutes old is still the truth about what the agent last
+  // did: show it, with its age, instead of falling back to an empty screen.
+  if (meta.has) {
+    const imgRes = await fetch(base + '/frame?slug=' + s, { cache: 'no-store', headers: authHeaders() });
+    if (imgRes.ok) {
+      return {
+        kind: 'frame',
+        blob: await imgRes.blob(),
+        name: meta.name,
+        ageMs: meta.ts ? Math.max(0, Date.now() - meta.ts) : 0,
+        fresh: !!meta.fresh
+      };
+    }
+  }
+  if (meta.step) return { kind: 'step', name: meta.name, step: meta.step };
+  return { kind: 'stopped' };
+}
+
 export function authHeaders() {
   const token = bridgeToken();
   return token ? { Authorization: 'Bearer ' + token } : {};
