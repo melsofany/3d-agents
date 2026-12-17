@@ -100,6 +100,43 @@ const VIEWS = {
 // themselves, which makes GLTFLoader throw while it looks up an image that is not
 // there. Every material is replaced with a photographic one anyway, so the
 // references are stripped from the JSON chunk before parsing.
+
+// A blank canvas for ten seconds reads as broken on a phone, so the page paints
+// its own progress bar and takes it away on the first frame.
+const LOADER = { done: 0, total: 33, el: null, bar: null, label: null };
+function makeLoader() {
+  if (LOADER.el) return;
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;inset:0;background:#0a0908;display:flex;flex-direction:column;' +
+    'align-items:center;justify-content:center;gap:14px;font:15px system-ui,sans-serif;color:#cdbfa8;z-index:10';
+  const label = document.createElement('div');
+  label.textContent = 'تجهيز الأوضة… 0%';
+  const track = document.createElement('div');
+  track.style.cssText = 'width:220px;height:3px;background:#241f1a;border-radius:2px;overflow:hidden';
+  const bar = document.createElement('div');
+  bar.style.cssText = 'width:0%;height:100%;background:#b08d57;transition:width .2s';
+  track.appendChild(bar);
+  el.appendChild(label);
+  el.appendChild(track);
+  document.body.appendChild(el);
+  LOADER.el = el; LOADER.bar = bar; LOADER.label = label;
+}
+function bump(n) {
+  LOADER.done += (n || 1);
+  if (!LOADER.el) return;
+  const pct = Math.min(99, Math.round((LOADER.done / LOADER.total) * 100));
+  LOADER.bar.style.width = pct + '%';
+  LOADER.label.textContent = 'تجهيز الأوضة… ' + pct + '%';
+}
+function clearLoader() {
+  if (!LOADER.el) return;
+  const el = LOADER.el;
+  el.style.transition = 'opacity .4s';
+  el.style.opacity = '0';
+  setTimeout(() => el.remove(), 450);
+  LOADER.el = null;
+}
+
 function stripTextures(buf) {
   const dv = new DataView(buf);
   const jsonLen = dv.getUint32(12, true);
@@ -154,6 +191,7 @@ function loadTexture(path, srgb) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 8;
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      bump(1);
       resolve(t);
     }, undefined, reject);
   });
@@ -502,9 +540,10 @@ function addLights(scene) {
 }
 
 export async function mount() {
+  makeLoader();
   const canvas = document.getElementById('room');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -555,6 +594,7 @@ export async function mount() {
         if (isFinite(vis.min.y)) pivot.position.y = -vis.min.y;
       }
       scene.add(pivot);
+      bump(1);
       report.models[key] = {
         size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)],
         pos: where ? where.pos : null
@@ -583,6 +623,7 @@ export async function mount() {
         });
       }
       scene.add(pivot);
+      bump(1);
       report.models[key] = { size: [+size.x.toFixed(2), +size.y.toFixed(2), +size.z.toFixed(2)], pos: cfg.pos, scan: cfg.file };
       resolve(pivot);
     }, undefined, reject);
@@ -667,6 +708,7 @@ export async function mount() {
     holder.position.set(-1.55, deskTop + 0.004, -1.62);
     holder.rotation.y = Math.PI;
     scene.add(holder);
+    bump(1);
   } catch (e) { window.__laptopErr = String(e && e.message || e); }
 
   // Ground-truth occlusion. Kept behind a guard: if the pass is missing or the
@@ -702,6 +744,7 @@ export async function mount() {
     clock.getDelta();
     if (composer) composer.render();
     else renderer.render(scene, camera);
+    if (frames === 1) clearLoader();
     if (animate || frames++ < 4) requestAnimationFrame(frame);
   }
   frame();
