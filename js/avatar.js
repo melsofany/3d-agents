@@ -2173,11 +2173,12 @@ export class AvatarStage {
     if (tongueBone) {
       const tongue = new THREE.Group();
       const tm = new THREE.Mesh(
-        new THREE.SphereGeometry(width * 0.30, 14, 10),
-        new THREE.MeshStandardMaterial({ color: 0x8d4450, roughness: 0.45, metalness: 0 })
+        new THREE.SphereGeometry(width * 0.15, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0x7d3a45, roughness: 0.5, metalness: 0 })
       );
-      tm.scale.set(1, 0.34, 1.35);
-      tm.position.set(0, -width * 0.02, width * 0.26);
+      // small and low, tucked behind the lower teeth: a tongue that fills the mouth hides them
+      tm.scale.set(1, 0.26, 1.25);
+      tm.position.set(0, -width * 0.10, width * 0.34);
       tongue.add(tm);
       place(tongue, tongueBone);
       this.tongueGroup = tongue;
@@ -2220,7 +2221,7 @@ export class AvatarStage {
     });
     for (const b of fb.tongue) apply(b, FACE_BONE_AXIS, acc.tongue * FACE_BONE_GAIN.tongue);
     if (this.tongueGroup) {
-      const lift = Math.min(1, this.lipLevel) * 0.16 + acc.tongue * 0.10;
+      const lift = Math.min(1, this.lipLevel) * 0.05 + acc.tongue * 0.16;
       this.tongueGroup.rotation.x = (this.tongueRest ? this.tongueRest.x : 0) - lift;
     }
   }
