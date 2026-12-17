@@ -610,22 +610,38 @@ export async function mount() {
     const x0 = sb.min.x + 0.14, x1 = sb.max.x - 0.10;
     const zc = (sb.min.z + sb.max.z) / 2 + 0.04;
     let k = 0;
-    for (const y of levels) {
+    const mat = () => new THREE.MeshStandardMaterial({ color: palette[k++ % palette.length], roughness: 0.88, metalness: 0 });
+    for (let li = 0; li < levels.length; li++) {
+      const y = levels[li];
       let x = x0;
+      const stackAt = li === 1 ? x0 + 0.42 : li === 3 ? x0 + 0.7 : null;
       while (x < x1 - 0.05) {
-        const w = 0.018 + Math.random() * 0.03;
-        const h = 0.16 + Math.random() * 0.11;
-        const d = 0.15 + Math.random() * 0.045;
-        const spine = new THREE.Mesh(
-          new THREE.BoxGeometry(w, h, d),
-          new THREE.MeshStandardMaterial({ color: palette[k++ % palette.length], roughness: 0.88, metalness: 0 })
-        );
-        spine.position.set(x + w / 2, y + h / 2, zc + (Math.random() - 0.5) * 0.012);
-        spine.rotation.y = (Math.random() - 0.5) * 0.03;
+        if (stackAt !== null && Math.abs(x - stackAt) < 0.06) {
+          let yy = y;
+          for (let st = 0; st < 3; st++) {
+            const bw = 0.17 - st * 0.012, bh = 0.026, bd = 0.115 + Math.random() * 0.02;
+            const flat = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat());
+            flat.position.set(x + bw / 2, yy + bh / 2, zc);
+            flat.rotation.y = (Math.random() - 0.5) * 0.14;
+            flat.castShadow = true; flat.receiveShadow = true;
+            scene.add(flat);
+            yy += bh + 0.0015;
+          }
+          x += 0.21;
+          continue;
+        }
+        const w = 0.016 + Math.random() * 0.028;
+        const h = 0.15 + Math.random() * 0.13;
+        const d = 0.145 + Math.random() * 0.05;
+        const spine = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat());
+        const lean = k % 11 === 0 ? (Math.random() < 0.5 ? 0.15 : -0.15) : (Math.random() - 0.5) * 0.02;
+        spine.position.set(x + w / 2, y + h / 2, zc + (Math.random() - 0.5) * 0.01);
+        spine.rotation.z = lean;
+        spine.rotation.y = (Math.random() - 0.5) * 0.02;
         spine.castShadow = true; spine.receiveShadow = true;
         scene.add(spine);
-        x += w + 0.003;
-        if (k % 9 === 0) x += 0.02;               // an occasional gap
+        x += w + 0.0028;
+        if (k % 9 === 0) x += 0.018;               // an occasional gap
       }
     }
   } catch (e) { window.__bookErr = String(e && e.message || e); }
