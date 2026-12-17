@@ -72,6 +72,8 @@ const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
 // tongue, all with real skin weights. These coefficients turn the same viseme
 // weights the morphs use into small rotations of those bones, so a mouth shapes the
 // vowels and consonants instead of only opening and closing.
+// off: rotating this rig's lip bones tears the mouth shape
+const FACE_BONE_VISEMES = false;
 const FACE_BONE_GAIN = { jaw: 0.48, upperLip: 0.42, lowerLip: 0.34, spread: 0.40, pucker: 0.45, puckerIn: 0.55, tongue: 0.32 };
 const VISEME_BONES = {
   viseme_sil: {},
@@ -2098,7 +2100,10 @@ export class AvatarStage {
       }
     }
 
-    if (this.faceBones) this.#updateFaceBones();
+    // The lip, corner and tongue bones on this rig break the mouth into a twisted
+    // shape when they rotate, so they stay still: the jaw alone opens and closes it,
+    // and the teeth and cavity keep the inside from reading as a hole.
+    if (this.faceBones && FACE_BONE_VISEMES) this.#updateFaceBones();
   }
 
   // A rig with no blendshapes and no modelled mouth interior shows a black hole the
