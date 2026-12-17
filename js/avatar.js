@@ -1984,12 +1984,12 @@ export class AvatarStage {
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      _e.set(breath, g.lean * 0.5 + sway * 0.34, sway * 0.32, 'YXZ');
+      _e.set(breath, g.lean * 0.5 + sway * 0.10, sway * 0.10, 'YXZ');
       spine.quaternion.multiply(_q3.setFromEuler(_e));
     }
     const chest = this.bones['Bip01_Spine2'];
     if (chest) {
-      _e.set(-breath * 0.5, sway * 0.22, 0, 'YXZ');
+      _e.set(-breath * 0.5, sway * 0.06, 0, 'YXZ');
       chest.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
