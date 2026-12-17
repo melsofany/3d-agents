@@ -467,7 +467,7 @@ function buildWindow(scene, tex) {
 }
 
 function addLights(scene) {
-  const hemi = new THREE.HemisphereLight(0xcfc0ad, 0x40332a, 2.4);
+  const hemi = new THREE.HemisphereLight(0xcfc0ad, 0x40332a, 2.7);
   scene.add(hemi);
 
   // The ceiling coves are the room's own light: three warm points under the slab.
@@ -479,7 +479,7 @@ function addLights(scene) {
   }
 
   // Daylight through the window, from the left wall.
-  const sun = new THREE.DirectionalLight(0xcfe0ff, 1.6);
+  const sun = new THREE.DirectionalLight(0xcfe0ff, 0.75);
   sun.position.set(-5, 3.2, 1.5);
   sun.target.position.set(0.5, 0.8, -0.5);
   sun.castShadow = true;
@@ -489,6 +489,7 @@ function addLights(scene) {
   sun.shadow.camera.top = 6;
   sun.shadow.camera.bottom = -6;
   sun.shadow.bias = -0.0006;
+  sun.shadow.radius = 6;
   scene.add(sun, sun.target);
 
   // Kept gentle and pulled away from the wall: at full strength it burned a warm
@@ -634,6 +635,12 @@ export async function mount() {
     lap.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     const lb = new THREE.Box3().setFromObject(lap.scene);
     const ls = lb.getSize(new THREE.Vector3());
+    lap.scene.traverse((o) => {
+      if (o.isMesh && o.material && o.material.color) {
+        o.material.color.multiplyScalar(0.62);
+        o.material.roughness = Math.max(0.55, o.material.roughness || 0.5);
+      }
+    });
     const deskTop = new THREE.Box3().setFromObject(scene.getObjectByName('desk')).max.y;
     const holder = new THREE.Group();
     lap.scene.position.x -= (lb.min.x + lb.max.x) / 2;
