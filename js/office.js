@@ -1195,49 +1195,7 @@ function buildMonitor(stage) {
   };
   // No sheen and no vignette over the picture: they read as haze, and they are
   // what made the screen look dim and unreadable at phone size.
-  stage.screenMesh = screen;
-  g.add(screen);
 
-  // Glass over the panel: a diagonal reflection of the room and a soft vignette at
-  // the edges. A bare canvas texture reads as a bright rectangle pasted on the
-  // bezel; these two cost a plane each and make it read as a lit display.
-  const mkGrad = (w, h, draw) => {
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    draw(cv.getContext('2d'), w, h);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  const sheenTex = mkGrad(64, 64, (c, w, h) => {
-    const gr = c.createLinearGradient(0, h, w, 0);
-    gr.addColorStop(0.0, 'rgba(255,255,255,0)');
-    gr.addColorStop(0.30, 'rgba(240,246,255,0.05)');
-    gr.addColorStop(0.44, 'rgba(240,246,255,0.15)');
-    gr.addColorStop(0.60, 'rgba(240,246,255,0.035)');
-    gr.addColorStop(1.0, 'rgba(255,255,255,0)');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-  });
-  const sheen = new THREE.Mesh(
-    new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
-  );
-  sheen.position.set(0, lift + panelH / 2, 0.0092);
-  g.add(sheen);
-
-  const vigTex = mkGrad(128, 128, (c, w, h) => {
-    const gr = c.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w * 0.62);
-    gr.addColorStop(0, 'rgba(0,0,0,0)');
-    gr.addColorStop(0.72, 'rgba(0,0,0,0.06)');
-    gr.addColorStop(1, 'rgba(0,0,0,0.30)');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-  });
-  const vignette = new THREE.Mesh(
-    new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: vigTex, transparent: true, depthWrite: false, toneMapped: false })
-  );
-  vignette.position.set(0, lift + panelH / 2, 0.0094);
-  g.add(vignette);
   stage.screenMesh = screen;
 
   const led = new THREE.Mesh(
