@@ -68,9 +68,19 @@ export async function fetchAgentScreen(slug) {
   const meta = await metaRes.json();
   // a real frame wins; otherwise the last step, so the screen shows work in
   // progress instead of a black rectangle while nothing is being captured
-  if (meta.has && meta.fresh) {
+  // A frame that is a few minutes old is still the truth about what the agent last
+  // did: show it, with its age, instead of falling back to an empty screen.
+  if (meta.has) {
     const imgRes = await fetch(base + '/frame?slug=' + s, { cache: 'no-store', headers: authHeaders() });
-    if (imgRes.ok) return { kind: 'frame', blob: await imgRes.blob(), name: meta.name };
+    if (imgRes.ok) {
+      return {
+        kind: 'frame',
+        blob: await imgRes.blob(),
+        name: meta.name,
+        ageMs: meta.ts ? Math.max(0, Date.now() - meta.ts) : 0,
+        fresh: !!meta.fresh
+      };
+    }
   }
   if (meta.step) return { kind: 'step', name: meta.name, step: meta.step };
   return { kind: 'stopped' };

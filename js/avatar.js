@@ -1326,6 +1326,7 @@ export class AvatarStage {
       this.feedImage = img;
       this.feedKind = 'frame';
       this.feedStep = '';
+      this.feedAgeMs = next.ageMs || 0;
       this.#drawFeedFrame(true);
       return;
     }
@@ -1458,6 +1459,14 @@ export class AvatarStage {
     c.fillStyle = '#dfe8fb';
     c.font = `bold 24px ${FONT}`;
     c.fillText(this.feedName, W - 50, H - 28);
+    const age = this.feedAgeMs || 0;
+    if (age > 90000) {
+      const mins = Math.round(age / 60000);
+      const when = mins >= 60 ? `${Math.round(mins / 60)} س` : `${mins} د`;
+      c.fillStyle = '#e0c86a';
+      c.font = `20px ${FONT}`;
+      c.fillText(`آخر تحديث قبل ${when}`, W - 50, H - 6);
+    }
   }
 
   stopShotLoop() {
