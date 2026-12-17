@@ -43,6 +43,8 @@ const BROW_INNER = 'AK_03_BrowInnerUp';
 const MOUTH_FROWN = ['AK_30_MouthFrownLeft', 'AK_31_MouthFrownRight'];
 const MOUTH_PRESS = ['AK_36_MouthPressLeft', 'AK_37_MouthPressRight'];
 const JAW = 'AK_25_JawOpen';
+// Local axis that swings a Rocketbox jaw open (Bip01_MJaw); checked on f015.
+const JAW_BONE_AXIS = new THREE.Vector3(1, 0, 0);
 // The rig carries the 15 Oculus viseme shapes, AA_VI_00_Sil .. AA_VI_14_U, in
 // that exact order. The classifier names map onto them one for one.
 const VISEME_SHAPES = {
@@ -570,6 +572,19 @@ export class AvatarStage {
     }
     for (const b of Object.values(this.bones)) {
       if (b) b.userData.rest = b.quaternion.clone();
+    }
+    // A rig can talk without viseme morphs: Rocketbox carries a jaw bone instead.
+    // Drive that bone from the same open-mouth weight the morphs use, so lip sync
+    // works on both kinds of model.
+    this.jawBone = null;
+    if (!this.morphMap.has(JAW)) {
+      const jaw = this.avatar.getObjectByName('Bip01_MJaw')
+        || this.avatar.getObjectByName('mixamorig:Jaw')
+        || this.avatar.getObjectByName('Jaw');
+      if (jaw) {
+        jaw.userData.rest = jaw.quaternion.clone();
+        this.jawBone = jaw;
+      }
     }
 
     // Expressions ride on the same morph weights the visemes use, but the jaw is
@@ -2013,6 +2028,17 @@ export class AvatarStage {
     // the jaw follows whichever is wider, the loudness or the open-mouth shape;
     // adding them would open the jaw past the model's limit on loud vowels
     const visemeJaw = (talking && OPEN_JAW.has(name)) ? 0.45 * Math.max(conf, 0.5) : 0;
-    this.morphTargets.set(JAW, Math.max(lvl * 0.5, visemeJaw));
+    const jawOpen = Math.max(lvl * 0.5, visemeJaw);
+    this.morphTargets.set(JAW, jawOpen);
+
+    if (this.jawBone) {
+      const rest = this.jawBone.userData.rest || this.jawBone.quaternion;
+      this.jawBone.quaternion.copy(rest);
+      if (jawOpen > 0.002) {
+        this._jawSpin = this._jawSpin || new THREE.Quaternion();
+        this._jawSpin.setFromAxisAngle(JAW_BONE_AXIS, Math.min(1, jawOpen) * 0.42);
+        this.jawBone.quaternion.multiply(this._jawSpin);
+      }
+    }
   }
 }
