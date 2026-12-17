@@ -186,7 +186,7 @@ const SCANS = {
   plant: { file: 'scan/potted_plant_04_1k.gltf', pos: [2.55, 0, 2.05], ry: 0.4, scale: 2.8 },
   chair: { file: 'scan/modern_arm_chair_01_2k.gltf', pos: [-1.55, 0, -0.85], ry: Math.PI },
   clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true },
-  lamp: { file: 'scan/desk_lamp_arm_01_1k.gltf', pos: [-0.62, 0.83, -2.12], ry: -1.1 }
+  lamp: { file: 'scan/desk_lamp_arm_01_1k.gltf', pos: [-0.62, 0.83, -2.12], ry: -1.1, graphite: true }
 };
 
 const loader = new GLTFLoader();
@@ -621,6 +621,24 @@ export async function mount() {
       pivot.position.set(...cfg.pos);
       pivot.rotation.y = cfg.ry || 0;
       if (cfg.scale) pivot.scale.setScalar(cfg.scale);
+      // The scan ships in a bright orange; a graphite body with a warm shade
+      // reads as an office lamp instead of a colour accent.
+      if (cfg.graphite) {
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const name = o.material.name || '';
+          if (/light/i.test(name)) {
+            o.material.color.setHex(0xffe0b0);
+            o.material.emissive = new THREE.Color(0xffd39a);
+            o.material.emissiveIntensity = 1.4;
+          } else {
+            o.material.color.setHex(0x2a2b2d);
+            o.material.roughness = 0.55;
+            o.material.metalness = 0.55;
+          }
+          o.material.needsUpdate = true;
+        });
+      }
       if (cfg.dress) {
         gltf.scene.traverse((o) => {
           if (o.isMesh) {
