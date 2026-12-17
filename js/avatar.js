@@ -72,7 +72,7 @@ const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
 // tongue, all with real skin weights. These coefficients turn the same viseme
 // weights the morphs use into small rotations of those bones, so a mouth shapes the
 // vowels and consonants instead of only opening and closing.
-const FACE_BONE_GAIN = { jaw: 0.42, upperLip: 0.42, lowerLip: 0.34, spread: 0.40, pucker: 0.45, puckerIn: 0.55, tongue: 0.32 };
+const FACE_BONE_GAIN = { jaw: 0.48, upperLip: 0.42, lowerLip: 0.34, spread: 0.40, pucker: 0.45, puckerIn: 0.55, tongue: 0.32 };
 const VISEME_BONES = {
   viseme_sil: {},
   viseme_PP: { pucker: 0.25 },
@@ -2083,7 +2083,7 @@ export class AvatarStage {
     // an open vowel should reach most of the jaw's travel, not a token 0.45 of it;
     // the jaw used to open about eleven degrees, which read as a slit rather than a mouth
     const visemeJaw = (talking && OPEN_JAW.has(name))
-      ? (name === 'viseme_aa' ? 0.92 : 0.62) * Math.max(conf, 0.6)
+      ? (name === 'viseme_aa' ? 1.0 : 0.66) * Math.max(conf, 0.6)
       : 0;
     const jawOpen = Math.max(lvl * 0.5, visemeJaw);
     this.morphTargets.set(JAW, jawOpen);
@@ -2131,17 +2131,25 @@ export class AvatarStage {
     const cavityMat = new THREE.MeshStandardMaterial({
       color: 0x2b0d12, roughness: 0.85, metalness: 0, side: THREE.DoubleSide
     });
-    const r = width * 0.48;
-    const band = (h, y) => {
-      const g = new THREE.CylinderGeometry(r, r, h, 18, 1, true, -0.62, 1.24);
-      const m = new THREE.Mesh(g, teethMat);
-      m.position.set(0, y, -r + width * 0.16);
-      return m;
+    const r = width * 0.42;
+    // a row of separate teeth on an arc reads as teeth; one curved band read as a strip
+    const row = (count, h, y, spread, front) => {
+      const g = new THREE.Group();
+      const w = (2 * r * Math.sin(spread / 2)) / count * 0.82;
+      const geo = new THREE.BoxGeometry(w, h, width * 0.06);
+      for (let i = 0; i < count; i++) {
+        const a = count === 1 ? 0 : -spread / 2 + (spread * i) / (count - 1);
+        const m = new THREE.Mesh(geo, teethMat);
+        m.position.set(r * Math.sin(a), y, r * Math.cos(a) - r + front);
+        m.rotation.y = a;
+        g.add(m);
+      }
+      return g;
     };
     const upper = new THREE.Group();
-    upper.add(band(width * 0.20, width * 0.06));
+    upper.add(row(8, width * 0.22, width * 0.05, 1.30, width * 0.12));
     const lower = new THREE.Group();
-    lower.add(band(width * 0.17, -width * 0.06));
+    lower.add(row(6, width * 0.18, -width * 0.06, 1.06, width * 0.12));
     const cavity = new THREE.Group();
     const cg = new THREE.SphereGeometry(width * 0.44, 16, 12);
     const cm = new THREE.Mesh(cg, cavityMat);
@@ -2160,6 +2168,22 @@ export class AvatarStage {
     place(upper, head);
     place(lower, jaw);
     this.mouthParts = [cavity, upper, lower];
+    // the tongue sits on its own bone, so it lifts with the jaw and can follow the voice
+    const tongueBone = this.avatar.getObjectByName('Bip01_MTongue');
+    if (tongueBone) {
+      const tongue = new THREE.Group();
+      const tm = new THREE.Mesh(
+        new THREE.SphereGeometry(width * 0.30, 14, 10),
+        new THREE.MeshStandardMaterial({ color: 0x8d4450, roughness: 0.45, metalness: 0 })
+      );
+      tm.scale.set(1, 0.34, 1.35);
+      tm.position.set(0, -width * 0.02, width * 0.26);
+      tongue.add(tm);
+      place(tongue, tongueBone);
+      this.tongueGroup = tongue;
+      this.tongueRest = tongue.rotation.clone();
+      this.mouthParts.push(tongue);
+    }
   }
 
   // The bone-side of a viseme: the same blended weights the morphs use, summed per
@@ -2195,5 +2219,9 @@ export class AvatarStage {
       }
     });
     for (const b of fb.tongue) apply(b, FACE_BONE_AXIS, acc.tongue * FACE_BONE_GAIN.tongue);
+    if (this.tongueGroup) {
+      const lift = Math.min(1, this.lipLevel) * 0.16 + acc.tongue * 0.10;
+      this.tongueGroup.rotation.x = (this.tongueRest ? this.tongueRest.x : 0) - lift;
+    }
   }
 }
