@@ -60,14 +60,20 @@ export function setBridgeToken(value) {
  * the token in its environment and returns the bytes. Same auth as every other
  * data route here.
  */
-export async function fetchAgentFrame(slug) {
+export async function fetchAgentScreen(slug) {
   const base = apiBase();
-  const res = await fetch(base + '/frame?slug=' + encodeURIComponent(slug), {
-    cache: 'no-store',
-    headers: authHeaders()
-  });
-  if (!res.ok) throw new Error('frame_' + res.status);
-  return await res.blob();
+  const s = encodeURIComponent(slug);
+  const metaRes = await fetch(base + '/frame?slug=' + s + '&meta=1', { cache: 'no-store', headers: authHeaders() });
+  if (!metaRes.ok) throw new Error('meta_' + metaRes.status);
+  const meta = await metaRes.json();
+  // a real frame wins; otherwise the last step, so the screen shows work in
+  // progress instead of a black rectangle while nothing is being captured
+  if (meta.has && meta.fresh) {
+    const imgRes = await fetch(base + '/frame?slug=' + s, { cache: 'no-store', headers: authHeaders() });
+    if (imgRes.ok) return { kind: 'frame', blob: await imgRes.blob(), name: meta.name };
+  }
+  if (meta.step) return { kind: 'step', name: meta.name, step: meta.step };
+  return { kind: 'stopped' };
 }
 
 export function authHeaders() {

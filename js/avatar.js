@@ -1255,48 +1255,88 @@ export class AvatarStage {
   }
 
   /**
-   * Follow a live frame source on the monitor.
+   * Follow an agent's live screen.
    *
-   * `fetchFrame` is an async function that returns an image Blob. The next request
-   * is scheduled only after the previous one has settled, so a slow network never
-   * stacks requests; the tab being hidden pauses it; and after two failures in a
-   * row the screen says the feed is stopped instead of showing a stale frame.
+   * `fetchState` is async and answers one of three things, which are the three
+   * layers the monitor can show:
+   *   { kind: 'frame', blob }        a real capture -> the picture
+   *   { kind: 'step', name, step }   no capture, but the agent is working -> a status panel
+   *   { kind: 'stopped' }            nothing at all -> the calm stopped state
+   *
+   * One request at a time: the next one is scheduled only after the previous has
+   * settled, so a slow network never stacks requests, and a hidden tab pauses it.
+   * Going up to a frame is immediate; dropping down a layer waits for a second
+   * answer, so one lost request never blanks a working screen.
    */
-  startFrameFeed(fetchFrame, { everyMs = 1000, label = '' } = {}) {
+  startFrameFeed(fetchState, { everyMs = 1000, name = '' } = {}) {
     this.stopFrameFeed();
-    if (typeof fetchFrame !== 'function' || !this.screenCtx) return false;
+    if (typeof fetchState !== 'function' || !this.screenCtx) return false;
     this.feedOn = true;
     this.feedFails = 0;
-    this.feedLive = true;
-    this.feedLabel = label || '';
+    this.feedDown = 0;
+    this.feedKind = '';
+    this.feedName = name || '';
+    this.feedStep = '';
     const step = async () => {
       if (!this.feedOn) return;
       if (typeof document !== 'undefined' && document.hidden) {
         this.feedTimer = setTimeout(step, everyMs);
         return;
       }
+      let next;
       try {
-        const blob = await fetchFrame();
-        const objUrl = URL.createObjectURL(blob);
-        const img = new Image();
-        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = objUrl; });
-        if (this.feedObjectUrl) URL.revokeObjectURL(this.feedObjectUrl);
-        this.feedObjectUrl = objUrl;
-        this.feedImage = img;
+        next = await fetchState();
         this.feedFails = 0;
-        this.feedLive = true;
-        this.#drawFeedFrame();
       } catch (e) {
         this.feedFails++;
-        if (this.feedFails >= 2 && this.feedLive) {
-          this.feedLive = false;
-          this.#drawFeedFrame();
-        }
+        next = this.feedFails >= 2 ? { kind: 'stopped' } : null;
       }
+      if (next && this.feedOn) await this.#applyFeedState(next);
       if (this.feedOn) this.feedTimer = setTimeout(step, everyMs);
     };
     step();
     return true;
+  }
+
+  async #applyFeedState(next) {
+    const kind = next.kind || 'stopped';
+    const rank = { stopped: 0, step: 1, frame: 2 };
+    const changed = kind !== this.feedKind;
+    if (changed && rank[kind] < rank[this.feedKind || 'stopped']) {
+      // a downgrade has to be confirmed by a second answer before it shows
+      if (++this.feedDown < 2) return;
+    }
+    this.feedDown = 0;
+    if (kind === 'frame' && next.blob) {
+      const objUrl = URL.createObjectURL(next.blob);
+      const img = new Image();
+      try {
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = objUrl; });
+      } catch (e) {
+        URL.revokeObjectURL(objUrl);
+        return;
+      }
+      if (this.feedObjectUrl) URL.revokeObjectURL(this.feedObjectUrl);
+      this.feedObjectUrl = objUrl;
+      this.feedImage = img;
+      this.feedKind = 'frame';
+      this.feedStep = '';
+      this.#drawFeedFrame(true);
+      return;
+    }
+    if (kind === 'step') {
+      const text = next.step || '';
+      if (this.feedKind === 'step' && text === this.feedStep) return;
+      this.feedStep = text;
+      this.feedKind = 'step';
+      if (next.name) this.feedName = next.name;
+      this.#drawFeedStep();
+      return;
+    }
+    if (this.feedKind !== 'stopped') {
+      this.feedKind = 'stopped';
+      this.#drawFeedStopped();
+    }
   }
 
   stopFrameFeed() {
@@ -1308,54 +1348,111 @@ export class AvatarStage {
 
   get showingFeed() { return !!this.feedOn; }
 
-  // The live frame, letterboxed into the panel, with a plain state line when the
-  // feed is down. No spinner, no flicker: the last frame stays until a new one
-  // replaces it, and "stopped" is said once, calmly.
-  #drawFeedFrame() {
+  // Layer 1: the real capture, letterboxed so nothing is cropped.
+  #drawFeedFrame(fresh) {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    c.fillStyle = '#0a0f18';
+    c.fillRect(0, 0, W, H);
+    const img = this.feedImage;
+    if (img) {
+      const k = Math.min(W / img.width, H / img.height);
+      const dw = img.width * k, dh = img.height * k;
+      c.globalAlpha = fresh ? 0.82 : 1;
+      c.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      c.globalAlpha = 1;
+      if (fresh) setTimeout(() => { if (this.feedKind === 'frame') this.#drawFeedFrame(false); }, 90);
+    }
+    this.#drawFeedBadge(true);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // Layer 2: no capture yet, but the agent is mid-step. A work screen, not an off one.
+  #drawFeedStep() {
     const c = this.screenCtx;
     if (!c) return;
     const W = this.screenCanvas.width, H = this.screenCanvas.height;
     const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
-    c.fillStyle = '#0a0f18';
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0b1526');
+    bg.addColorStop(1, '#132540');
+    c.fillStyle = bg;
     c.fillRect(0, 0, W, H);
-    if (this.feedImage) {
-      const img = this.feedImage;
-      const k = Math.min(W / img.width, H / img.height);
-      const dw = img.width * k, dh = img.height * k;
-      c.globalAlpha = this.feedLive ? 1 : 0.35;
-      c.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
-      c.globalAlpha = 1;
-    }
-    if (!this.feedLive) {
-      c.fillStyle = 'rgba(8,12,20,0.72)';
-      const bw = 520, bh = 132, bx = (W - bw) / 2, by = (H - bh) / 2;
-      c.beginPath();
-      if (c.roundRect) { c.roundRect(bx, by, bw, bh, 18); c.fill(); } else { c.fillRect(bx, by, bw, bh); }
-      c.direction = 'rtl';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillStyle = '#ffd9cc';
-      c.font = `bold 40px ${FONT}`;
-      c.fillText('الشاشة واقفة', W / 2, by + 48);
-      c.fillStyle = '#9fb3d1';
-      c.font = `26px ${FONT}`;
-      c.fillText('بستنى الوكيل يبعت صورة جديدة', W / 2, by + 96);
-      c.textAlign = 'right';
-    }
-    if (this.feedLabel) {
-      c.direction = 'rtl';
-      c.textAlign = 'right';
-      c.textBaseline = 'middle';
-      c.fillStyle = 'rgba(8,12,20,0.55)';
-      c.fillRect(W - 260, H - 62, 260, 62);
-      c.fillStyle = this.feedLive ? '#43d18f' : '#e0876a';
-      c.beginPath(); c.arc(W - 34, H - 31, 8, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#dfe8fb';
-      c.font = `bold 26px ${FONT}`;
-      c.fillText(this.feedLabel, W - 56, H - 30);
-      c.textAlign = 'right';
-    }
+    c.fillStyle = 'rgba(255,255,255,0.07)';
+    c.fillRect(0, 0, W, 92);
+    c.fillStyle = '#7aa2ff';
+    c.fillRect(0, 0, W, 7);
+
+    c.direction = 'rtl';
+    c.textBaseline = 'middle';
+    c.textAlign = 'right';
+    c.fillStyle = '#43d18f';
+    c.beginPath(); c.arc(W - 40, 48, 10, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#dfe8fb';
+    c.font = `bold 34px ${FONT}`;
+    c.fillText(this.feedName || 'الوكيل', W - 62, 48);
+    c.fillStyle = '#8fb6ff';
+    c.font = `26px ${FONT}`;
+    c.fillText('شغال دلوقتي', W - 62 - 150, 48);
+
+    c.fillStyle = '#9fb3d1';
+    c.font = `24px ${FONT}`;
+    c.fillText('آخر خطوة', W - 56, 168);
+    c.fillStyle = '#eaf1ff';
+    c.font = `bold 38px ${FONT}`;
+    const lines = this.#wrap(c, this.feedStep || '…', W - 112, 2);
+    let y = 232;
+    for (const l of lines) { c.fillText(l, W - 56, y); y += 52; }
+
+    c.fillStyle = '#6b7f9e';
+    c.font = `22px ${FONT}`;
+    c.fillText('أول ما تيجي صورة من الشغل هتظهر هنا', W - 56, H - 56);
+    this.#drawFeedBadge(false);
     if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // Layer 3: nothing to show. Said plainly, once.
+  #drawFeedStopped() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0a0f18');
+    bg.addColorStop(1, '#121a26');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+    c.direction = 'rtl';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#e0876a';
+    c.font = `bold 42px ${FONT}`;
+    c.fillText('الشاشة واقفة', W / 2, H / 2 - 22);
+    c.fillStyle = '#9fb3d1';
+    c.font = `26px ${FONT}`;
+    c.fillText('مفيش وكيل بيرفع صورة دلوقتي', W / 2, H / 2 + 36);
+    c.textAlign = 'right';
+    this.#drawFeedBadge(false);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // A small name plate so the monitor says whose screen it is, in every layer.
+  #drawFeedBadge(live) {
+    const c = this.screenCtx;
+    if (!c || !this.feedName) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    c.direction = 'rtl';
+    c.textAlign = 'right';
+    c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(8,12,20,0.62)';
+    c.fillRect(W - 250, H - 58, 250, 58);
+    c.fillStyle = live ? '#43d18f' : '#e0c86a';
+    c.beginPath(); c.arc(W - 30, H - 29, 8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#dfe8fb';
+    c.font = `bold 24px ${FONT}`;
+    c.fillText(this.feedName, W - 50, H - 28);
   }
 
   stopShotLoop() {

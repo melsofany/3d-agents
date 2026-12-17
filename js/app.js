@@ -3,12 +3,12 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-17feed1';
+import { AvatarStage } from './avatar.js?v=2026-12-17feed2';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-17feed1';
+import { mountOffice } from './office.js?v=2026-12-17feed2';
 import { AudioCache } from './audiocache.js';
 import {
   apiBase,
@@ -20,13 +20,13 @@ import {
   getTask,
   getActivity,
   searchWeb,
-  fetchAgentFrame,
+  fetchAgentScreen,
   warmUp,
   chatReply,
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-17feed1';
+} from './api.js?v=2026-12-17feed2';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -564,7 +564,7 @@ function startScreenFeed() {
   if (!stage || !stage.startFrameFeed) return;
   const agent = store.getAgent(currentAgentId) || {};
   const slug = SCREEN_SLUG[agent.character] || 'main';
-  stage.startFrameFeed(() => fetchAgentFrame(slug), { everyMs: 1000, label: agent.name || '' });
+  stage.startFrameFeed(() => fetchAgentScreen(slug), { everyMs: 1000, name: agent.name || '' });
 }
 
 function startTaskPolling() {
