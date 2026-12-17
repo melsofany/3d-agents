@@ -1790,29 +1790,50 @@ export class AvatarStage {
     // walking hand the arms back to the clip.
     if (this.mixer && this.regions && this.bindArm && !this.seated && !this.walk) {
       const tt = performance.now() / 1000;
+      // two incommensurate sines: the drift never lands on a beat, so the arms do
+      // not read as a mechanism. A phone cannot tell this from a person shifting.
+      const drift = Math.sin(tt * 0.53) * 0.6 + Math.sin(tt * 1.17) * 0.4;
       const breath = Math.sin(tt * 1.35);
       const talk = Math.min(1, Math.max(0, (this.lipTarget || 0) * 4));
-      // a slow, uneven alternation so the two hands never move together
-      const beat = 0.5 + 0.5 * Math.sin(tt * 1.9);
-      for (const side of ['L', 'R']) {
-        const sign = side === 'L' ? 1 : -1;
-        const clav = this.regions.get(`Bip01_${side}_Clavicle`);
-        const ua = this.regions.get(`Bip01_${side}_UpperArm`);
-        const fa = this.regions.get(`Bip01_${side}_Forearm`);
-        const hand = this.regions.get(`Bip01_${side}_Hand`);
-        if (!clav || !ua || !fa) continue;
-        const gest = talk * (side === 'L' ? beat : 1 - beat);
-        clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`))
-          .multiply(_q3.setFromEuler(_e.set(0, 0, breath * 0.012, 'YXZ')));
-        ua.quaternion.copy(this.bindArm.get(`Bip01_${side}_UpperArm`))
-          .multiply(_q3.setFromEuler(_e.set(
-            sign * (0.82 - gest * 0.14) + breath * 0.012,
-            0,
-            -0.95 + gest * 0.12,
-            'XYZ')));
-        fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
-          .multiply(_q3.setFromEuler(_e.set(0, 0, 0.06 + gest * 0.30, 'XYZ')));
-        if (hand) hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
+      const mode = this.armPose || 'a';
+      if (mode === 'c') {
+        // C: the idle clip's own arms, with only the clavicle channel filtered out.
+        // The clip twists the clavicles up and back, which is what reads as shrugged
+        // and wooden; the rest of the clip pose is left exactly as it ships.
+        for (const side of ['L', 'R']) {
+          const clav = this.regions.get(`Bip01_${side}_Clavicle`);
+          if (clav) clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`));
+        }
+      } else {
+        // A: a relaxed hang. The old pose had the upper arm 47 degrees forward, which
+        // put the hands ~21 cm in front of the hips: that is the wooden look. Here the
+        // arm hangs near vertical (elbow at shoulder width), the elbow is a touch out
+        // and the forearm a little flexed, so the hand rests by the hip ~6 cm forward.
+        // B: A plus a dropped shoulder and an open hand.
+        const openB = mode === 'b';
+        for (const side of ['L', 'R']) {
+          const sign = side === 'L' ? 1 : -1;
+          const clav = this.regions.get(`Bip01_${side}_Clavicle`);
+          const ua = this.regions.get(`Bip01_${side}_UpperArm`);
+          const fa = this.regions.get(`Bip01_${side}_Forearm`);
+          const hand = this.regions.get(`Bip01_${side}_Hand`);
+          if (!clav || !ua || !fa) continue;
+          const gest = talk * (0.5 + 0.5 * Math.sin(tt * 1.9 + (side === 'L' ? 0 : 2.1)));
+          clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`))
+            .multiply(_q3.setFromEuler(_e.set(0, 0, (openB ? -sign * 0.05 : 0) + drift * 0.010, 'XYZ')));
+          ua.quaternion.copy(this.bindArm.get(`Bip01_${side}_UpperArm`))
+            .multiply(_q3.setFromEuler(_e.set(
+              sign * (1.15 - gest * 0.18) + drift * 0.018 + breath * 0.008,
+              0,
+              -0.72 + gest * 0.10 + drift * 0.014,
+              'XYZ')));
+          fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
+            .multiply(_q3.setFromEuler(_e.set(0, 0, 0.20 + gest * 0.26 + drift * 0.025, 'XYZ')));
+          if (hand) {
+            hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`))
+              .multiply(_q3.setFromEuler(_e.set(0, 0, openB ? sign * 0.06 : sign * 0.14, 'XYZ')));
+          }
+        }
       }
     }
 
