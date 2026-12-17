@@ -31,14 +31,16 @@ const LAYOUT = {
   desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
   monitor: { x: 0.50, z: -1.14, ry: 0.10 },
   lamp: { x: 0.92, z: -1.44, ry: -0.25, w: 0.34 },
-  chair: { x: 0.45, z: -1.75, ry: -0.08, w: 0.60 },
+  // The chair belongs in the desk's knee space, on the room side of the monitor,
+  // turned to face the screen: seated, she looks at the display instead of its back.
+  chair: { x: 0.66, z: -0.56, ry: 2.62, w: 0.60 },
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
   plant: { x: 3.20, z: -1.88, ry: 0.5, w: 0.62 },
   shelf: { x: -2.30, z: -1.94, ry: 0, w: 0.92 },
   plantSmall: { x: 0.52, z: -1.16, w: 0.15 },
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
-  home: { x: 0.0, z: -0.20 },
+  home: { x: 0.0, z: 0.02 },
   flag: { x: 0.65, z: -0.96, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
   lounge: { x: 2.52, z: -0.55 }
@@ -229,7 +231,9 @@ function buildReferenceChair() {
     return m;
   };
   box(0.58, 0.12, 0.54, 0, 0.46, 0, leather);
-  const back = box(0.57, 0.76, 0.12, 0, 0.86, -0.24, leather);
+  // a low-back task chair: with her seated facing the desk, a tall back would hide
+  // her completely from the room camera
+  const back = box(0.57, 0.50, 0.12, 0, 0.72, -0.24, leather);
   back.rotation.x = -0.08;
   for (const x of [-0.32, 0.32]) {
     box(0.06, 0.26, 0.06, x, 0.57, 0.02, metal);
@@ -243,6 +247,7 @@ function buildReferenceChair() {
     arm.rotation.y = -a;
   }
   g.position.set(LAYOUT.chair.x, 0, LAYOUT.chair.z);
+  g.rotation.y = LAYOUT.chair.ry || 0;
   return g;
 }
 
@@ -550,7 +555,9 @@ function buildRoom(stage, { models, tex }) {
   stage.chairSpot = {
     x: (chairBox.min.x + chairBox.max.x) / 2,
     z: (chairBox.min.z + chairBox.max.z) / 2,
-    yaw: 0.08
+    // seated facing the desk, so the monitor is in front of her and not behind her,
+    // angled a little toward the room so the camera still finds her face
+    yaw: 2.62
   };
   stage.seatY = Math.min(0.52, Math.max(0.38, chairBox.max.y * 0.62));
 
@@ -1815,6 +1822,7 @@ export async function mountOffice(stage) {
       bounds: { minX: -4.35, maxX: 4.35, minZ: -1.78, maxZ: 7.08 },
       obstacles: [
         { minX: -0.48, maxX: 1.30, minZ: -2.10, maxZ: -0.76 },
+        { minX: 0.10, maxX: 0.80, minZ: -0.90, maxZ: -0.28 },
         { minX: -2.98, maxX: -1.68, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 2.42, minZ: -2.12, maxZ: -1.55 },
         { minX: 1.42, maxX: 3.82, minZ: -1.84, maxZ: 0.58 }
