@@ -103,7 +103,7 @@ const VIEWS = {
 
 // A blank canvas for ten seconds reads as broken on a phone, so the page paints
 // its own progress bar and takes it away on the first frame.
-const LOADER = { done: 0, total: 33, el: null, bar: null, label: null, pct: null };
+const LOADER = { done: 0, total: 34, el: null, bar: null, label: null, pct: null };
 const AR = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const arNum = (n) => String(n).split('').map((c) => AR[+c] || c).join('');
 function makeLoader() {
@@ -185,7 +185,8 @@ const SCANS = {
   table: { file: 'scan/modern_coffee_table_01_2k.gltf', pos: [0.75, 0, 0.6], ry: 0 },
   plant: { file: 'scan/potted_plant_04_1k.gltf', pos: [2.55, 0, 2.05], ry: 0.4, scale: 2.8 },
   chair: { file: 'scan/modern_arm_chair_01_2k.gltf', pos: [-1.55, 0, -0.85], ry: Math.PI },
-  clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true }
+  clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true },
+  lamp: { file: 'scan/desk_lamp_arm_01_1k.gltf', pos: [-0.62, 0.83, -2.12], ry: -2.4 }
 };
 
 const loader = new GLTFLoader();
