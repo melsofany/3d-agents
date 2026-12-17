@@ -1175,7 +1175,7 @@ function buildMonitor(stage) {
 
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false })
+    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false, color: 0xffffff, fog: false })
   );
   screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
