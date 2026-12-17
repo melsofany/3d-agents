@@ -260,10 +260,8 @@ async function openAgent(id) {
       }
     }
     const roomControls = $('#roomControls');
-    const avatarControls = $('#avatarControls');
     const canNavigateRoom = !!stage.roomNav?.enabled;
     if (roomControls) roomControls.hidden = !canNavigateRoom;
-    if (avatarControls) avatarControls.hidden = !canNavigateRoom;
     document.querySelector('.agent-view')?.classList.toggle('room-controls-on', canNavigateRoom);
     el.boot.classList.add('hide');
     setTimeout(() => { el.boot.style.display = 'none'; }, 500);
@@ -1030,62 +1028,9 @@ function wireStageInput() {
   };
   const pointerPair = () => [...pointers.values()].slice(0, 2);
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const movementPad = $('#avatarControls');
-  const movementPointers = new Map();
-  const movementKeys = new Set();
-  const syncMovement = () => {
-    let x = 0, z = 0;
-    for (const move of movementPointers.values()) { x += move.x; z += move.z; }
-    if (movementKeys.has('a')) x -= 1;
-    if (movementKeys.has('d')) x += 1;
-    if (movementKeys.has('w')) z -= 1;
-    if (movementKeys.has('s')) z += 1;
-    stage?.setRoomMovement?.(x, z);
-  };
-
-  movementPad?.addEventListener('pointerdown', (e) => {
-    const button = e.target.closest('button[data-move-x]');
-    if (!button) return;
-    e.preventDefault();
-    button.classList.add('is-active');
-    movementPointers.set(e.pointerId, {
-      button,
-      x: Number(button.dataset.moveX) || 0,
-      z: Number(button.dataset.moveZ) || 0
-    });
-    try { button.setPointerCapture(e.pointerId); } catch (_) {}
-    syncMovement();
-  });
-  const stopMovementPointer = (e) => {
-    const move = movementPointers.get(e.pointerId);
-    if (!move) return;
-    move.button.classList.remove('is-active');
-    movementPointers.delete(e.pointerId);
-    syncMovement();
-  };
-  movementPad?.addEventListener('pointerup', stopMovementPointer);
-  movementPad?.addEventListener('pointercancel', stopMovementPointer);
-  movementPad?.addEventListener('lostpointercapture', stopMovementPointer);
-  window.addEventListener('keydown', (e) => {
-    if ($('#agentView')?.hidden || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    const key = e.key.toLowerCase();
-    if (!['w', 'a', 's', 'd'].includes(key) || !stage?.roomNav?.enabled) return;
-    e.preventDefault();
-    movementKeys.add(key);
-    syncMovement();
-  });
-  window.addEventListener('keyup', (e) => {
-    const key = e.key.toLowerCase();
-    if (!movementKeys.delete(key)) return;
-    syncMovement();
-  });
-  window.addEventListener('blur', () => {
-    movementKeys.clear();
-    for (const move of movementPointers.values()) move.button.classList.remove('is-active');
-    movementPointers.clear();
-    stage?.setRoomMovement?.(0, 0);
-  });
-
+  // Movement is by command now: «روحي هناك» and «اقعدي» walk her about. The
+  // d-pad and WASD were removed at Ahmed's request, so nothing here listens for
+  // them any more.
   canvas.addEventListener('pointerdown', (e) => {
     player.unlock();
     canvas.focus({ preventScroll: true });

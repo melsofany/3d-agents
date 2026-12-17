@@ -873,7 +873,9 @@ export class AvatarStage {
    */
   walkAround({ x = 0.55, z = 0.12, pauseMs = 1600 } = {}) {
     if (!this.ready || !this.clips) return false;
-    if (this.oneShot) return false;
+    // A greeting one-shot runs for the first seconds after the room opens. A command
+    // has to win over it, otherwise «روحي هناك» says she is walking and then does not.
+    if (this.oneShot) this.#endOneShot();
     // Offsets are from her home spot, so a walk keeps her in the same part of the room.
     if (this.roomNav) {
       this.roomNav.moveInput = { x: 0, z: 0 };
