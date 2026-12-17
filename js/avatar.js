@@ -376,6 +376,11 @@ export class AvatarStage {
     this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
     this.screenTexture.colorSpace = THREE.SRGBColorSpace;
     this.screenTexture.anisotropy = 8;
+    // The monitor's content hook. Empty by default: whoever owns the screen plugs
+    // content in with setScreenContent() and nothing changes until they do.
+    this.screenContent = null;
+    this.screenDraw = null;
+    this.screenMesh = null;
     this.#drawScreen({ status: 'ready', title: '', detail: '', progress: 0 });
     this.#redrawWhenFontsReady();
   }
@@ -989,7 +994,36 @@ export class AvatarStage {
   }
 
   /** Draw the agent's live work on the monitor. Cheap: redraws only on change. */
+  /**
+   * Put real content on the monitor instead of the built-in agent views.
+   *   setScreenContent({ draw(ctx, W, H, t) })   a live canvas, redrawn every frame
+   *   setScreenContent({ image })                an <img>, drawn 1:1 every frame
+   *   setScreenContent({ video })                a <video>, so the screen plays
+   *   setScreenContent({ canvas })               another canvas, used as the source
+   *   setScreenContent({ texture })              a ready THREE texture
+   *   setScreenContent(null)                     hand it back to the built-in views
+   * Nothing is drawn until content is set, so the room is unchanged by default.
+   */
+  setScreenContent(content) {
+    this.screenContent = content || null;
+    const mesh = this.screenMesh;
+    if (mesh && mesh.material) {
+      if (!this.screenBaseMap) this.screenBaseMap = mesh.material.map;
+      mesh.material.map = (content && content.texture) || this.screenBaseMap;
+      mesh.material.needsUpdate = true;
+    }
+    let draw = null;
+    if (content && typeof content.draw === 'function') draw = content.draw;
+    else if (content) {
+      const src = content.image || content.video || content.canvas;
+      if (src) draw = (ctx, W, H) => { ctx.drawImage(src, 0, 0, W, H); };
+    }
+    this.screenDraw = draw;
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
   setScreen(task) {
+    if (this.screenDraw) return;
     if (!this.screenCtx) return;
     const t = task || {};
     this.lastScreenTask = t;
@@ -1011,6 +1045,7 @@ export class AvatarStage {
    * gets its own layout instead of one generic text block.
    */
   setActivity(a) {
+    if (this.screenDraw) return;
     if (!this.screenCtx) return;
     const act = a || null;
     if (!act) {
@@ -1381,7 +1416,7 @@ export class AvatarStage {
   #redrawWhenFontsReady() {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
-      if (!this.screenCtx) return;
+      if (!this.screenCtx || this.screenDraw) return;
       if (this.shotUrl) this.#drawShotFrame();
       else if (this.lastActivity) this.#drawActivity(this.lastActivity);
       else {
@@ -1738,6 +1773,14 @@ export class AvatarStage {
     // idle life
     if (this.mixer) this.mixer.update(dt);
 
+    // Plugged-in screen content runs after the clip so it owns the display.
+    if (this.screenDraw) {
+      try {
+        this.screenDraw(this.screenCtx, this.screenCanvas.width, this.screenCanvas.height, performance.now() / 1000);
+      } catch (e) { this.screenDraw = null; }
+      if (this.screenTexture) this.screenTexture.needsUpdate = true;
+    }
+
     // Life on top of the clip. The Rocketbox idle moves the head and hands a few
     // millimetres, which reads as a statue at phone size. A slow weight shift from
     // one leg to the other plus a slightly deeper breath costs two sines and no
@@ -1810,7 +1853,11 @@ export class AvatarStage {
         const gest = talk * (side === 'L' ? beat : 1 - beat);
         // the two arms do not share a roll: the right one needs more abduction and
         // less forearm travel to mirror the left (calibrated against the left hand)
-        const cal = side === 'L' ? { uz: 1, fz: 1, uy: 0 } : { uz: 1.175, fz: 0.8, uy: -0.20 };
+        // seated, both arms mirror each other: same magnitudes on both sides, with the
+        // twist flipped, which is what puts the left hand on the thigh beside the right
+        const cal = seated
+          ? { uz: 1.175, fz: 0.8, uy: (side === 'L' ? 0.20 : -0.20) }
+          : (side === 'L' ? { uz: 1, fz: 1, uy: 0 } : { uz: 1.175, fz: 0.8, uy: -0.20 });
         const ux = seated ? 0.15 : (0.82 - gest * 0.14);
         const uz = seated ? -0.05 : (-0.95 + gest * 0.12);
         const fz = seated ? -0.95 : (0.06 + gest * 0.30);

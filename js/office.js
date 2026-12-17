@@ -41,7 +41,9 @@ const LAYOUT = {
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
   home: { x: 0.0, z: 0.02 },
-  flag: { x: 0.65, z: -0.96, h: 0.28 },
+  // Off the desk's working area: at the far end from the screen, so the monitor,
+  // keyboard and mouse own the middle and the flag only decorates the corner.
+  flag: { x: -0.17, z: -1.42, h: 0.28 },
   clock: { x: -2.54, y: 2.78, r: 0.20 },
   lounge: { x: 2.52, z: -0.55 }
 };
@@ -783,26 +785,37 @@ function buildSocket() {
 function buildDeskProps(deskTop) {
   const g = new THREE.Group();
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.55, metalness: 0.25, envMapIntensity: 0.8 });
-  const keyMat = new THREE.MeshStandardMaterial({ color: 0x2e3238, roughness: 0.7, metalness: 0.1 });
+  const keyMat = new THREE.MeshStandardMaterial({ color: 0x3b414a, roughness: 0.7, metalness: 0.1 });
 
-  // keyboard: a slab with two rows of key ridges so it reads at phone size
+  // A full-size keyboard (44 x 14 cm, the width of a real 104-key board) with a key
+  // grid instead of three ridges, sitting square in front of the screen.
   const kb = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.012, 0.125), dark);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.014, 0.14), dark);
   base.castShadow = true; base.receiveShadow = true;
   kb.add(base);
-  for (let r = 0; r < 3; r++) {
-    const row = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.006, 0.03), keyMat);
-    row.position.set(0, 0.008, -0.038 + r * 0.038);
-    kb.add(row);
+  const cols = 15, rows = 5;
+  const kw = 0.026, kh = 0.022, gapx = 0.0018, gapz = 0.0016;
+  for (let r = 0; r < rows; r++) {
+    const inset = r === 0 ? 0.02 : 0;                 // a function row, slightly inset
+    for (let c = 0; c < cols - (r === 0 ? 3 : 0); c++) {
+      const k = new THREE.Mesh(new THREE.BoxGeometry(kw, 0.005, kh), keyMat);
+      k.position.set(
+        -((cols - (r === 0 ? 3 : 0)) * (kw + gapx)) / 2 + kw / 2 + c * (kw + gapx) + inset,
+        0.009,
+        -(rows * (kh + gapz)) / 2 + kh / 2 + r * (kh + gapz)
+      );
+      k.castShadow = false; k.receiveShadow = true;
+      kb.add(k);
+    }
   }
-  kb.position.set(LAYOUT.desk.x - 0.28, deskTop + 0.007, LAYOUT.desk.z + 0.27);
-  kb.rotation.y = LAYOUT.desk.ry + 0.20;
+  kb.position.set(LAYOUT.desk.x - 0.02, deskTop + 0.007, LAYOUT.desk.z + 0.20);
+  kb.rotation.y = LAYOUT.desk.ry;
   g.add(kb);
 
-  // mouse
+  // mouse, right of the keyboard, a 6 x 3.5 x 10 cm shell
   const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 12), dark);
   mouse.scale.set(1, 0.55, 1.45);
-  mouse.position.set(LAYOUT.desk.x + 0.04, deskTop + 0.018, LAYOUT.desk.z + 0.25);
+  mouse.position.set(LAYOUT.desk.x + 0.30, deskTop + 0.018, LAYOUT.desk.z + 0.19);
   mouse.castShadow = true;
   g.add(mouse);
 
@@ -1166,6 +1179,7 @@ function buildMonitor(stage) {
   );
   screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
+  stage.screenMesh = screen;
   g.add(screen);
 
   // Glass over the panel: a diagonal reflection of the room and a soft vignette at
