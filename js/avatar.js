@@ -1293,8 +1293,14 @@ export class AvatarStage {
         next = await fetchState();
         this.feedFails = 0;
       } catch (e) {
-        this.feedFails++;
-        next = this.feedFails >= 2 ? { kind: 'stopped' } : null;
+        // A 401 is the server answering plainly: this device has no valid token.
+        // That is a setup fact, not a lost request, so it shows at once.
+        if (e && e.unpaired) {
+          next = { kind: 'unpaired' };
+        } else {
+          this.feedFails++;
+          next = this.feedFails >= 2 ? { kind: 'stopped' } : null;
+        }
       }
       if (next && this.feedOn) await this.#applyFeedState(next);
       if (this.feedOn) this.feedTimer = setTimeout(step, everyMs);
@@ -1305,7 +1311,7 @@ export class AvatarStage {
 
   async #applyFeedState(next) {
     const kind = next.kind || 'stopped';
-    const rank = { stopped: 0, step: 1, frame: 2 };
+    const rank = { stopped: 0, unpaired: 1, step: 2, frame: 3 };
     const changed = kind !== this.feedKind;
     if (changed && rank[kind] < rank[this.feedKind || 'stopped']) {
       // a downgrade has to be confirmed by a second answer before it shows
@@ -1328,6 +1334,13 @@ export class AvatarStage {
       this.feedStep = '';
       this.feedAgeMs = next.ageMs || 0;
       this.#drawFeedFrame(true);
+      return;
+    }
+    if (kind === 'unpaired') {
+      if (this.feedKind === 'unpaired') return;
+      this.feedKind = 'unpaired';
+      this.feedStep = '';
+      this.#drawFeedUnpaired();
       return;
     }
     if (kind === 'step') {
@@ -1414,6 +1427,37 @@ export class AvatarStage {
     c.fillStyle = '#6b7f9e';
     c.font = `22px ${FONT}`;
     c.fillText('أول ما تيجي صورة من الشغل هتظهر هنا', W - 56, H - 56);
+    this.#drawFeedBadge(false);
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
+  // Layer 0: the device has no valid token, so the server refuses every request.
+  // Said as the setup problem it is, with the one thing to do about it.
+  #drawFeedUnpaired() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#12100c');
+    bg.addColorStop(1, '#1d1710');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = '#e0c86a';
+    c.fillRect(0, 0, W, 7);
+    c.direction = 'rtl';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#f0d98a';
+    c.font = `bold 40px ${FONT}`;
+    c.fillText('الجهاز مش متزاوج', W / 2, H / 2 - 40);
+    c.fillStyle = '#c9d3e4';
+    c.font = `26px ${FONT}`;
+    c.fillText('افتح الإعدادات ⚙ والصق رمز الاتصال', W / 2, H / 2 + 22);
+    c.fillStyle = '#8d9ab0';
+    c.font = `22px ${FONT}`;
+    c.fillText('من غير الرمز السيرفر مش بيرد على أي طلب', W / 2, H / 2 + 70);
+    c.textAlign = 'right';
     this.#drawFeedBadge(false);
     if (this.screenTexture) this.screenTexture.needsUpdate = true;
   }

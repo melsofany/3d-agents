@@ -50,6 +50,8 @@ export function setBridgeToken(value) {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
   } catch (e) { /* ignore */ }
+  // a new token is a new question: the next frame request answers it
+  screenAuth = 'unknown';
 }
 
 /**
@@ -60,11 +62,28 @@ export function setBridgeToken(value) {
  * the token in its environment and returns the bytes. Same auth as every other
  * data route here.
  */
+/* Whether this device can read data at all.
+ * 'unpaired' means the server answered 401: the token is missing or wrong, and no
+ * data route will answer until it is set. The screen uses that to say 'this device
+ * is not paired' instead of a calm 'nothing is running' panel, which is a lie. */
+let screenAuth = 'unknown';
+export function screenAuthState() { return screenAuth; }
+export function forgetScreenAuth() { screenAuth = 'unknown'; }
+
+function unpairedError() {
+  const e = new Error('unpaired');
+  e.unpaired = true;
+  e.status = 401;
+  return e;
+}
+
 export async function fetchAgentScreen(slug) {
   const base = apiBase();
   const s = encodeURIComponent(slug);
   const metaRes = await fetch(base + '/frame?slug=' + s + '&meta=1', { cache: 'no-store', headers: authHeaders() });
+  if (metaRes.status === 401) { screenAuth = 'unpaired'; throw unpairedError(); }
   if (!metaRes.ok) throw new Error('meta_' + metaRes.status);
+  screenAuth = 'ok';
   const meta = await metaRes.json();
   // a real frame wins; otherwise the last step, so the screen shows work in
   // progress instead of a black rectangle while nothing is being captured
@@ -72,6 +91,7 @@ export async function fetchAgentScreen(slug) {
   // did: show it, with its age, instead of falling back to an empty screen.
   if (meta.has) {
     const imgRes = await fetch(base + '/frame?slug=' + s, { cache: 'no-store', headers: authHeaders() });
+    if (imgRes.status === 401) { screenAuth = 'unpaired'; throw unpairedError(); }
     if (imgRes.ok) {
       return {
         kind: 'frame',
@@ -84,6 +104,28 @@ export async function fetchAgentScreen(slug) {
   }
   if (meta.step) return { kind: 'step', name: meta.name, step: meta.step };
   return { kind: 'stopped' };
+}
+
+/**
+ * One authenticated request, to answer 'is this device paired?'.
+ * /health is open, so it says nothing about the token; /frame needs it.
+ */
+export async function checkPairing(slug = 'main') {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/frame?slug=' + encodeURIComponent(slug) + '&meta=1', {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (res.status === 401) { screenAuth = 'unpaired'; return { ok: false, status: 401, error: 'unauthorized' }; }
+    if (!res.ok) return { ok: false, status: res.status, error: 'http-' + res.status };
+    screenAuth = 'ok';
+    const meta = await res.json().catch(() => ({}));
+    return { ok: true, status: res.status, meta };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
 }
 
 export function authHeaders() {

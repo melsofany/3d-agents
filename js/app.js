@@ -3,7 +3,7 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-17feed11';
+import { AvatarStage } from './avatar.js?v=2026-12-18pair1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
@@ -21,12 +21,14 @@ import {
   getActivity,
   searchWeb,
   fetchAgentScreen,
+  checkPairing,
+  screenAuthState,
   warmUp,
   chatReply,
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-17feed11';
+} from './api.js?v=2026-12-18pair1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -1250,13 +1252,38 @@ function syncGlobalSettings() {
       : 'مفيش رمز محفوظ. السيرفر مش بيرد على أي طلب من غير الرمز.';
   }
 
+  // Is this device paired? /health is open, so it cannot answer that: the frame
+  // request can. One request, on opening the settings only.
+  const pair = $('#pairState');
+  if (pair) {
+    if (!token) {
+      pair.textContent = 'الجهاز مش متزاوج. الصق رمز الاتصال هنا مرة واحدة.';
+    } else {
+      pair.textContent = 'بختبر الرمز…';
+      const agent = store.getAgent(currentAgentId) || {};
+      const slug = SCREEN_SLUG[agent.character] || 'main';
+      checkPairing(slug).then((r) => {
+        if (r.ok) {
+          pair.textContent = 'الجهاز متزاوج ✓ — الشاشة هتشتغل أول ما الوكيل يرفع فريم.';
+        } else if (r.status === 401) {
+          pair.textContent = 'الرمز مش مقبول (401). راجع الرمز وجرب تاني.';
+        } else if (r.error === 'no-server') {
+          pair.textContent = 'مفيش عنوان سيرفر متظبط.';
+        } else {
+          pair.textContent = `مش قادر أتأكد دلوقتي (${r.error}).`;
+        }
+      }).catch(() => {});
+    }
+  }
+
   // And ask the server once, so 'not connected' becomes a real answer.
   health().then((h) => {
     const state = $('#serverState');
     if (!state) return;
     const audio = (h.data && h.data.audio && h.data.audio.mode) || '—';
-    const tok = h.data && h.data.bridge && h.data.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
-    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${tok}` : `مش راضي يوصل (${h.error})`;
+    // /health is open, so it says nothing about THIS device's token. Claiming one
+    // here read as 'paired' next to 'not paired' below, so it is gone.
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}` : `مش راضي يوصل (${h.error})`;
   }).catch(() => {});
 }
 
@@ -1309,8 +1336,7 @@ function wireSettings() {
     const h = await health();
     const d = h.data || {};
     const audio = d.audio && d.audio.mode === 'disabled' ? 'مقفول' : 'من Instinct';
-    const token = d.bridge && d.bridge.tokenConfigured ? 'متظبط' : 'ناقص';
-    state.textContent = h.ok ? `متوصل — الصوت: ${audio}، الرمز: ${token}` : `مش راضي يوصل (${h.error})`;
+    state.textContent = h.ok ? `متوصل — الصوت: ${audio}` : `مش راضي يوصل (${h.error})`;
   });
   $('#setBridgeToken').addEventListener('change', (e) => {
     setBridgeToken(e.target.value.trim());
@@ -1321,6 +1347,47 @@ function wireSettings() {
         : 'مفيش رمز محفوظ. السيرفر مش بيرد على أي طلب من غير الرمز.';
     }
   });
+
+  // One button, one answer: save, then ask the server whether the token opens it.
+  // A pasted pairing link is accepted as it is; the token is what matters.
+  const saveToken = $('#btnSaveToken');
+  if (saveToken) {
+    saveToken.addEventListener('click', async () => {
+      const field = $('#setBridgeToken');
+      const pair = $('#pairState');
+      const hint = $('#tokenState');
+      const raw = String((field && field.value) || '').trim();
+      const m = /[#&?]token=([A-Za-z0-9._~-]{4,300})/.exec(raw);
+      const token = m ? m[1] : raw;
+      if (!token) {
+        if (pair) pair.textContent = 'الصق الرمز الأول.';
+        if (field) field.focus();
+        return;
+      }
+      setBridgeToken(token);
+      if (field) field.value = token;
+      if (hint) hint.textContent = 'الرمز محفوظ على الجهاز، وهو اللي بيفتح الاتصال بـInstinct.';
+      if (pair) pair.textContent = 'بختبر الرمز…';
+      saveToken.disabled = true;
+      const agent = store.getAgent(currentAgentId) || {};
+      const slug = SCREEN_SLUG[agent.character] || 'main';
+      const r = await checkPairing(slug);
+      saveToken.disabled = false;
+      if (!pair) return;
+      if (r.ok) {
+        pair.textContent = 'تم. الجهاز متزاوج ✓ — الشاشة هتشتغل أول ما الوكيل يرفع فريم.';
+        // the feed was showing 'not paired': ask it again now, no reload needed
+        startScreenFeed();
+        showSubtitle('الجهاز اتزاوج.', 3000);
+      } else if (r.status === 401) {
+        pair.textContent = 'الرمز غلط (401). راجع الرمز وجرب تاني.';
+      } else if (r.error === 'no-server') {
+        pair.textContent = 'مفيش عنوان سيرفر متظبط.';
+      } else {
+        pair.textContent = `مش قادر أتصل بالسيرفر (${r.error}).`;
+      }
+    });
+  }
   $('#setVoiceGender').addEventListener('change', (e) => {
     store.updateAgent(currentAgentId, { voiceGender: e.target.value });
   });
