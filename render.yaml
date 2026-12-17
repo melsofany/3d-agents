@@ -22,3 +22,7 @@ services:
         sync: false
       - key: BRIDGE_TOKEN
         sync: false
+      # The agents dashboard's screen token. The app never sees it: /frame on this
+      # service holds it and streams the frame.
+      - key: SCREEN_TOKEN
+        sync: false

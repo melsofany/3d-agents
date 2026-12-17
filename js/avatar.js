@@ -1023,7 +1023,7 @@ export class AvatarStage {
   }
 
   setScreen(task) {
-    if (this.screenDraw) return;
+    if (this.screenDraw || this.feedOn) return;
     if (!this.screenCtx) return;
     const t = task || {};
     this.lastScreenTask = t;
@@ -1045,7 +1045,7 @@ export class AvatarStage {
    * gets its own layout instead of one generic text block.
    */
   setActivity(a) {
-    if (this.screenDraw) return;
+    if (this.screenDraw || this.feedOn) return;
     if (!this.screenCtx) return;
     const act = a || null;
     if (!act) {
@@ -1254,6 +1254,110 @@ export class AvatarStage {
     this.shotTimer = setInterval(grab, Math.max(700, everyMs));
   }
 
+  /**
+   * Follow a live frame source on the monitor.
+   *
+   * `fetchFrame` is an async function that returns an image Blob. The next request
+   * is scheduled only after the previous one has settled, so a slow network never
+   * stacks requests; the tab being hidden pauses it; and after two failures in a
+   * row the screen says the feed is stopped instead of showing a stale frame.
+   */
+  startFrameFeed(fetchFrame, { everyMs = 1000, label = '' } = {}) {
+    this.stopFrameFeed();
+    if (typeof fetchFrame !== 'function' || !this.screenCtx) return false;
+    this.feedOn = true;
+    this.feedFails = 0;
+    this.feedLive = true;
+    this.feedLabel = label || '';
+    const step = async () => {
+      if (!this.feedOn) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.feedTimer = setTimeout(step, everyMs);
+        return;
+      }
+      try {
+        const blob = await fetchFrame();
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = objUrl; });
+        if (this.feedObjectUrl) URL.revokeObjectURL(this.feedObjectUrl);
+        this.feedObjectUrl = objUrl;
+        this.feedImage = img;
+        this.feedFails = 0;
+        this.feedLive = true;
+        this.#drawFeedFrame();
+      } catch (e) {
+        this.feedFails++;
+        if (this.feedFails >= 2 && this.feedLive) {
+          this.feedLive = false;
+          this.#drawFeedFrame();
+        }
+      }
+      if (this.feedOn) this.feedTimer = setTimeout(step, everyMs);
+    };
+    step();
+    return true;
+  }
+
+  stopFrameFeed() {
+    this.feedOn = false;
+    if (this.feedTimer) clearTimeout(this.feedTimer);
+    this.feedTimer = null;
+    if (this.feedObjectUrl) { URL.revokeObjectURL(this.feedObjectUrl); this.feedObjectUrl = null; }
+  }
+
+  get showingFeed() { return !!this.feedOn; }
+
+  // The live frame, letterboxed into the panel, with a plain state line when the
+  // feed is down. No spinner, no flicker: the last frame stays until a new one
+  // replaces it, and "stopped" is said once, calmly.
+  #drawFeedFrame() {
+    const c = this.screenCtx;
+    if (!c) return;
+    const W = this.screenCanvas.width, H = this.screenCanvas.height;
+    const FONT = '"SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Arial, system-ui, sans-serif';
+    c.fillStyle = '#0a0f18';
+    c.fillRect(0, 0, W, H);
+    if (this.feedImage) {
+      const img = this.feedImage;
+      const k = Math.min(W / img.width, H / img.height);
+      const dw = img.width * k, dh = img.height * k;
+      c.globalAlpha = this.feedLive ? 1 : 0.35;
+      c.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      c.globalAlpha = 1;
+    }
+    if (!this.feedLive) {
+      c.fillStyle = 'rgba(8,12,20,0.72)';
+      const bw = 520, bh = 132, bx = (W - bw) / 2, by = (H - bh) / 2;
+      c.beginPath();
+      if (c.roundRect) { c.roundRect(bx, by, bw, bh, 18); c.fill(); } else { c.fillRect(bx, by, bw, bh); }
+      c.direction = 'rtl';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#ffd9cc';
+      c.font = `bold 40px ${FONT}`;
+      c.fillText('الشاشة واقفة', W / 2, by + 48);
+      c.fillStyle = '#9fb3d1';
+      c.font = `26px ${FONT}`;
+      c.fillText('بستنى الوكيل يبعت صورة جديدة', W / 2, by + 96);
+      c.textAlign = 'right';
+    }
+    if (this.feedLabel) {
+      c.direction = 'rtl';
+      c.textAlign = 'right';
+      c.textBaseline = 'middle';
+      c.fillStyle = 'rgba(8,12,20,0.55)';
+      c.fillRect(W - 260, H - 62, 260, 62);
+      c.fillStyle = this.feedLive ? '#43d18f' : '#e0876a';
+      c.beginPath(); c.arc(W - 34, H - 31, 8, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#dfe8fb';
+      c.font = `bold 26px ${FONT}`;
+      c.fillText(this.feedLabel, W - 56, H - 30);
+      c.textAlign = 'right';
+    }
+    if (this.screenTexture) this.screenTexture.needsUpdate = true;
+  }
+
   stopShotLoop() {
     if (this.shotTimer) clearInterval(this.shotTimer);
     this.shotTimer = null;
@@ -1416,7 +1520,7 @@ export class AvatarStage {
   #redrawWhenFontsReady() {
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
     document.fonts.ready.then(() => {
-      if (!this.screenCtx || this.screenDraw) return;
+      if (!this.screenCtx || this.screenDraw || this.feedOn) return;
       if (this.shotUrl) this.#drawShotFrame();
       else if (this.lastActivity) this.#drawActivity(this.lastActivity);
       else {

@@ -52,6 +52,24 @@ export function setBridgeToken(value) {
   } catch (e) { /* ignore */ }
 }
 
+/**
+ * The agent's live screen, as an image blob.
+ *
+ * The dashboard's frame endpoint needs its own token, and a token in the public
+ * app is not a secret. So the app asks our backend (/frame?slug=...), which holds
+ * the token in its environment and returns the bytes. Same auth as every other
+ * data route here.
+ */
+export async function fetchAgentFrame(slug) {
+  const base = apiBase();
+  const res = await fetch(base + '/frame?slug=' + encodeURIComponent(slug), {
+    cache: 'no-store',
+    headers: authHeaders()
+  });
+  if (!res.ok) throw new Error('frame_' + res.status);
+  return await res.blob();
+}
+
 export function authHeaders() {
   const token = bridgeToken();
   return token ? { Authorization: 'Bearer ' + token } : {};

@@ -3,12 +3,12 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js';
-import { AvatarStage } from './avatar.js?v=2026-12-17desk2';
+import { AvatarStage } from './avatar.js?v=2026-12-17feed1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
 import { REACTIONS, COOLDOWN_MS, pickLine } from './reactions.js';
-import { mountOffice } from './office.js?v=2026-12-17desk2';
+import { mountOffice } from './office.js?v=2026-12-17feed1';
 import { AudioCache } from './audiocache.js';
 import {
   apiBase,
@@ -20,12 +20,13 @@ import {
   getTask,
   getActivity,
   searchWeb,
+  fetchAgentFrame,
   warmUp,
   chatReply,
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js';
+} from './api.js?v=2026-12-17feed1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -556,8 +557,19 @@ async function refreshTask() {
   if (r.ok && r.task) stage.setScreen(r.task);
 }
 
+// The dashboard's screen slugs are not the app's character slugs.
+const SCREEN_SLUG = { nour: 'noor', siraj: 'siraj', amin: 'amin', hazem: 'hazem', raseed: 'rased', hares: 'haris' };
+
+function startScreenFeed() {
+  if (!stage || !stage.startFrameFeed) return;
+  const agent = store.getAgent(currentAgentId) || {};
+  const slug = SCREEN_SLUG[agent.character] || 'main';
+  stage.startFrameFeed(() => fetchAgentFrame(slug), { everyMs: 1000, label: agent.name || '' });
+}
+
 function startTaskPolling() {
   stopTaskPolling();
+  startScreenFeed();
   refreshTask();
   refreshActivity();
   refreshStatus();
@@ -571,6 +583,7 @@ function startTaskPolling() {
 function stopTaskPolling() {
   if (taskTimer) clearInterval(taskTimer);
   taskTimer = null;
+  if (stage && stage.stopFrameFeed) stage.stopFrameFeed();
 }
 
 /* --------------------------------------------------------------- reactions */
