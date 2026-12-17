@@ -72,11 +72,11 @@ const OPEN_JAW = new Set(['viseme_aa', 'viseme_E', 'viseme_O']);
 // tongue, all with real skin weights. These coefficients turn the same viseme
 // weights the morphs use into small rotations of those bones, so a mouth shapes the
 // vowels and consonants instead of only opening and closing.
-const FACE_BONE_GAIN = { jaw: 0.42, upperLip: 0.30, lowerLip: 0.26, spread: 0.34, pucker: 0.30, tongue: 0.30 };
+const FACE_BONE_GAIN = { jaw: 0.42, upperLip: 0.42, lowerLip: 0.34, spread: 0.40, pucker: 0.45, puckerIn: 0.55, tongue: 0.32 };
 const VISEME_BONES = {
   viseme_sil: {},
   viseme_PP: { pucker: 0.25 },
-  viseme_FF: { jaw: 0.18, lowerLip: 0.85 },
+  viseme_FF: { jaw: 0.10, lowerLip: 1.0 },
   viseme_TH: { jaw: 0.26, tongue: 0.85 },
   viseme_DD: { jaw: 0.20, tongue: 0.5 },
   viseme_kk: { jaw: 0.28 },
@@ -85,15 +85,16 @@ const VISEME_BONES = {
   viseme_nn: { jaw: 0.16, tongue: 0.35 },
   viseme_RR: { jaw: 0.18, pucker: 0.45 },
   viseme_aa: { jaw: 0.55, lowerLip: 0.30 },
-  viseme_E: { jaw: 0.30, upperLip: 0.45, spread: 0.75 },
+  viseme_E: { jaw: 0.30, upperLip: 0.50, spread: 0.60 },
   viseme_I: { jaw: 0.20, upperLip: 0.35, spread: 1.0 },
   viseme_O: { jaw: 0.50, upperLip: 0.15, lowerLip: 0.55, pucker: 0.85 },
-  viseme_U: { jaw: 0.28, lowerLip: 0.40, pucker: 1.0 }
+  viseme_U: { jaw: 0.22, lowerLip: 0.30, pucker: 1.0 }
 };
 // local axes that move the mouth, measured on f015: X lifts the upper lip, X pushes
 // the lower lip out, X stretches the corners wide, Z pulls them into a pucker
 const FACE_BONE_AXIS = new THREE.Vector3(1, 0, 0);
 const FACE_BONE_PUCKER_AXIS = new THREE.Vector3(0, 0, 1);
+const FACE_BONE_PUCKER_IN_AXIS = new THREE.Vector3(0, 1, 0);
 
 // The app asks for these names; the six-expression set is what the face speaks.
 const EXPRESSION_ALIAS = {
@@ -2122,6 +2123,8 @@ export class AvatarStage {
       apply(b, FACE_BONE_AXIS, acc.spread * FACE_BONE_GAIN.spread);
       if (Math.abs(acc.pucker) > 0.0015) {
         spin.setFromAxisAngle(FACE_BONE_PUCKER_AXIS, acc.pucker * FACE_BONE_GAIN.pucker * fb.cornerSign[i]);
+        b.quaternion.multiply(spin);
+        spin.setFromAxisAngle(FACE_BONE_PUCKER_IN_AXIS, acc.pucker * FACE_BONE_GAIN.puckerIn * fb.cornerSign[i]);
         b.quaternion.multiply(spin);
       }
     });
