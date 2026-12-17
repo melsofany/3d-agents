@@ -1970,12 +1970,16 @@ export class AvatarStage {
     const weightLag = Math.sin(now * 0.00021 - 0.9);
     const clavL = this.bones['Bip01_L_Clavicle'];
     const clavR = this.bones['Bip01_R_Clavicle'];
+    // Breathing used to move the two clavicles with opposite signs, which on this rig
+    // twists the shoulder line: one shoulder goes forward, the other back, every
+    // breath. It read as a crooked shoulder on the phone. The chest scale carries the
+    // breath now; the clavicles only take the small, symmetric weight-shift roll.
     if (clavL) {
-      _e.set(0, 0, breath * 0.35 + weightLag * 0.014, 'YXZ');
+      _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavL.quaternion.multiply(_q3.setFromEuler(_e));
     }
     if (clavR) {
-      _e.set(0, 0, -breath * 0.35 + weightLag * 0.014, 'YXZ');
+      _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavR.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
