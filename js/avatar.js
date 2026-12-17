@@ -1788,12 +1788,18 @@ export class AvatarStage {
     // one-shot clips (the greeting wave among them) drive the arms into the same
     // hands-behind pose, so the standing arms hold over them too; only sitting and
     // walking hand the arms back to the clip.
-    if (this.mixer && this.regions && this.bindArm && !this.seated && !this.walk) {
+    if (this.mixer && this.regions && this.bindArm && !this.walk) {
       const tt = performance.now() / 1000;
       const breath = Math.sin(tt * 1.35);
       const talk = Math.min(1, Math.max(0, (this.lipTarget || 0) * 4));
       // a slow, uneven alternation so the two hands never move together
       const beat = 0.5 + 0.5 * Math.sin(tt * 1.9);
+      // Seated, the chair-idle clip holds one hand out in the air, which reads as a
+      // broken pose at phone size. Same override, different rest pose: upper arm a
+      // hand's width forward, forearm swung down so both hands rest on the thighs.
+      // The forearm flex is negative here because the euler order that carries the
+      // standing pose flips that axis once the upper arm is only slightly rotated.
+      const seated = !!this.seated;
       for (const side of ['L', 'R']) {
         const sign = side === 'L' ? 1 : -1;
         const clav = this.regions.get(`Bip01_${side}_Clavicle`);
@@ -1802,17 +1808,26 @@ export class AvatarStage {
         const hand = this.regions.get(`Bip01_${side}_Hand`);
         if (!clav || !ua || !fa) continue;
         const gest = talk * (side === 'L' ? beat : 1 - beat);
+        // the two arms do not share a roll: the right one needs more abduction and
+        // less forearm travel to mirror the left (calibrated against the left hand)
+        const cal = side === 'L' ? { uz: 1, fz: 1, uy: 0 } : { uz: 1.175, fz: 0.8, uy: -0.20 };
+        const ux = seated ? 0.15 : (0.82 - gest * 0.14);
+        const uz = seated ? -0.05 : (-0.95 + gest * 0.12);
+        const fz = seated ? -0.95 : (0.06 + gest * 0.30);
         clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`))
           .multiply(_q3.setFromEuler(_e.set(0, 0, breath * 0.012, 'YXZ')));
         ua.quaternion.copy(this.bindArm.get(`Bip01_${side}_UpperArm`))
           .multiply(_q3.setFromEuler(_e.set(
-            sign * (0.82 - gest * 0.14) + breath * 0.012,
-            0,
-            -0.95 + gest * 0.12,
+            sign * ux + breath * 0.012,
+            cal.uy,
+            uz * cal.uz,
             'XYZ')));
         fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
-          .multiply(_q3.setFromEuler(_e.set(0, 0, 0.06 + gest * 0.30, 'XYZ')));
-        if (hand) hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
+          .multiply(_q3.setFromEuler(_e.set(0, 0, fz * cal.fz + (seated ? beat * 0.01 : 0), 'XYZ')));
+        if (hand) {
+          hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
+          if (seated) hand.quaternion.multiply(_q3.setFromEuler(_e.set(0, 0, sign * 0.12, 'XYZ')));
+        }
       }
     }
 
