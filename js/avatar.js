@@ -507,7 +507,7 @@ export class AvatarStage {
     // to a 1.72m figure, so the framing below holds for every character.
     // Precise bounds are required for SkinnedMesh: the static geometry bounds can
     // be much shorter than the posed body when the bind pose rotates the mesh.
-    const preciseBounds = /agent-layla-custom|agent-f014/.test(this.modelUrl || '');
+    const preciseBounds = /agent-layla-custom|agent-f01\d/.test(this.modelUrl || '');
     if (preciseBounds) {
       this.avatar.updateMatrixWorld(true);
       this.avatar.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.update(); });
@@ -633,7 +633,7 @@ export class AvatarStage {
       // A Rocketbox FBX converted here carries the original bone rest orientations,
       // which are not the ones the shared clip set was authored against. Same fix as
       // the generated body: re-express each clip rotation in this rig's rest frame.
-      const restCorrected = customRig || /agent-f014/.test(this.modelUrl || '');
+      const restCorrected = customRig || /agent-f01\d/.test(this.modelUrl || '');
       const sourceRest = new Map();
       if (restCorrected) {
         clipGltf.scene.traverse((o) => {

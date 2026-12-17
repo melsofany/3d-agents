@@ -20,7 +20,7 @@ export const VOICE_DEFAULT = 'Achird';
 const VOICE_BY_GENDER = { female: 'Leda', male: 'Charon' };
 
 export const AVATARS = [
-  { id: 'layla', file: 'assets/models/agent-f014.glb?v=2026-12-17-rb1', thumb: 'assets/thumbs/agent-layla.png?v=2026-12-14thumbs', label: 'أنثى — بدلة بزنس (Rocketbox)', gender: 'female' },
+  { id: 'layla', file: 'assets/models/agent-f015.glb?v=2026-12-17-rb2', thumb: 'assets/thumbs/agent-layla.png?v=2026-12-14thumbs', label: 'أنثى — بدلة بزنس (Rocketbox)', gender: 'female' },
   { id: 'karim', file: 'assets/models/agent-karim.glb', thumb: 'assets/thumbs/agent-karim.png?v=2026-12-14thumbs', label: 'ذكر — بدلة', gender: 'male' },
   { id: 'hala', file: 'assets/models/agent-hala.glb', thumb: 'assets/thumbs/agent-hala.png?v=2026-12-14thumbs', label: 'أنثى — بدلة', gender: 'female' },
   { id: 'accountant', file: 'assets/models/agent-accountant.glb', thumb: 'assets/thumbs/agent-accountant.png?v=2026-12-14thumbs', label: 'ذكر — بدلة كحلي', gender: 'male' },
