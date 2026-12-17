@@ -131,6 +131,15 @@ const BONE_REGIONS = [
   ['Bip01_L_Thigh', 'leg'], ['Bip01_R_Thigh', 'leg']
 ];
 
+// The bones the standing pose owns. The idle clip keeps the spine, legs and head;
+// these four per side are driven here so the arms read as a person standing.
+const ARM_BONES = [
+  'Bip01_L_Clavicle', 'Bip01_R_Clavicle',
+  'Bip01_L_UpperArm', 'Bip01_R_UpperArm',
+  'Bip01_L_Forearm', 'Bip01_R_Forearm',
+  'Bip01_L_Hand', 'Bip01_R_Hand'
+];
+
 // the sole sits a hair above the floor so it never clips into it
 const GROUND_Y = 0.005;
 
@@ -515,6 +524,13 @@ export class AvatarStage {
         this.regions.set(rawName, o);
         this.regions.set(canonical, o);
         this.rigTrackNames.set(canonical, o.name);
+        // The arm chain's rest pose, captured before any clip touches it. The
+        // standing pose is built from these instead of from the idle clip, whose
+        // arms end up clasped behind her back on this rig.
+        if (ARM_BONES.includes(rawName)) {
+          if (!this.bindArm) this.bindArm = new Map();
+          this.bindArm.set(rawName, o.quaternion.clone());
+        }
       }
     });
     if (!this.pickMeshes.length) {
@@ -1756,26 +1772,37 @@ export class AvatarStage {
       this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
     }
 
-    // Desk stance: the idle clip holds the arms out about half a metre from the
-    // spine, which reads as a mannequin behind a desk. Bring them in to the sides
-    // and a little forward: shoulder adduction plus a small forward swing, no elbow
-    // IK (a solved elbow bends backwards and looks broken). Standing still only.
-    if (this.mixer && this.regions && !this.seated && !this.walk && !this.oneShot) {
-      const prevArms = this.stanceOffset || {};
+    // Standing arms. The idle clip parks the hands behind her hips, which on a phone
+    // reads as hands clasped behind her back, so the arm chain is taken off the clip
+    // here and posed from its rest orientation: arm down and a little forward, hand
+    // open beside the hip. A breath sway and, while she talks, a small hand gesture
+    // keep it from freezing. Seated, walking and one-shot clips keep the clip's arms.
+    if (this.mixer && this.regions && this.bindArm && !this.seated && !this.walk && !this.oneShot) {
+      const tt = performance.now() / 1000;
+      const breath = Math.sin(tt * 1.35);
+      const talk = Math.min(1, Math.max(0, (this.lipTarget || 0) * 4));
+      // a slow, uneven alternation so the two hands never move together
+      const beat = 0.5 + 0.5 * Math.sin(tt * 1.9);
       for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? 1 : -1;
+        const clav = this.regions.get(`Bip01_${side}_Clavicle`);
         const ua = this.regions.get(`Bip01_${side}_UpperArm`);
-        if (!ua) continue;
-        const prev = prevArms[side] || { z: 0, y: 0 };
-        // undo last frame first, so a bone the clip does not drive cannot drift
-        ua.rotation.z -= prev.z;
-        ua.rotation.y -= prev.y;
-        const dz = -0.10;
-        const dy = side === 'L' ? 0.22 : -0.22;
-        ua.rotation.z += dz;
-        ua.rotation.y += dy;
-        prevArms[side] = { z: dz, y: dy };
+        const fa = this.regions.get(`Bip01_${side}_Forearm`);
+        const hand = this.regions.get(`Bip01_${side}_Hand`);
+        if (!clav || !ua || !fa) continue;
+        const gest = talk * (side === 'L' ? beat : 1 - beat);
+        clav.quaternion.copy(this.bindArm.get(`Bip01_${side}_Clavicle`))
+          .multiply(_q3.setFromEuler(_e.set(0, 0, breath * 0.012, 'YXZ')));
+        ua.quaternion.copy(this.bindArm.get(`Bip01_${side}_UpperArm`))
+          .multiply(_q3.setFromEuler(_e.set(
+            sign * (0.82 - gest * 0.14) + breath * 0.012,
+            0,
+            -0.95 + gest * 0.12,
+            'XYZ')));
+        fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
+          .multiply(_q3.setFromEuler(_e.set(0, 0, 0.06 + gest * 0.30, 'XYZ')));
+        if (hand) hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
       }
-      this.stanceOffset = prevArms;
     }
 
     // keep the soles on the floor using the posed feet, every frame. The bind-pose box
@@ -1950,12 +1977,12 @@ export class AvatarStage {
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      _e.set(breath, g.lean * 0.5 + sway * 0.4, sway * 0.5, 'YXZ');
+      _e.set(breath, g.lean * 0.5 + sway * 0.34, sway * 0.32, 'YXZ');
       spine.quaternion.multiply(_q3.setFromEuler(_e));
     }
     const chest = this.bones['Bip01_Spine2'];
     if (chest) {
-      _e.set(-breath * 0.5, sway * 0.3, 0, 'YXZ');
+      _e.set(-breath * 0.5, sway * 0.22, 0, 'YXZ');
       chest.quaternion.multiply(_q3.setFromEuler(_e));
     }
 
@@ -1974,11 +2001,13 @@ export class AvatarStage {
     // twists the shoulder line: one shoulder goes forward, the other back, every
     // breath. It read as a crooked shoulder on the phone. The chest scale carries the
     // breath now; the clavicles only take the small, symmetric weight-shift roll.
-    if (clavL) {
+    // Standing, the arm pose above already owns the clavicles; seated and walking
+    // the clip does, so this small roll only applies there.
+    if (clavL && (this.seated || this.walk || this.oneShot)) {
       _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavL.quaternion.multiply(_q3.setFromEuler(_e));
     }
-    if (clavR) {
+    if (clavR && (this.seated || this.walk || this.oneShot)) {
       _e.set(0, 0, weightLag * 0.014, 'YXZ');
       clavR.quaternion.multiply(_q3.setFromEuler(_e));
     }
