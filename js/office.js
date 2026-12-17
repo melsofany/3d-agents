@@ -29,7 +29,7 @@ const ROOM = { width: 9.6, depth: 9.6, height: 4.4, centerZ: 2.7, backZ: -2.1, f
 // leaving the middle and front of the room clear for walking.
 const LAYOUT = {
   desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
-  monitor: { x: 0.50, z: -1.14, ry: 0.10 },
+  monitor: { x: 0.50, z: -1.08, ry: 0.10 },
   lamp: { x: 0.92, z: -1.44, ry: -0.25, w: 0.34 },
   // The chair belongs in the desk's knee space, on the room side of the monitor,
   // turned to face the screen: seated, she looks at the display instead of its back.
@@ -1157,8 +1157,8 @@ function buildMonitor(stage) {
   const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
 
-  const screenW = 0.48;
-  const screenH = screenW / (1024 / 640);
+  const screenW = 0.56;
+  const screenH = screenW / (1024 / 576);   // 16:9, the frame's own shape
   const panelW = screenW + 0.022;
   const panelH = screenH + 0.022;
   const lift = 0.155;                       // top of the neck

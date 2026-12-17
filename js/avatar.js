@@ -371,7 +371,7 @@ export class AvatarStage {
   #initLiveScreen() {
     this.screenCanvas = document.createElement('canvas');
     this.screenCanvas.width = 1024;
-    this.screenCanvas.height = 640;
+    this.screenCanvas.height = 576;   // 16:9, so a captured frame fills the panel
     this.screenCtx = this.screenCanvas.getContext('2d');
     this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
     this.screenTexture.colorSpace = THREE.SRGBColorSpace;
