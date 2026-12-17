@@ -459,7 +459,7 @@ export class AvatarStage {
             o.material.metalness = 0;
             o.material.roughness = 1.0;
             o.material.envMapIntensity = 1.0;
-            if (o.material.normalScale) o.material.normalScale.setScalar(1.0);
+            if (o.material.normalScale) o.material.normalScale.setScalar(1.18);
             o.material.needsUpdate = true;
           }
           o.castShadow = true;

@@ -1790,6 +1790,25 @@ export async function mountOffice(stage) {
   stage.office = room;
 
   applyLighting(stage, models.hdri);
+  // A warm fill on the face only. The room's key comes from the cove at the side, so
+  // the features sit in half light; the character talks, and the face is what the
+  // viewer looks at. The light is parented to the figure so it follows her when she
+  // walks, and it throws no shadow: this is a portrait fill, not another room light.
+  const faceFill = new THREE.SpotLight(0xffe2cb, 0.45, 4.0, 0.34, 0.9, 2);
+  faceFill.castShadow = false;
+  const faceTarget = new THREE.Object3D();
+  faceTarget.position.set(0, 1.47, 0.05);
+  faceFill.position.set(0.86, 1.60, 0.44);
+  faceFill.target = faceTarget;
+  const attachFaceFill = () => {
+    const av = stage.avatar;
+    if (!av) { setTimeout(attachFaceFill, 400); return; }
+    if (faceFill.parent === av) return;
+    av.add(faceFill);
+    av.add(faceTarget);
+    stage.faceFill = faceFill;
+  };
+  attachFaceFill();
   if (typeof stage.enableRoomNavigation === 'function') {
     stage.enableRoomNavigation({
       center: { x: LAYOUT.home.x, y: 1.42, z: LAYOUT.home.z },
