@@ -186,7 +186,7 @@ const SCANS = {
   plant: { file: 'scan/potted_plant_04_1k.gltf', pos: [2.55, 0, 2.05], ry: 0.4, scale: 2.8 },
   chair: { file: 'scan/modern_arm_chair_01_2k.gltf', pos: [-1.55, 0, -0.85], ry: Math.PI },
   clock: { file: 'scan/Clock_Fixed.glb', pos: [3.19, 1.95, -0.9], ry: -Math.PI / 2, dress: true },
-  lamp: { file: 'scan/desk_lamp_arm_01_1k.gltf', pos: [-0.62, 0.83, -2.12], ry: -2.4 }
+  lamp: { file: 'scan/desk_lamp_arm_01_1k.gltf', pos: [-0.62, 0.83, -2.12], ry: -1.1 }
 };
 
 const loader = new GLTFLoader();
@@ -540,8 +540,8 @@ function addLights(scene) {
   // Kept gentle and pulled away from the wall: at full strength it burned a warm
   // hotspot onto the plaster behind the desk that read as a wood panel.
   const deskLamp = new THREE.SpotLight(0xffd0a0, 5, 6, 0.95, 0.6, 2);
-  deskLamp.position.set(-0.9, 2.35, -0.5);
-  deskLamp.target.position.set(-1.55, 0.8, -1.75);
+  deskLamp.position.set(-0.5, 1.58, -2.02);
+  deskLamp.target.position.set(-1.5, 0.84, -1.85);
   deskLamp.castShadow = true;
   scene.add(deskLamp, deskLamp.target);
 }
