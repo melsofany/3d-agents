@@ -371,15 +371,11 @@ export class AvatarStage {
   #initLiveScreen() {
     this.screenCanvas = document.createElement('canvas');
     this.screenCanvas.width = 1024;
-    this.screenCanvas.height = 576;   // 16:9, so a captured frame fills the panel
+    this.screenCanvas.height = 640;
     this.screenCtx = this.screenCanvas.getContext('2d');
     this.screenTexture = new THREE.CanvasTexture(this.screenCanvas);
     this.screenTexture.colorSpace = THREE.SRGBColorSpace;
-    this.screenTexture.anisotropy = 16;
-    // no mipmaps: a mipmapped canvas goes soft the moment the camera pulls back,
-    // and text on the screen has to stay readable
-    this.screenTexture.minFilter = THREE.LinearFilter;
-    this.screenTexture.generateMipmaps = false;
+    this.screenTexture.anisotropy = 8;
     // The monitor's content hook. Empty by default: whoever owns the screen plugs
     // content in with setScreenContent() and nothing changes until they do.
     this.screenContent = null;

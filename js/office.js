@@ -29,7 +29,7 @@ const ROOM = { width: 9.6, depth: 9.6, height: 4.4, centerZ: 2.7, backZ: -2.1, f
 // leaving the middle and front of the room clear for walking.
 const LAYOUT = {
   desk: { x: 0.45, z: -1.24, ry: 0.02, w: 1.45 },
-  monitor: { x: 0.50, z: -1.08, ry: 0.10 },
+  monitor: { x: 0.50, z: -1.14, ry: 0.10 },
   lamp: { x: 0.92, z: -1.44, ry: -0.25, w: 0.34 },
   // The chair belongs in the desk's knee space, on the room side of the monitor,
   // turned to face the screen: seated, she looks at the display instead of its back.
@@ -37,7 +37,7 @@ const LAYOUT = {
   guestChair: { x: 2.72, z: 0.48, ry: -1.20, w: 0.78 },
   plant: { x: 3.20, z: -1.88, ry: 0.5, w: 0.62 },
   shelf: { x: -2.30, z: -1.94, ry: 0, w: 0.92 },
-  plantSmall: { x: 1.06, z: -1.34, w: 0.15 },   // off the screen's sight line
+  plantSmall: { x: 0.52, z: -1.16, w: 0.15 },
   books: { x: -1.98, z: -1.89, ry: 0, w: 1.02 },
   window: { x: -3.02, y: 1.82, w: 1.14, h: 1.18 },
   home: { x: 0.0, z: 0.02 },
@@ -1157,8 +1157,8 @@ function buildMonitor(stage) {
   const shell = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.0 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
 
-  const screenW = 0.56;
-  const screenH = screenW / (1024 / 576);   // 16:9, the frame's own shape
+  const screenW = 0.48;
+  const screenH = screenW / (1024 / 640);
   const panelW = screenW + 0.022;
   const panelH = screenH + 0.022;
   const lift = 0.155;                       // top of the neck
@@ -1175,30 +1175,10 @@ function buildMonitor(stage) {
 
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(screenW, screenH),
-    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false, color: 0xffffff, fog: false })
+    new THREE.MeshBasicMaterial({ map: stage.screenTexture, toneMapped: false })
   );
   screen.position.set(0, lift + panelH / 2, 0.0085);
   screen.name = 'live-screen';
-  stage.screenMesh = screen;
-
-  const panelGlow = new THREE.PointLight(0xdfe9ff, 0.55, 1.1, 2);
-  panelGlow.position.set(0, lift + panelH / 2, 0.09);
-  g.add(panelGlow);
-  g.add(screen);
-
-  // Glass over the panel: a diagonal reflection of the room and a soft vignette at
-  // the edges. A bare canvas texture reads as a bright rectangle pasted on the
-  // bezel; these two cost a plane each and make it read as a lit display.
-  const mkGrad = (w, h, draw) => {
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    draw(cv.getContext('2d'), w, h);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  // No sheen and no vignette over the picture. They read as haze, and they are
-  // what made the screen look dim and unreadable at phone size.
   stage.screenMesh = screen;
   g.add(screen);
 
