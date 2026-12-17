@@ -1763,13 +1763,17 @@ export class AvatarStage {
       if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
       if (head) head.rotation.z -= prev.hz;
 
-      const px = sway * 0.022;
+      // The lateral half of the sway used to carry the whole body ~7 cm off the
+      // pelvis centre line, which is what reads as a crooked body at phone size.
+      // Kept small enough that the shoulders stay centred; the vertical breath and
+      // the chest scale still carry the life.
+      const px = sway * 0.006;
       const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
-      const pz = sway * 0.032;
+      const pz = sway * 0.008;
       const psc = 1;
-      const spz = -sway * 0.038;
+      const spz = -sway * 0.010;
       const sps = 1 + breath * 0.009;
-      const hz = sway * 0.018;
+      const hz = sway * 0.005;
       if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
       if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
       if (head) head.rotation.z += hz;
@@ -1984,7 +1988,7 @@ export class AvatarStage {
 
     const spine = this.bones['Bip01_Spine1'];
     if (spine) {
-      _e.set(breath, g.lean * 0.5 + sway * 0.10, sway * 0.10, 'YXZ');
+      _e.set(breath, g.lean * 0.5 + sway * 0.05, sway * 0.03, 'YXZ');
       spine.quaternion.multiply(_q3.setFromEuler(_e));
     }
     const chest = this.bones['Bip01_Spine2'];
