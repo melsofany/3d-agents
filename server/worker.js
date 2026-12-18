@@ -410,6 +410,25 @@ const SITE_ALIASES = [
 ];
 
 /** Loose match: Arabic spelling wobbles (ا/أ, ة/ه, ى/ي) and Latin is case-blind. */
+// Arabic names as they are written on the sites themselves. The page is English,
+// so 'سيمنز' never appears in its text and a literal match always failed.
+const NAME_LATIN = {
+  'سيمنز': ['siemens'], 'سيمنس': ['siemens'],
+  'شلمبرجير': ['slb', 'schlumberger'], 'شلمبرجر': ['slb', 'schlumberger'],
+  'مايكروسوفت': ['microsoft'], 'جوجل': ['google'], 'قوقل': ['google'],
+  'امازون': ['amazon'], 'أمازون': ['amazon'], 'ابل': ['apple'], 'أبل': ['apple'],
+  'هواوي': ['huawei'], 'سامسونج': ['samsung'], 'فيركوت': ['verquote'], 'فيركوت': ['verquote'],
+  'اريبيا': ['ariba'], 'أربيا': ['ariba'], 'بتروتريد': ['petrotrade'],
+  'اوراسكوم': ['orascom'], 'أوراسكوم': ['orascom'], 'حسن علام': ['hassanallam', 'hassan-allam'],
+  'السويدي': ['elsewedy'], 'الخديوي': ['alkhedivi'], 'شنايدر': ['se.com', 'schneider'],
+  'هاليبرتون': ['halliburton'], 'تويوتا': ['toyota'], 'نيسان': ['nissan']
+};
+
+function latinNames(name) {
+  const key = String(name || '').trim();
+  return NAME_LATIN[key] || NAME_LATIN[key.replace(/^ال/, '')] || NAME_LATIN['ال' + key] || [];
+}
+
 function sameName(a, b) {
   const norm = (v) => String(v || '')
     .replace(/[أإآٱ]/g, 'ا').replace(/[ىي]/g, 'ي').replace(/ة/g, 'ه')
@@ -615,9 +634,19 @@ async function browseFor(message, env) {
   // A placeholder render is a failure, not a page: example.com is what thum.io
   // shows when it could not reach the site.
   const placeholder = !body || /example\s*domain/i.test(body) || /\bexample\.com\b/i.test(page);
-  // The page only answers the question if it actually mentions the name asked for.
-  const matches = !placeholder && (body + ' ' + page).toLowerCase().includes(name.toLowerCase());
-  if (placeholder || !matches) {
+  // The match is checked on the title/domain and on the page text: an Arabic name
+  // has a Latin spelling on the site, so the literal Arabic check alone never
+  // passed for a real company.
+  const host = page.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0].toLowerCase();
+  const latins = latinNames(name);
+  const hay = ((body || '') + ' ' + page).toLowerCase();
+  const matches = !placeholder && (
+    hay.includes(name.toLowerCase()) ||
+    latins.some((l) => hay.includes(l)) ||
+    latins.some((l) => host.includes(l)) ||
+    sameName(name, host)
+  );
+  if (!matches) {
     return {
       text: `مش لاقية معلومات موثوقة عن «${name}». دورت وملقتش صفحة فيها الاسم ده، ومش هخمّن.`,
       engine: 'none',
