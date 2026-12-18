@@ -235,8 +235,12 @@ async function handleChat(body, env) {
 // picture comes from a screenshot service that renders the same URL. The app puts
 // the picture on the monitor while the answer is written, so the person sees the
 // site open first and the reply after, in that order.
-// longest form first: 'افتح' inside 'افتحي' used to leave a stray 'ي' behind
-const BROWSER_RE = /(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فتشي|فتش|افتحي|افتح|شغلي|شغل|وريني|هاتي|جيبلي|جيب)/;
+// Longest form first: 'افتح' inside 'افتحي' used to leave a stray 'ي' behind.
+// Anchored to the start of the message: bare 'شغل' matched inside 'الشغل', so
+// 'قوليلي أخبار الشغل' was treated as a browse command and answered from a
+// random page.
+const BROWSER_VERBS = '(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فتشي|فتش|افتحي|افتح|شغلي|وريني|هاتي|جيبلي|جيب)';
+const BROWSER_RE = new RegExp('^\\s*(?:يا\\s+\\S+\\s+)?' + BROWSER_VERBS);
 
 // Company names Ahmed actually says, to the site he means. Search engines answer
 // an Arabic company name with an article about it, not with the company's page.
@@ -270,7 +274,7 @@ function sameName(a, b) {
 /** The site name inside a sentence, with the verbs and the trailing asks removed. */
 function siteFromMessage(text) {
   let t = String(text || '').replace(/[.؟!،,]+/g, ' ').trim();
-  t = t.replace(new RegExp('^.*?' + BROWSER_RE.source + '\\s*'), '');
+  t = t.replace(new RegExp('^.*?' + BROWSER_VERBS + '\\s*'), '');
   t = t.replace(/^(?:لي|ليا|عن|على|علي|في|ف)\s+/, '');
   t = t.replace(/^(?:موقع|الموقع|صفحة|الصفحة|سايت|ويب\s*سايت)\s+/, '');
   t = t.replace(/\s+(?:و?قوليلي|و?قوللي|و?قول|و?إيه|و?ايه|و?الشركة|و?بتعمل).*$/, '');
