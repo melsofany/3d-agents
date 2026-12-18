@@ -645,21 +645,43 @@ async function runSit(seated) {
 
 /** Put a page she just opened on the monitor, then hand it back to the feed. */
 function showBrowsedPage(screen) {
-  if (!stage || !screen || !screen.url) return;
-  const img = new Image();
-  img.onload = () => {
+  if (!stage || !screen) return;
+  // The step is part of the answer: it goes in the log, not only on the screen.
+  if (screen.step) addToLog('agent', screen.step);
+  if (!screen.url) return;
+
+  // Every page gets its own URL: the screenshot service answers the same address
+  // with the same cached picture, so without this the monitor kept showing the
+  // page before it.
+  const url = screen.url + (screen.url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+
+  stage.stopFrameFeed();               // the page owns the monitor for a while
+  stage.setScreenContent(null);        // drop the old picture first
+  if (stage.setScreen) {
+    stage.setScreen({ status: 'working', web: { state: 'loading', query: '', line: 'بتحمّل الصفحة…', results: [] } });
+  }
+
+  const show = (img) => {
     if (!stage) return;
-    stage.stopFrameFeed();              // the page owns the monitor for a while
     stage.setScreenContent({ image: img });
     clearTimeout(state.pageTimer);
     state.pageTimer = setTimeout(() => {
       if (!stage) return;
       stage.setScreenContent(null);
-      startScreenFeed();                // back to the agent's own screen
-    }, 75000);
+      startScreenFeed();               // back to the agent's own screen
+    }, 90000);
   };
-  img.onerror = () => { /* keep whatever the monitor shows */ };
-  img.src = screen.url;
+
+  const first = new Image();
+  first.crossOrigin = 'anonymous';     // a texture without CORS never reaches WebGL
+  first.onload = () => show(first);
+  first.onerror = () => {
+    // the service does not always send CORS headers: take the pixels anyway
+    const second = new Image();
+    second.onload = () => show(second);
+    second.src = url;
+  };
+  first.src = url;
 }
 
 /* ------------------------------------------------------------- live browser */
