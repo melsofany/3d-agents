@@ -198,7 +198,9 @@ export async function chatOnServer(payload) {
   // and a sleeping free service adds its cold start on top. Giving up at 30 s
   // threw away the message id and turned 'still being written' into 'failed'.
   const r = await post('/chat', body, 75000);
-  if (r.ok && r.data && r.data.text) return { ok: true, text: r.data.text, engine: r.data.engine };
+  if (r.ok && r.data && r.data.text) {
+    return { ok: true, text: r.data.text, engine: r.data.engine, screen: r.data.screen || null };
+  }
   // The character has the message and has not answered yet. That is a wait, not
   // a failure, and it is never a reason to answer in someone else's words.
   if (r.status === 504 && r.data && r.data.error === 'awaiting_instinct') {

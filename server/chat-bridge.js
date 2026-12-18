@@ -56,7 +56,9 @@ export async function handleChatViaBridge(body, env, store, fallback) {
           engine: 'server:' + (r.engine || 'model'),
           character,
           messageId: message.id,
-          answeredBy: 'server'
+          answeredBy: 'server',
+          // the page she opened, so the app can put it on the monitor first
+          screen: r.screen || null
         }, 200, env);
       }
     } catch (e) { /* fall through to the explicit 504 */ }

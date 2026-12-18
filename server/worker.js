@@ -220,6 +220,91 @@ async function handleChat(body, env) {
   return { text: null, engine: 'none', error: 'no_model_available', detail: errors.slice(0, 4) };
 }
 
+/* ------------------------------------------------------------------ browsing */
+
+// There is no browser on this service: Playwright's Chromium does not fit a free
+// 512 MB instance, and adding it would fail the build. A real page can still be
+// opened without one: the page text comes through the reader proxy, and the
+// picture comes from a screenshot service that renders the same URL. The app puts
+// the picture on the monitor while the answer is written, so the person sees the
+// site open first and the reply after, in that order.
+const BROWSER_RE = /(?:دوري|دور|ابحث|ابحثي|بحث|فتش|فتشي|افتح|افتحي|شغل|شغلي|وريني|هاتي|جيب)/;
+
+async function browseFor(message, env) {
+  const text = String(message || '').trim();
+  if (!text || !BROWSER_RE.test(text)) return null;
+  // what to look for: the words after the verb and its preposition
+  let query = text
+    .replace(/^\s*(?:يا\s+\S+\s+)?/, '')
+    .replace(BROWSER_RE, ' ')
+    .replace(/^\s*(?:لي|ليا|عن|على|علي|في|ف|موقع|الموقع|صفحة|سايت)\s+/g, '')
+    .replace(/\s+(?:على|علي|في|ف)?\s*(?:جوجل|قوقل|النت|الإنترنت|الانترنت|جوجل كروم)\s*$/g, '')
+    .replace(/[.؟!،,]+$/g, '')
+    .trim();
+  if (!query) query = text;
+
+  let page = '';
+  try {
+    const req = new Request('https://screen.local/screen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query })
+    });
+    const res = await handleScreen(req, new URL('https://screen.local/screen'), env);
+    const data = await res.json();
+    const first = (data.results || [])[0];
+    if (first && first.url) page = first.url;
+  } catch (e) { /* no results: the answer says so */ }
+
+  const shot = page
+    ? 'https://image.thum.io/get/width/900/crop/700/' + page
+    : '';
+
+  // the page itself, as text, so the answer is about what is actually there
+  let pageText = '';
+  if (page) {
+    try {
+      const r = await fetch('https://r.jina.ai/' + page, { headers: { Accept: 'text/plain' } });
+      if (r.ok) pageText = (await r.text()).slice(0, 4000);
+    } catch (e) { /* keep the answer honest without it */ }
+  }
+
+  const system = [
+    personaPrompt({ character: 'nour', agentName: 'نور', role: 'سكرتيرة', tone: 'ودودة', userName: 'أحمد' }),
+    page ? `الصفحة اللي فتحتها: ${page}` : 'مفيش صفحة اتفتحت.',
+    pageText ? 'نص الصفحة:\n' + pageText : 'الصفحة مالهاش نص مقروء.',
+    'اكتب ٣ أو ٤ جمل بالمصري: إيه اللي في الصفحة، وأهم حاجة فيها. لو الصفحة فاضية أو الموقع مردّش قول كده بصراحة.'
+  ].join('\n\n');
+
+  let answer = '';
+  let engine = '';
+  for (const p of openAiProviders(env)) {
+    if (cooling(p.id)) continue;
+    try {
+      const r = await chatOpenAi(p, system, [], 'لخص اللي في الصفحة في ٣ جمل.');
+      if (r.text) { answer = r.text; engine = r.engine; break; }
+    } catch (e) { /* next provider */ }
+  }
+  if (!answer && env.GEMINI_API_KEY) {
+    try {
+      const r = await chatGemini(env.CHAT_MODEL || TEXT_MODEL_DEFAULT, system, [], 'لخص اللي في الصفحة في ٣ جمل.', env);
+      if (r.text) { answer = r.text; engine = r.engine; }
+    } catch (e) { /* fall through */ }
+  }
+  if (!answer) {
+    answer = page
+      ? `فتحت ${page} بس مش قادرة أقرا الصفحة دلوقتي. تحب أجرب تاني؟`
+      : `دورت على «${query}» وملقتش صفحة واضحة أفتحها.`;
+    engine = 'none';
+  }
+
+  return {
+    text: answer,
+    engine,
+    screen: page ? { url: shot, page, step: `فتحت ${page}` } : { step: `بدور على ${query}` }
+  };
+}
+
 /* ---------------------------------------------------------------------- stt */
 
 async function handleStt(request, env) {
@@ -817,7 +902,11 @@ export default {
         if ((env.CHAT_MODE || 'gemini') === 'bridge') {
           // No Instinct listener? The server answers itself rather than leaving the
           // person with silence. Instinct still wins when it answers in time.
-          return await handleChatViaBridge(body, env, store, () => handleChat(body, env));
+          return await handleChatViaBridge(body, env, store, async () => {
+            const browsed = await browseFor(body.message, env);
+            if (browsed) return browsed;
+            return await handleChat(body, env);
+          });
         }
         return json(await handleChat(body, env), 200, env);
       }

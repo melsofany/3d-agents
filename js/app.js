@@ -28,7 +28,7 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-18chat3';
+} from './api.js?v=2026-12-18browse1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -643,6 +643,25 @@ async function runSit(seated) {
   return true;
 }
 
+/** Put a page she just opened on the monitor, then hand it back to the feed. */
+function showBrowsedPage(screen) {
+  if (!stage || !screen || !screen.url) return;
+  const img = new Image();
+  img.onload = () => {
+    if (!stage) return;
+    stage.stopFrameFeed();              // the page owns the monitor for a while
+    stage.setScreenContent({ image: img });
+    clearTimeout(state.pageTimer);
+    state.pageTimer = setTimeout(() => {
+      if (!stage) return;
+      stage.setScreenContent(null);
+      startScreenFeed();                // back to the agent's own screen
+    }, 75000);
+  };
+  img.onerror = () => { /* keep whatever the monitor shows */ };
+  img.src = screen.url;
+}
+
 /* ------------------------------------------------------------- live browser */
 
 // The monitor shows whatever the working agent last saw in a real browser. The
@@ -921,6 +940,9 @@ async function send(text, alreadyLogged = false) {
     store.queueOutbox({ agentId, text: clean, clientId });
 
     const res = await chat.reply(clean, { clientId });
+    // She opened a page: put it on the monitor before the answer is spoken, so the
+    // work is visible instead of just described.
+    if (res.screen) showBrowsedPage(res.screen);
     let answer = res.text;
     if (res.pending) {
       answer = await awaitReply(res.messageId);
