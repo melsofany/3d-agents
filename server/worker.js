@@ -493,14 +493,39 @@ async function pageText(url, env) {
   const timer = setTimeout(() => ctrl.abort(), 30000);
   try {
     const r = await fetch('https://r.jina.ai/' + url, { signal: ctrl.signal, headers: { Accept: 'text/plain' } });
-    if (!r.ok) return '';
-    const text = await r.text();
-    // Under a couple of hundred characters there is nothing to answer from.
-    return text && text.trim().length >= 200 ? text.slice(0, 4000) : '';
+    if (r.ok) {
+      const text = await r.text();
+      // Under a couple of hundred characters there is nothing to answer from.
+      if (text && text.trim().length >= 200) return text.slice(0, 4000);
+    }
+  } catch (e) { /* fall through to the direct fetch */ } finally {
+    clearTimeout(timer);
+  }
+  // The reader service rate-limits cloud IPs, and a page that opens with no text
+  // was being reported as a page that does not exist. Read the HTML ourselves.
+  try {
+    const c2 = new AbortController();
+    const t2 = setTimeout(() => c2.abort(), 20000);
+    const res = await fetch(url, {
+      signal: c2.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml'
+      }
+    });
+    clearTimeout(t2);
+    if (!res.ok) return '';
+    const html = await res.text();
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.length >= 200 ? text.slice(0, 4000) : '';
   } catch (e) {
     return '';
-  } finally {
-    clearTimeout(timer);
   }
 }
 
