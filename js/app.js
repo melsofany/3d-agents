@@ -655,7 +655,10 @@ function showBrowsedPage(screen) {
 
   // The server hands back a path through its own CORS proxy; a bare path resolves
   // against the API base. Every page gets its own URL so nothing is served cached.
-  const full = /^https?:/i.test(screen.url) ? screen.url : apiBase() + screen.url;
+  let full = /^https?:/i.test(screen.url) ? screen.url : apiBase() + screen.url;
+  // An http image on this https page is mixed content and the browser blocks it
+  // outright, so upgrade before loading rather than trusting the server's scheme.
+  if (location.protocol === 'https:' && full.startsWith('http://')) full = 'https://' + full.slice(7);
   const url = full + (full.includes('?') ? '&' : '?') + 't=' + Date.now();
 
   stage.stopFrameFeed();               // the page owns the monitor for a while
