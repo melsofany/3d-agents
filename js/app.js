@@ -558,7 +558,11 @@ async function refreshTask() {
   if (state.activityUntil && Date.now() < state.activityUntil) return;
   // a live browser frame owns the screen, period
   if (stage.showingShot) return;
+  // A browsed page owns the monitor until its timer runs out: the task panel used
+  // to repaint over it within six seconds, so the page was never actually seen.
+  if (state.pageTimer) return;
   const r = await getTask(currentAgentId);
+  if (state.pageTimer) return;
   if (r.ok && r.task) stage.setScreen(r.task);
 }
 
@@ -666,6 +670,7 @@ function showBrowsedPage(screen) {
     stage.setScreenContent({ image: img });
     clearTimeout(state.pageTimer);
     state.pageTimer = setTimeout(() => {
+      state.pageTimer = null;
       if (!stage) return;
       stage.setScreenContent(null);
       startScreenFeed();               // back to the agent's own screen
@@ -678,6 +683,7 @@ function showBrowsedPage(screen) {
       stage.setScreen({ status: 'blocked', web: { state: 'error', query: '', line: 'تعذر تحميل الصفحة', results: [] } });
     }
     state.pageTimer = setTimeout(() => {
+      state.pageTimer = null;
       if (!stage) return;
       stage.setScreenContent(null);
       startScreenFeed();
