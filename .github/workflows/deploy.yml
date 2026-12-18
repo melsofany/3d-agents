@@ -58,6 +58,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A depth-1 clone has no parent, so `git revert` reverted against an empty
+          # tree and deleted the whole repo. Full history, always.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -102,7 +106,20 @@ jobs:
         run: |
           git config user.name "deploy-gate"
           git config user.email "deploy-gate@users.noreply.github.com"
-          git revert --no-edit "${{ github.sha }}"
+          # Every commit in this push, not just the head: a push can carry several.
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            echo "::error::cannot see the previous commit, so not reverting blind"
+            exit 1
+          fi
+          git revert --no-edit "$before..${{ github.sha }}"
+          # never leave main empty or half reverted
+          count=$(git ls-tree -r --name-only HEAD | wc -l)
+          echo "files after revert: $count"
+          if [ "$count" -lt 50 ]; then
+            echo "::error::the revert removed most of the repo - not pushing"
+            exit 1
+          fi
           git push origin HEAD:main
           echo "::error::the desk suite failed, so the commit was reverted and Render will redeploy the previous state"
       - name: Fail the run
