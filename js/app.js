@@ -684,12 +684,16 @@ function showBrowsedPage(screen) {
     if (!stage) return;
     stage.setScreenContent({ image: img });
     clearTimeout(state.pageTimer);
-    state.pageTimer = setTimeout(() => {
-      state.pageTimer = null;
+    const holdPage = () => {
       if (!stage) return;
+      // While the close-up is open the page stays: dropping back to the agent panel
+      // under a zoomed camera shows her own placeholder instead of the page.
+      if (stage.screenFocus) { state.pageTimer = setTimeout(holdPage, 90000); return; }
+      state.pageTimer = null;
       stage.setScreenContent(null);
       startScreenFeed();               // back to the agent's own screen
-    }, 90000);
+    };
+    state.pageTimer = setTimeout(holdPage, 90000);
   };
 
   const fail = () => {
