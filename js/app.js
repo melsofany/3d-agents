@@ -813,7 +813,14 @@ async function runWebTask(query) {
   });
   state.webUntil = Date.now() + 180000;
 
-  const r = await searchWeb(query);
+  // One retry: a cold free server or a slow engine is the usual reason a search
+  // comes back empty-handed, and asking once more fixes it without the person
+  // having to repeat themselves.
+  let r = await searchWeb(query);
+  if (!r.ok || (r.data && r.data.state === 'error')) {
+    await new Promise((res) => setTimeout(res, 1200));
+    r = await searchWeb(query);
+  }
 
   const results = (r.ok && r.data && r.data.results) || [];
   if (results.length) {
@@ -831,9 +838,13 @@ async function runWebTask(query) {
   }
 
   const failed = !r.ok || (r.data && r.data.state === 'error');
-  const line = failed
-    ? 'جوجل مردّش عليّ دلوقتي. جرب تاني بعد شوية.'
-    : `مفيش نتيجة واضحة عن ${query}. جرب صيغة تانية.`;
+  // Say what actually went wrong, in words a person can act on. 'جوجل مردّش عليّ'
+  // read as a strange name rather than a failure, and named nothing.
+  const line = !failed
+    ? `مفيش نتيجة واضحة عن ${query}. جرب صيغة تانية.`
+    : (r.error === 'http-401'
+      ? 'مش متصلة بالسيرفر. راجع رمز الاتصال في الإعدادات ⚙.'
+      : `مش قادرة أدور على «${query}» دلوقتي — السيرفر مش بيرد. جرب تاني بعد شوية.`);
   stage.setScreen({
     status: 'blocked',
     web: { state: 'error', query, line, results: [] }
