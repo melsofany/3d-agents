@@ -785,3 +785,10 @@ body { overflow: hidden; }
 
 /* hidden must always win over the flex/grid display above */
 [hidden] { display: none !important; }
+
+/* tasks/reports panel: the agents' real state */
+.tab-panel-body { padding: 8px 4px 24px; display: flex; flex-direction: column; gap: 10px; }
+.tab-panel-body .agents-updated { margin: 0; opacity: .7; font-size: 13px; }
+.tab-panel-body .agent-row { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.tab-panel-body .agent-row strong { font-size: 15px; }
+.tab-panel-body .agent-row span { font-size: 13px; opacity: .8; line-height: 1.5; }

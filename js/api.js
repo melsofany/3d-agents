@@ -190,6 +190,20 @@ async function post(path, body, timeoutMs = 25000) {
   }
 }
 
+/** The agents' real work state, for the tasks/reports panel and for her answers. */
+export async function agentsStatusOnServer() {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/agents-status', { headers: authHeaders(), cache: 'no-store' });
+    if (res.status === 401) return { ok: false, error: 'unauthorized', status: 401 };
+    if (!res.ok) return { ok: false, error: 'http-' + res.status, status: res.status };
+    return { ok: true, data: await res.json() };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
 export async function chatOnServer(payload) {
   const body = payload && payload.character
     ? { ...payload, character: bridgeSlug(payload.character) }

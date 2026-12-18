@@ -27,8 +27,9 @@ import {
   chatReply,
   bridgeStatus,
   ttsStreamOnServer,
-  serverAudioMode
-} from './api.js?v=2026-12-18tts1';
+  serverAudioMode,
+  agentsStatusOnServer
+} from './api.js?v=2026-12-18tabs1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -1170,6 +1171,51 @@ function setTabActive(name) {
   }
 }
 
+// The tasks and reports tabs show the agents' real state, not an empty page.
+function agoShort(iso) {
+  if (!iso) return 'مفيش بيانات';
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return 'دلوقتي';
+  if (mins < 60) return `قبل ${mins} دقيقة`;
+  const h = Math.round(mins / 60);
+  if (h < 24) return `قبل ${h} ساعة`;
+  return `قبل ${Math.round(h / 24)} يوم`;
+}
+
+async function renderAgentsPanel() {
+  const body = $('#tabPanelBody');
+  if (!body) return;
+  body.textContent = 'بتحمّل…';
+  const r = await agentsStatusOnServer();
+  if (!r.ok) {
+    body.textContent = r.error === 'unauthorized'
+      ? 'مش متوصلة بالسيرفر — اظبط الرابط والتوكن من الإعدادات.'
+      : 'مش موصولة بالسيرفر دلوقتي.';
+    return;
+  }
+  const agents = (r.data && r.data.agents) || [];
+  if (!agents.length) { body.textContent = 'مفيش وكلاء مسجلين.'; return; }
+  body.textContent = '';
+  const head = document.createElement('p');
+  head.className = 'agents-updated';
+  head.textContent = `آخر تحديث: ${agoShort(r.data.updated)}`;
+  body.appendChild(head);
+  for (const a of agents) {
+    const row = document.createElement('div');
+    row.className = 'agent-row';
+    const name = document.createElement('strong');
+    name.textContent = `${a.name} (${a.role})`;
+    row.appendChild(name);
+    const line = document.createElement('span');
+    const t = a.task;
+    line.textContent = t && t.title
+      ? `${t.title}${t.detail ? ` — ${t.detail}` : ''} · ${agoShort(a.lastActive)}`
+      : 'مفيش بيانات';
+    row.appendChild(line);
+    body.appendChild(row);
+  }
+}
+
 function wireTabs() {
   el.tabs.addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
@@ -1178,6 +1224,7 @@ function wireTabs() {
     el.tabPanelTitle.textContent = btn.querySelector('span').textContent;
     el.tabPanel.hidden = false;
     setTabActive(btn.dataset.tab);
+    if (btn.dataset.tab === 'tasks' || btn.dataset.tab === 'reports') renderAgentsPanel();
   });
   $('#btnTabBack').addEventListener('click', showAssistantTab);
 }
