@@ -12,6 +12,8 @@
  * Exit code 0 only when every case passes.
  */
 
+import { writeFileSync } from 'node:fs';
+
 const BASE = process.env.BRIDGE_BASE || 'https://agents-backend-pz1i.onrender.com';
 const TOKEN = process.env.BRIDGE_TOKEN || '';
 const CONCURRENCY = Number(process.env.SUITE_CONCURRENCY || 3);
@@ -140,9 +142,12 @@ async function ask(message, i) {
 
 async function runCase(c, i) {
   let res = await ask(c.message, i);
+  let retried = false;
   // A cold start or a slow site under load can time out once. Retry that case
-  // rather than call a logic failure a failure of the desk.
+  // rather than call a logic failure a failure of the desk - and say so, so a
+  // retried pass is never reported as a first-pass pass.
   if (!res.ok && (res.error === 'timeout' || res.status === 0)) {
+    retried = true;
     await new Promise((r) => setTimeout(r, 4000));
     res = await ask(c.message, i);
   }
@@ -155,7 +160,7 @@ async function runCase(c, i) {
   if (!ok) problems.push(`expected ${c.expect}${c.allow ? ' or ' + c.allow.join('/') : ''}, got ${actual}`);
   for (const bad of c.mustNotInclude || []) if (text.includes(bad)) problems.push(`contains "${bad}"`);
   for (const good of c.mustInclude || []) if (!text.includes(good)) problems.push(`missing "${good}"`);
-  return { ...c, actual, pass: problems.length === 0, problems, text: text.slice(0, 220), engine: res.engine || res.error };
+  return { ...c, actual, pass: problems.length === 0, retried, problems, text: text.slice(0, 220), engine: res.engine || res.error };
 }
 
 async function main() {
@@ -182,8 +187,26 @@ async function main() {
   });
   await Promise.all(workers);
   const failed = results.filter((r) => r && !r.pass);
+  const retried = results.filter((r) => r && r.retried);
+  const firstPass = results.filter((r) => r && r.pass && !r.retried).length;
   console.log('\n================ summary ================');
   console.log(`total ${results.length}  pass ${results.length - failed.length}  fail ${failed.length}`);
+  console.log(`first-pass pass ${firstPass}  passed-after-retry ${retried.filter((r) => r.pass).length}  retried ${retried.length}`);
+  const reportFile = process.argv.includes('--report-file') ? process.argv[process.argv.indexOf('--report-file') + 1] : '';
+  if (reportFile) {
+    const report = {
+      ranAt: new Date().toISOString(),
+      base: BASE,
+      total: results.length,
+      passed: results.length - failed.length,
+      failed: failed.length,
+      firstPassPass: firstPass,
+      retried: retried.length,
+      passedAfterRetry: retried.filter((r) => r.pass).length,
+      failures: failed.map((r) => ({ id: r.id, message: r.message, expected: r.expect, actual: r.actual, engine: r.engine, reply: r.text }))
+    };
+    try { writeFileSync(reportFile, JSON.stringify(report, null, 2)); } catch (e) { /* reporting is best effort */ }
+  }
   for (const r of failed) {
     console.log(`\nFAIL ${r.id}: ${r.message}`);
     console.log(`  ${r.problems.join('; ')}`);
