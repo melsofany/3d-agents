@@ -583,7 +583,9 @@ async function browseFor(message, env) {
   }
   const rest = cmd[1].replace(VERB_WORDS, ' ').replace(UI_WORDS, ' ')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
-  const words = rest.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
+  // "افتحي موقع سيمنز وقوليلي بتعمل ايه" - the question tail is not the name.
+  const bare = rest.replace(/(?:بتعمل|بتشتغل|بتبيع|بتقدم|بتورد|بتوفر|قوليلي|تقولي|اعرف|ايه|إيه|إية|هي|هو)/g, ' ').trim();
+  const words = bare.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
   if (!words.length) {
     const ui = uiCommandReply(text);
     return ui ? { text: ui, engine: 'app', screen: null } : null;
@@ -593,7 +595,7 @@ async function browseFor(message, env) {
   const named = words.filter((w) => !GENERIC.has(w));
   const name = (named.length ? named : words).slice(-1)[0];
   // "دوري على شركة وهمية" - the "على" belongs to the command, not to the name.
-  const query = rest
+  const query = bare
     .replace(/^(?:على|علي|عن|في|لي|ل|ب)\s+/, '')
     .replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '')
     .trim() || name;
