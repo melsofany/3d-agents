@@ -2203,16 +2203,19 @@ export class AvatarStage {
     // hides the chair and the pose cannot be read.
     this.camSwing = damp(this.camSwing || 0, this.seated ? 1 : 0, 1.6, dt);
     if (this.camSwing > 0.01 && !this.walk && this.baseDist && !this.roomNav?.active) {
-      const a = 0.52 * this.camSwing;
+      // Seated, the screen is the point of the shot: the camera goes further round
+      // and higher so it looks over her shoulder at the monitor instead of her head
+      // covering it.
+      const a = 0.92 * this.camSwing;
       const h = this.height || 1.72;
       // Never closer than the wide shot: the whole desk has to stay in frame, and a
       // short baseDist used to put the camera inside her head.
       const d = Math.max(this.baseDist, h * 2.1);
       this.camera.position.x = Math.sin(a) * d;
       this.camera.position.z = Math.cos(a) * d;
-      this.camera.position.y = h * 0.44;
+      this.camera.position.y = h * 0.60;
       const look = this.chairSpot || { x: 0, z: 0 };
-      this.camera.lookAt(look.x * this.camSwing, h * 0.33, look.z * this.camSwing);
+      this.camera.lookAt(look.x * this.camSwing, h * 0.40, look.z * this.camSwing);
     }
 
     // Last line of defence: whatever the room navigation, the seat swing or a saved
