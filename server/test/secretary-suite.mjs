@@ -158,8 +158,13 @@ async function main() {
     console.error('BRIDGE_TOKEN is required (never hard-code it).');
     process.exit(2);
   }
-  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
-  const list = only ? CASES.filter((c) => c.expect === only || c.id.startsWith(only)) : CASES;
+  // --only greet,talk  (prefixes or an expected behaviour, comma separated). The
+  // server queues model calls, so a whole run is done in chunks.
+  const onlyArg = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
+  const only = onlyArg ? onlyArg.split(',').map((v) => v.trim()).filter(Boolean) : [];
+  const list = only.length
+    ? CASES.filter((c) => only.some((o) => c.expect === o || c.id.startsWith(o)))
+    : CASES;
   const results = [];
   let next = 0;
   const workers = Array.from({ length: Math.max(1, CONCURRENCY) }, async () => {
