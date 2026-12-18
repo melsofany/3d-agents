@@ -925,10 +925,12 @@ async function send(text, alreadyLogged = false) {
       setStatus('جاهزة');
       return;
     }
+    // A browsing request goes to the server now, not to a local search: the server
+    // opens the real page, puts it on the monitor and answers from what is on it.
+    // A local search here only ever produced 'no clear result' and never an answer.
     const web = webIntent(clean);
-    // A search command with no query is not a canned question any more: it goes to
-    // the agent like any other message, so the character asks in its own words.
-    if (web && web.query) {
+    if (web && web.query && !bridgeToken()) {
+      // unpaired device: nothing to ask, so the local search is the only screen
       await runWebTask(web.query);
       state.busy = false;
       setStatus('جاهزة');
