@@ -15,7 +15,7 @@ import { waitFor, characterFor } from './bridge.js';
 
 const SESSION_TTL_MS = 15 * 60000;
 
-export async function handleChatViaBridge(body, env, store) {
+export async function handleChatViaBridge(body, env, store, fallback) {
   const character = characterFor(body, env);
   const text = String(body.message || '').trim();
   if (!text) return json({ error: 'empty_message' }, 400, env);
@@ -32,23 +32,42 @@ export async function handleChatViaBridge(body, env, store) {
     kind: 'chat'
   });
 
-  const wait = Number(env.CHAT_WAIT_MS || 20000);
-  const reply = message.replied_at ? await store.replyFor(id) : await waitFor(() => store.replyFor(id), wait, 600);
+  // Short window: nobody waits 45 seconds for a chat reply. Instinct's answer wins
+  // whenever it arrives inside it; after that the server answers itself, in the
+  // same voice, from the model providers it already holds.
+  const wait = Number(env.BRIDGE_FALLBACK_MS || 6000);
+  const reply = message.replied_at ? await store.replyFor(id) : await waitFor(() => store.replyFor(id), wait, 500);
 
-  if (!reply) {
+  if (reply) {
     return json({
-      error: 'awaiting_instinct',
-      messageId: message.id,
+      text: reply.text,
+      engine: 'instinct:' + character,
       character,
-      retryAfterMs: 2000
-    }, 504, env);
+      messageId: message.id
+    }, 200, env);
   }
+
+  if (typeof fallback === 'function') {
+    try {
+      const r = await fallback();
+      if (r && r.text) {
+        return json({
+          text: r.text,
+          engine: 'server:' + (r.engine || 'model'),
+          character,
+          messageId: message.id,
+          answeredBy: 'server'
+        }, 200, env);
+      }
+    } catch (e) { /* fall through to the explicit 504 */ }
+  }
+
   return json({
-    text: reply.text,
-    engine: 'instinct:' + character,
+    error: 'awaiting_instinct',
+    messageId: message.id,
     character,
-    messageId: message.id
-  }, 200, env);
+    retryAfterMs: 2000
+  }, 504, env);
 }
 
 /** The app comes back for an answer that was not ready inside the window. */

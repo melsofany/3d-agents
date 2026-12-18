@@ -1336,6 +1336,9 @@ export class AvatarStage {
       this.#drawFeedFrame(true);
       return;
     }
+    // The body follows the same state that feeds the screen: a work step reads as
+    // typing at the desk, a live frame as leaning into the search, nothing as idle.
+    this.workState = kind === 'step' ? 'typing' : (kind === 'frame' ? 'searching' : 'idle');
     if (kind === 'unpaired') {
       if (this.feedKind === 'unpaired') return;
       this.feedKind = 'unpaired';
@@ -1366,6 +1369,11 @@ export class AvatarStage {
   }
 
   get showingFeed() { return !!this.feedOn; }
+
+  /** What she is doing right now, for the body: typing, thinking, searching, idle. */
+  setWorkState(state) {
+    this.workState = String(state || 'idle');
+  }
 
   // Layer 1: the real capture, letterboxed so nothing is cropped.
   #drawFeedFrame(fresh) {
@@ -2044,7 +2052,7 @@ export class AvatarStage {
     // millimetres, which reads as a statue at phone size. A slow weight shift from
     // one leg to the other plus a slightly deeper breath costs two sines and no
     // animation, and the figure reads alive while it stands there.
-    if (this.mixer && this.avatar && this.regions && !this.seated) {
+    if (this.mixer && this.avatar && this.regions && !this.walk) {
       // wall-clock, not accumulated dt: a slow phone must not slow the sway down
       const t = performance.now() / 1000;
       const sway = Math.sin(t * 0.55);      // ~11 s: lean left, then right
@@ -2063,23 +2071,33 @@ export class AvatarStage {
         pel.scale.y /= prev.psc;
       }
       if (sp1) { sp1.rotation.z -= prev.spz; sp1.scale.y /= prev.sps; }
-      if (head) head.rotation.z -= prev.hz;
+      if (head) { head.rotation.z -= prev.hz; head.rotation.y -= (prev.hy || 0); head.rotation.x -= (prev.hx || 0); }
 
       // The lateral half of the sway used to carry the whole body ~7 cm off the
       // pelvis centre line, which is what reads as a crooked body at phone size.
       // Kept small enough that the shoulders stay centred; the vertical breath and
       // the chest scale still carry the life.
-      const px = sway * 0.006;
-      const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * -0.006;
-      const pz = sway * 0.008;
+      // Seated at the desk she used to be frozen: this whole layer was skipped
+      // when sitting, so the figure read as a statue. Sitting has its own, smaller
+      // amplitudes: less sway, more breath, and a slow head wander so she looks
+      // like someone at a desk rather than a wax figure.
+      const sitting = !!this.seated;
+      const work = this.workState || 'idle';
+      const px = sway * 0.006 * (sitting ? 0.7 : 1);
+      const py = (0.5 - 0.5 * Math.cos(t * 1.1)) * (sitting ? -0.004 : -0.006);
+      const pz = sway * (sitting ? 0.005 : 0.008);
       const psc = 1;
-      const spz = -sway * 0.010;
-      const sps = 1 + breath * 0.009;
-      const hz = sway * 0.005;
+      const spz = -sway * (sitting ? 0.013 : 0.010);
+      const sps = 1 + breath * (sitting ? 0.013 : 0.009);
+      const hz = sway * (sitting ? 0.014 : 0.005);
+      // head yaw: a slow look across the desk, plus a tilt while she thinks
+      const wander = sitting ? Math.sin(t * 0.23) * 0.055 + Math.sin(t * 0.07) * 0.03 : 0;
+      const think = work === 'thinking' ? 0.05 + Math.sin(t * 0.7) * 0.02 : 0;
+      const hy = wander + (work === 'searching' ? Math.sin(t * 0.9) * 0.03 : 0);
       if (pel) { pel.position.x += px; pel.position.y += py; pel.rotation.z += pz; pel.scale.y *= psc; }
       if (sp1) { sp1.rotation.z += spz; sp1.scale.y *= sps; }
-      if (head) head.rotation.z += hz;
-      this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz };
+      if (head) { head.rotation.z += hz; head.rotation.y += hy; head.rotation.x += think; }
+      this.idleLifeOffset = { px, py, pz, psc, spz, sps, hz, hy, hx: think };
     }
 
     // Standing arms. The idle clip parks the hands behind her hips, which on a phone
@@ -2128,8 +2146,13 @@ export class AvatarStage {
             cal.uy,
             uz * cal.uz,
             'XYZ')));
+        // Typing: the two hands take turns on the keys, small and quick. It is the
+        // cheapest way to make 'she is writing' visible on the body.
+        const typing = seated && this.workState === 'typing'
+          ? Math.sin(tt * 11 + (side === 'L' ? 0 : Math.PI)) * 0.075
+          : 0;
         fa.quaternion.copy(this.bindArm.get(`Bip01_${side}_Forearm`))
-          .multiply(_q3.setFromEuler(_e.set(0, 0, fz * cal.fz + (seated ? beat * 0.01 : 0), 'XYZ')));
+          .multiply(_q3.setFromEuler(_e.set(0, 0, fz * cal.fz + (seated ? beat * 0.01 : 0) + typing, 'XYZ')));
         if (hand) {
           hand.quaternion.copy(this.bindArm.get(`Bip01_${side}_Hand`));
           if (seated) hand.quaternion.multiply(_q3.setFromEuler(_e.set(0, 0, sign * 0.12, 'XYZ')));

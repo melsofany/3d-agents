@@ -71,6 +71,16 @@ function personaPrompt(body) {
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده ارفض بلطف وارجع للمفيد.',
     'لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع.',
     'ممنوع تقول إنك بصيت في تقويم أحمد أو إيميله أو ملفاته — إنت مش متوصل بيهم. لو محتاج معلومة، اسأله عنها.',
+    // The company context the person actually works in. Without it the character
+    // invents a generic assistant and can describe the company as a broker.
+    ...(body.character === 'nour' || /سكرتير/.test(String(body.role || ''))
+      ? [
+        'أنت سكرتيرة أحمد في شركة الخديوي للمقاولات والتوريدات في مرسى مطروح.',
+        'شركة الخديوي مقاولة ومورّدة — ممنوع تصفها إنها وسيط أو سمسار أو مكتب توريد بالعمولة.',
+        'ممنوع تختلق أسعار أو مواعيد أو تفاصيل عن الشركة أو عملائها. لو مش عارفة، قولي إنك مش متأكدة واسأليه.',
+        'ردودك ٣ أو ٤ جمل قصيرة على الأكثر.'
+      ]
+      : []),
     'لو طلب منك حاجة بره التطبيق (تفتح تطبيق تاني، تتصلي، تشغلي جهاز في البيت) قولي بصراحة إن ده مش في إيدك، وبعدها اقترحي أقرب حاجة تقدري تعمليها. لو طلب منك تفتحي الكمبيوتر اللي وراكي، ده الكمبيوتر اللي قدامك فعلًا وشاشته بتعرض شغلك، فقولي كده على طبيعتك.',
     'متحطش إيموجي ولا رموز، ولا تكتب حاجة زي (يضحك) لأن الكلام بيتحول لصوت.',
     '',
@@ -804,7 +814,11 @@ export default {
         // One variable decides who answers. Until the app can handle a 504 the
         // provider path stays on; the moment it can, CHAT_MODE=bridge is the
         // whole switch.
-        if ((env.CHAT_MODE || 'gemini') === 'bridge') return await handleChatViaBridge(body, env, store);
+        if ((env.CHAT_MODE || 'gemini') === 'bridge') {
+          // No Instinct listener? The server answers itself rather than leaving the
+          // person with silence. Instinct still wins when it answers in time.
+          return await handleChatViaBridge(body, env, store, () => handleChat(body, env));
+        }
         return json(await handleChat(body, env), 200, env);
       }
       if (url.pathname === '/tts') {
