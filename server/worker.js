@@ -1091,7 +1091,11 @@ export default {
           try {
             const data = await res.clone().json();
             if (data && data.screen && typeof data.screen.url === 'string' && data.screen.url.startsWith('/')) {
-              data.screen.url = new URL(request.url).origin + data.screen.url;
+              // Render terminates TLS at its proxy, so the request origin can read as
+              // http. An http image on the https app is mixed content and the browser
+              // blocks it outright - the screen would stay blank.
+              const base = (env.PUBLIC_BASE_URL || new URL(request.url).origin).replace(/^http:/i, 'https:');
+              data.screen.url = base.replace(/\/$/, '') + data.screen.url;
               return json(data, res.status, env);
             }
           } catch (e) { /* not JSON: return it untouched */ }
