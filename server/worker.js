@@ -351,15 +351,28 @@ async function pushScreen(env, { agent, step, shotUrl }) {
   return { ok: false, error: 'screen_push_failed' };
 }
 
+// Any message about a named company or body is researched, not remembered. A
+// model that describes a company from memory is worse than one that says it could
+// not find it: one is a guess dressed as a fact.
+const ENTITY_RE = /(?:شركة|شركات|مؤسسة|مؤسسه|جهة|جهه|منظمة|هيئة|هيئه|مصنع|مصانع|براند|ماركة|علامة تجارية|بنك|جامعة|مستشفى|موقع)/;
+const ASK_TAIL = /\s+(?:دي|ده|دلوقتي|اللي|بتاع|بتاعة)?\s*(?:بتعمل|بتشتغل|بتبيع|بتقدم|بتورد|عايز|ممكن)?\s*(?:ايه|إيه|إية|ايه؟)\s*$/;
+
 async function browseFor(message, env) {
   const text = String(message || '').trim();
-  if (!text || !BROWSER_RE.test(text)) return null;
-  const query = siteFromMessage(text) || text;
+  if (!text) return null;
+  const explicit = BROWSER_RE.test(text);
+  const entity = ENTITY_RE.test(text) || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
+  if (!explicit && !entity) return null;
+  const query = siteFromMessage(text).replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
   const page = await resolveSite(query, env);
   const label = page ? page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : query;
 
   if (!page) {
-    return { text: `دورت على «${query}» وملقتش موقع واضح أفتحه. تحب أدور بطريقة تانية؟`, engine: 'none', screen: null };
+    return {
+      text: `مش لاقية معلومات موثوقة عن «${query}». دورت وملقتش موقع أو صفحة أتأكد منها، ومش هخمّن.`,
+      engine: 'none',
+      screen: null
+    };
   }
 
   const shotUrl = 'https://image.thum.io/get/width/900/crop/700/' + page;
