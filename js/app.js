@@ -2,7 +2,7 @@
 
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
-import { ChatEngine, expressionFor } from './chat.js';
+import { ChatEngine, expressionFor } from './chat.js?v=2026-12-18shot4';
 import { AvatarStage } from './avatar.js?v=2026-12-18seat2';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';

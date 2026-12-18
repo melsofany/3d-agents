@@ -111,7 +111,14 @@ export class ChatEngine {
     });
     if (res.pending) return { pending: true, messageId: res.messageId };
     if (!res.ok) return { error: res.error || 'no-answer' };
-    return { text: res.text, expression: res.expression || expressionFor(res.text), engine: res.engine };
+    // The screen has to survive this hop: the caller puts the page on the monitor
+    // before it speaks, and dropping it here is why the monitor never showed a page.
+    return {
+      text: res.text,
+      expression: res.expression || expressionFor(res.text),
+      engine: res.engine,
+      screen: res.screen || null
+    };
   }
 
   #local(text) {

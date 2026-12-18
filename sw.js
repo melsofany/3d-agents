@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v100-shot';
+const VERSION = 'layla-v101-shot';
 const SHELL = [
   './',
   'index.html',
@@ -18,7 +18,7 @@ const SHELL = [
   'assets/portrait/scene-office-clean.webp?v=2026-12-14p10',
   'assets/brand/al-khedivi-logo.jpg?v=2026-12-14p6',
   'assets/brand/alkhedivi-logo.png',
-  'js/chat.js',
+  'js/chat.js?v=2026-12-18shot4',
   'js/memory.js',
   'js/persona.js',
   'js/reactions.js',
