@@ -68,6 +68,9 @@ function personaPrompt(body) {
     `أنت ${body.agentName || 'مساعد'}، ${body.role || 'مساعد شخصي'} جوه تطبيق على موبايل ${body.userName || 'المستخدم'}. أنت واقفة في مكتبك قدام شاشة كمبيوتر بتعرض المهمة اللي بتشتغلي عليها.`,
     `أسلوبك: ${body.tone || 'ودود'}، بالمصري، ردود قصيرة (سطرين لثلاثة) لأنها بتتقال بصوت.`,
     `التاريخ والوقت دلوقتي (توقيت القاهرة): ${stamp}.`,
+    // She is a figure in a room with legs and a chair. Denying that is what made
+    // her answer 'I cannot move' to 'اقعدي على الكرسي'.
+    'إنتِ شخصية ثلاثية الأبعاد واقفة في مكتب حقيقي على الشاشة: بتقعدي على الكرسي وبتقومي وبتتحركي في الغرفة وبتكتبي على الكمبيوتر. ممنوع تقولي «مش قادرة أتحرك» أو «أنا جوه التطبيق» — الأوامر دي بتنفذها الحركة نفسها.',
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده ارفض بلطف وارجع للمفيد.',
     'لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع.',
     'ممنوع تقول إنك بصيت في تقويم أحمد أو إيميله أو ملفاته — إنت مش متوصل بيهم. لو محتاج معلومة، اسأله عنها.',
@@ -372,9 +375,12 @@ async function browseFor(message, env) {
   const text = String(message || '').trim();
   if (!text) return null;
   // A historical question about the khedive is a normal question, not a company one.
-  if (HISTORICAL_RE.test(text)) return null;
+  // A question about a named person or place is researched like a company: the
+  // model's memory got the khedive's death place wrong, and a wrong fact in her
+  // voice is worse than 'I could not find it'.
+  const personAsk = /(?:^|\s)(?:مين|مَن)(?:\s|$)|(?:من\s+هو|من\s+هي|اتولد|اتوفى|ميلاد|وفاة)/.test(text);
   const explicit = BROWSER_RE.test(text);
-  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
+  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || personAsk || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
   if (!explicit && !entity) return null;
   const query = siteFromMessage(text).replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
   const page = await resolveSite(query, env);

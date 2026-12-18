@@ -734,16 +734,23 @@ const STAND_RE = /(?:قوم|قومي|قف|قفي|اتحرك\s*من\s*مكانك|
  * agent; "اقعدي" is a command for the room. Without this, a whole sentence was
  * swallowed by a canned line and the agent never saw it - which read exactly
  * like the app repeating itself and ignoring the new message. */
-function commandShape(text) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.length <= 4;
+// A room command is a room command however long the sentence is: 'اقعدي على الكرسي
+// قدام الكمبيوتر' used to be too long for the local path and went to the model,
+// which answered 'I cannot move'. It only stands aside when the same message also
+// asks for real work.
+const WORK_RE = /(?:دوري|دور\s+على|ابحث|ابحثي|افتحي|افتح|شغلي|شغل\s+ال|اكتبي|اكتب|قوليلي|ابعت|اعملي|جهزي|راجعي|لخصي|احسبي)/;
+const MOVE_RE = /(?:اقعد|اقعدي|اجلس|اجلسي|قعادي|قوم|قومي|قف|قفي|تعالى|تعالي|روحي|روح|اتحرك|اتحركي|خدي\s*لفة|خد\s*لفة|قربي|ابعدي|خد\s*مكانك|على\s*الكرسي|عند\s*المكتب)/;
+
+function movementCommand(text) {
+  const t = String(text || '');
+  return MOVE_RE.test(t) && !WORK_RE.test(t);
 }
 
-function sitIntent(text) { return commandShape(text) && SIT_RE.test(String(text || '')); }
-function standIntent(text) { return commandShape(text) && STAND_RE.test(String(text || '')); }
+function sitIntent(text) { return movementCommand(text) && SIT_RE.test(String(text || '')); }
+function standIntent(text) { return movementCommand(text) && STAND_RE.test(String(text || '')); }
 
 function walkIntent(text) {
-  return commandShape(text) && WALK_RE.test(String(text || ''));
+  return movementCommand(text) && WALK_RE.test(String(text || ''));
 }
 
 async function runWalk() {
@@ -900,6 +907,10 @@ async function send(text, alreadyLogged = false) {
     setStatus('جاهزة');
   }, 90000);
   closeComposer();
+  // Work happens at the desk: she takes the chair first, then thinks and types.
+  if (stage && stage.sitOnChair && !stage.seated) {
+    try { stage.sitOnChair(); } catch (e) { /* the room is not ready yet */ }
+  }
   if (!alreadyLogged) addToLog('user', clean);
   warmUp();
   showSubtitle('…', 60000);
@@ -1560,7 +1571,11 @@ function boot() {
   wireVoiceInput();
   wireTabs();
 
-  document.addEventListener('pointerdown', () => { player.unlock(); }, { once: true });
+  // iOS only allows audio that starts inside a gesture, so every tap on the app
+  // (the send button included) is a chance to unlock the player - not just the first.
+  document.addEventListener('pointerdown', () => { player.unlock(); }, { capture: true });
+  const sendBtn = $('#btnSend');
+  if (sendBtn) sendBtn.addEventListener('pointerdown', () => { player.unlock(); }, { capture: true });
   warmUp();
   // Render sleeps after 15 idle minutes, and the first message after a sleep
   // used to come back 504 while the user read it as the agent being broken.
