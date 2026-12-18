@@ -419,8 +419,8 @@ const NAME_LATIN = {
   'امازون': ['amazon'], 'أمازون': ['amazon'], 'ابل': ['apple'], 'أبل': ['apple'],
   'هواوي': ['huawei'], 'سامسونج': ['samsung'], 'فيركوت': ['verquote'], 'فيركوت': ['verquote'],
   'اريبيا': ['ariba'], 'أربيا': ['ariba'], 'بتروتريد': ['petrotrade'],
-  'اوراسكوم': ['orascom'], 'أوراسكوم': ['orascom'], 'حسن علام': ['hassanallam', 'hassan-allam'],
-  'السويدي': ['elsewedy'], 'الخديوي': ['alkhedivi'], 'شنايدر': ['se.com', 'schneider'],
+  'اوراسكوم': ['orascom'], 'أوراسكوم': ['orascom'],
+  'الخديوي': ['alkhedivi'], 'شنايدر': ['se.com', 'schneider'],
   'هاليبرتون': ['halliburton'], 'تويوتا': ['toyota'], 'نيسان': ['nissan']
 };
 
