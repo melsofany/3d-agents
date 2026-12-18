@@ -75,7 +75,10 @@ const state = {
   lastRegionAt: {},
   lastAnyTapAt: 0,
   subtitleTimer: null,
-  loadingAvatar: false
+  loadingAvatar: false,
+  // messages typed while one was still being answered; they are sent next, never
+  // dropped, because a dropped message looks exactly like a dead app
+  pending: []
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -707,11 +710,21 @@ const WALK_RE = /(?:خد|خدي|خدوا|اعمل)\s*(?:لي)?\s*لف(?:ه|ة)|�
 const SIT_RE = /(?:اقعد|اقعدي|اجلس|اجلسي|خد\s*مكانك|استريح|استريحي|قعادي)/;
 const STAND_RE = /(?:قوم|قومي|قف|قفي|اتحرك\s*من\s*مكانك|اقفلي|اقفي)/;
 
-function sitIntent(text) { return SIT_RE.test(String(text || '')); }
-function standIntent(text) { return STAND_RE.test(String(text || '')); }
+/* A figure command is a short instruction, not any sentence that happens to
+ * contain the word. "اقعدي شوية وبعدين دوري على شلمبرجير" is a message for the
+ * agent; "اقعدي" is a command for the room. Without this, a whole sentence was
+ * swallowed by a canned line and the agent never saw it - which read exactly
+ * like the app repeating itself and ignoring the new message. */
+function commandShape(text) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 4;
+}
+
+function sitIntent(text) { return commandShape(text) && SIT_RE.test(String(text || '')); }
+function standIntent(text) { return commandShape(text) && STAND_RE.test(String(text || '')); }
 
 function walkIntent(text) {
-  return WALK_RE.test(String(text || ''));
+  return commandShape(text) && WALK_RE.test(String(text || ''));
 }
 
 async function runWalk() {
@@ -836,9 +849,17 @@ async function runWebTask(query) {
 
 /* --------------------------------------------------------------------- chat */
 
-async function send(text) {
+async function send(text, alreadyLogged = false) {
   const clean = String(text || '').trim();
-  if (!clean || state.busy || !currentAgentId) return;
+  if (!clean || !currentAgentId) return;
+  // One answer at a time, but never a silent drop: a message typed while the last
+  // one is still being answered is kept and sent right after it.
+  if (state.busy) {
+    if (state.pending.length < 5) state.pending.push(clean);
+    if (!alreadyLogged) addToLog('user', clean);
+    showSubtitle('استلمتها، هرد عليها بعد ما أخلص اللي قبله.', 3500);
+    return;
+  }
   state.busy = true;
   const agentId = currentAgentId;
   const clientId = newClientId();
@@ -849,7 +870,7 @@ async function send(text) {
     setStatus('جاهزة');
   }, 90000);
   closeComposer();
-  addToLog('user', clean);
+  if (!alreadyLogged) addToLog('user', clean);
   warmUp();
   showSubtitle('…', 60000);
   setStatus('بيفكر', 'busy');
@@ -875,7 +896,9 @@ async function send(text) {
       return;
     }
     const web = webIntent(clean);
-    if (web) {
+    // A search command with no query is not a canned question any more: it goes to
+    // the agent like any other message, so the character asks in its own words.
+    if (web && web.query) {
       await runWebTask(web.query);
       state.busy = false;
       setStatus('جاهزة');
@@ -929,6 +952,11 @@ async function send(text) {
     clearTimeout(watchdog);
     state.busy = false;
     setStatus('جاهزة');
+    // the next message that arrived while this one was being answered
+    if (state.pending.length) {
+      const next = state.pending.shift();
+      setTimeout(() => { send(next, true).catch(() => {}); }, 250);
+    }
   }
 }
 
