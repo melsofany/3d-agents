@@ -974,11 +974,20 @@ export class AvatarStage {
   /** Tap the monitor: ease the camera into a readable close-up of the screen. */
   focusScreen(on) {
     this.screenFocus = !!on;
-    if (this.screenFocus && this.screenMesh) {
+    if (!this.screenFocus) return;
+    this.screenZoomK = this.screenZoomK || 1;
+    if (this.screenMesh) {
       const p = new THREE.Vector3();
       this.screenMesh.getWorldPosition(p);
       this.screenFocusTarget = p;
     }
+  }
+
+  /** Pinch or +/- while the screen is in close-up. 1 = fills the frame. */
+  zoomScreen(delta) {
+    if (!this.screenFocus) return;
+    const k = (this.screenZoomK || 1) * Math.exp(-delta * 0.0016);
+    this.screenZoomK = Math.max(1, Math.min(3.2, k));
   }
 
   pickScreen(clientX, clientY) {
@@ -1525,6 +1534,8 @@ export class AvatarStage {
   #keepCameraOut() {
     const cam = this.camera;
     if (!cam || !this.avatar) return;
+    // The close-up looks at the screen, not at her: this guard is about the body.
+    if (this.screenFocus || (this.focusAmount || 0) > 0.4) return;
     const head = this.regions && this.regions.get('Bip01_Head');
     const target = new THREE.Vector3();
     if (head) head.getWorldPosition(target); else this.avatar.getWorldPosition(target);
@@ -2053,13 +2064,30 @@ export class AvatarStage {
       this.camera.lookAt(this.#lookX() + (this.camFollowX || 0) * 0.85, this.height * 0.47, 0);
     }
 
-    // optional close-up on the monitor so its text is readable on a phone
+    // Close-up on the monitor: straight at the panel, close enough that the text is
+    // readable on a phone. The old version added a fixed 1.25 m on the world +Z
+    // axis, so on a rotated desk it looked at the screen from the side and stayed
+    // far away; this one works off the panel's own normal and fills the frame.
     this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
-    if (this.focusAmount > 0.002 && this.screenFocusTarget) {
-      const t = this.screenFocusTarget;
-      _v.set(t.x + 0.03, t.y + 0.03, t.z + 1.25);
+    if (this.focusAmount > 0.002 && this.screenMesh) {
+      const mesh = this.screenMesh;
+      mesh.updateWorldMatrix(true, false);
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scale = new THREE.Vector3();
+      mesh.matrixWorld.decompose(pos, quat, scale);
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+      const gp = mesh.geometry && mesh.geometry.parameters ? mesh.geometry.parameters : { width: 0.56, height: 0.315 };
+      const w = gp.width * (scale.x || 1);
+      const hh = gp.height * (scale.y || 1);
+      const vFov = (this.camera.fov * Math.PI) / 180;
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
+      const k = Math.max(1, this.screenZoomK || 1);
+      // 1.06 leaves a hair of margin at k=1, so the whole page is in shot
+      const dist = Math.max((w * 1.06) / (2 * Math.tan(hFov / 2)), (hh * 1.06) / (2 * Math.tan(vFov / 2))) / k;
+      _v.copy(pos).addScaledVector(normal, dist);
       this.camera.position.lerp(_v, this.focusAmount);
-      _look.set(0, this.height * 0.47, 0).lerp(t, this.focusAmount);
+      _look.set(0, this.height * 0.47, 0).lerp(pos, this.focusAmount);
       this.camera.lookAt(_look);
     }
 

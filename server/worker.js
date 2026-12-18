@@ -476,7 +476,13 @@ async function browseFor(message, env) {
     text: answer,
     engine,
     // through our own proxy: the app needs CORS to put it on a texture
-    screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `بتفتح موقع ${label}` }
+    screen: {
+      url: '/screen-image?u=' + encodeURIComponent(shotUrl),
+      // the close-up asks for a sharper render so the text holds up
+      hi: '/screen-image?u=' + encodeURIComponent(shotUrl.replace('/width/900/', '/width/1600/')),
+      page,
+      step: `بتفتح موقع ${label}`
+    }
   };
 }
 

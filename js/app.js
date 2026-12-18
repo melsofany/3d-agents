@@ -3,7 +3,7 @@
 import { Store, AVATARS, avatarOf } from './memory.js';
 import { Voice } from './voice.js';
 import { ChatEngine, expressionFor } from './chat.js?v=2026-12-18shot4';
-import { AvatarStage } from './avatar.js?v=2026-12-18seat2';
+import { AvatarStage } from './avatar.js?v=2026-12-18zoom1';
 import { PortraitStage } from './portrait.js?v=2026-12-14p10';
 import { PanoramaStage, PANORAMA_URL } from './panorama.js?v=2026-12-16q8';
 import { SceneStage, SCENE_URLS } from './scenes.js?v=2026-12-14s2';
@@ -647,6 +647,16 @@ async function runSit(seated) {
   return true;
 }
 
+/** The close-up asks for the sharper render, so the text holds up when it fills the frame. */
+function loadHiResScreen() {
+  const hi = state.lastPage && state.lastPage.hi;
+  if (!hi || !stage) return;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => { if (stage && stage.screenFocus) stage.setScreenContent({ image: img }); };
+  img.src = hi + (hi.includes('?') ? '&' : '?') + 't=' + Date.now();
+}
+
 /** Put a page she just opened on the monitor, then hand it back to the feed. */
 function showBrowsedPage(screen) {
   if (!stage || !screen) return;
@@ -667,6 +677,8 @@ function showBrowsedPage(screen) {
   if (stage.setScreen) {
     stage.setScreen({ status: 'working', web: { state: 'loading', query: '', line: 'بتحمّل الصفحة…', results: [] } });
   }
+
+  state.lastPage = { hi: screen.hi ? (location.protocol === 'https:' && screen.hi.startsWith('http://') ? 'https://' + screen.hi.slice(7) : screen.hi) : '' };
 
   const show = (img) => {
     if (!stage) return;
@@ -1255,7 +1267,7 @@ function wireStageInput() {
   canvas.addEventListener('wheel', (e) => {
     if (!stage?.roomNav?.enabled) return;
     e.preventDefault();
-    stage.zoomRoom(e.deltaY);
+    if (stage.screenFocus) stage.zoomScreen(e.deltaY); else stage.zoomRoom(e.deltaY);
   }, { passive: false });
   $('#roomControls')?.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-room-action]');
@@ -1270,6 +1282,13 @@ function wireStageInput() {
       case 'zoom-in': stage.zoomRoom(-120); break;
       case 'zoom-out': stage.zoomRoom(120); break;
       case 'reset': stage.resetRoomView?.(); break;
+      case 'screen': {
+        const on = !stage.screenFocus;
+        stage.focusScreen(on);
+        if (on) loadHiResScreen();
+        showSubtitle(on ? 'قربت على الشاشة. دوس تاني عشان ترجع.' : 'رجعت للغرفة.', 2600);
+        break;
+      }
     }
   });
   canvas.addEventListener('keydown', (e) => {
