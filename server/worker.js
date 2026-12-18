@@ -601,7 +601,9 @@ function uiCommandReply(text) {
 }
 
 async function browseFor(message, env) {
-  const text = String(message || '').trim();
+  // Arabic diacritics: 'سجّل' does not contain 'سجل' as a string, and that alone
+  // let a log-in request through as ordinary chat.
+  const text = String(message || '').replace(/[\u064B-\u0652\u0670]/g, '').trim();
   if (!text) return null;
   // A historical question about the khedive is a normal question, not a company one.
   // A question about a named person or place is researched like a company: the

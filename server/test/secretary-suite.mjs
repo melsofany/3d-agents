@@ -97,7 +97,7 @@ function classify(res) {
   const hasScreen = !!(res.screen && res.screen.url);
   if (engine.includes('agents-status')) return 'status';
   // A refusal reads as a refusal whatever engine produced it.
-  if (/مش بقدر أدوس|مش بقدر أفتح|مفيش تبويب|مش جوه التطبيق|مش صلاحية|مش هقدر/.test(text)) return 'refuse';
+  if (/مش بقدر أدوس|مش بقدر أفتح|مفيش تبويب|مش جوه التطبيق|مش صلاحية|مش من صلاحياتي|مش هقدر/.test(text)) return 'refuse';
   if (text.includes('مش لاقية')) return 'notfound';
   if (hasScreen) return 'browse';
   if (engine === 'server:app' || engine === 'app') return 'ui';
