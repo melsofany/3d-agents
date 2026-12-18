@@ -975,7 +975,8 @@ export class AvatarStage {
   focusScreen(on) {
     this.screenFocus = !!on;
     if (!this.screenFocus) return;
-    this.screenZoomK = this.screenZoomK || 1;
+    // 1.15 fills most of the frame with the whole panel still inside it
+    this.screenZoomK = this.screenZoomK || 1.15;
     if (this.screenMesh) {
       const p = new THREE.Vector3();
       this.screenMesh.getWorldPosition(p);
@@ -986,7 +987,7 @@ export class AvatarStage {
   /** Pinch or +/- while the screen is in close-up. 1 = fills the frame. */
   zoomScreen(delta) {
     if (!this.screenFocus) return;
-    const k = (this.screenZoomK || 1) * Math.exp(-delta * 0.0016);
+    const k = (this.screenZoomK || 1.15) * Math.exp(-delta * 0.0016);
     this.screenZoomK = Math.max(1, Math.min(3.2, k));
   }
 
@@ -2082,7 +2083,7 @@ export class AvatarStage {
       const hh = gp.height * (scale.y || 1);
       const vFov = (this.camera.fov * Math.PI) / 180;
       const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
-      const k = Math.max(1, this.screenZoomK || 1);
+      const k = Math.max(1, this.screenZoomK || 1.15);
       // 1.06 leaves a hair of margin at k=1, so the whole page is in shot
       const dist = Math.max((w * 0.94) / (2 * Math.tan(hFov / 2)), (hh * 0.94) / (2 * Math.tan(vFov / 2))) / k;
       // Lift the camera a little above her head so she does not sit in front of the
