@@ -1936,12 +1936,21 @@ export class AvatarStage {
     if (!nav?.enabled || !nav.active) return;
     const c = Math.cos(nav.pitch);
     const b = nav.cameraBounds;
+    const h = this.height || 1.72;
+    // Seated, the monitor is what the shot is about. The room camera is lifted and
+    // its look point moves toward the desk, so the screen reads over her shoulder
+    // instead of her head sitting in the middle of it. Zero when standing.
+    const seat = this.camSwing || 0;
+    const lift = h * 0.30 * seat;
     this.camera.position.set(
       THREE.MathUtils.clamp(nav.target.x + nav.distance * Math.sin(nav.yaw) * c, b.minX, b.maxX),
-      THREE.MathUtils.clamp(nav.target.y + nav.distance * Math.sin(nav.pitch), b.minY, b.maxY),
+      THREE.MathUtils.clamp(nav.target.y + nav.distance * Math.sin(nav.pitch) + lift, b.minY, b.maxY),
       THREE.MathUtils.clamp(nav.target.z + nav.distance * Math.cos(nav.yaw) * c, b.minZ, b.maxZ)
     );
-    this.camera.lookAt(nav.target);
+    const look = this.chairSpot || { x: 0, z: 0 };
+    const lx = nav.target.x + (look.x * 0.30 - nav.target.x) * seat;
+    const lz = nav.target.z + (look.z * 0.30 - nav.target.z) * seat;
+    this.camera.lookAt(lx, nav.target.y + h * 0.10 * seat, lz);
   }
 
   orbitRoom(dx, dy) {
