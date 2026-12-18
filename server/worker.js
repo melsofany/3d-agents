@@ -409,6 +409,11 @@ const ENTITY_RE = /(?:شركة|شركات|مؤسسة|مؤسسه|جهة|جهه|م
 // Words about the app and the desk are not entities. "شاشة الكمبيوتر و افتحي الميل"
 // used to be researched as a company and came back "مش لاقية" - a browse that
 // never should have started.
+// The verbs again, but anywhere in the sentence: BROWSER_RE is anchored to the
+// start, so 'شاشة الكمبيوتر و افتحي الميل' left 'افتحي' behind and that alone
+// counted as a name to look up.
+const VERB_WORDS = /(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فتشي|فتش|افتحي|افتح|شغلي|وريني|هاتي|جيبلي|جيب|عايزة|عايز|محتاجة|محتاج|قوليلي|قولي)/g;
+
 const UI_WORDS = /(?:شاشة|الشاشة|شاشه|الشاشه|الكمبيوتر|كمبيوتر|الكمبيوتر|لابتوب|اللاب|المكتب|مكتب|الكرسي|كرسي|الميل|الايميل|الإيميل|ايميل|إيميل|الايميلات|الرسايل|رسايل|رسائل|التطبيق|تطبيق|الموبايل|موبايل|الموبايل|الشات|شات|التقارير|تقارير|المشاريع|مشاريع|مهامي|مهام|المشتريات|مشتريات|مساعد|الصوت|صوت|الاعدادات|الإعدادات|اعدادات|إعدادات|الملفات|ملفات|الواجهة|واجهة|البرنامج|برنامج)/g;
 // Everyday words that are never a name to look up on their own.
 const COMMON_WORDS = new Set(['صباح','مساء','الخير','الخير','ازيك','إزيك','ازيكم','شكرا','شكراً','تمام','ماشي','اهلا','أهلا','سلام','عامل','عاملة','ايه','إيه','اخبار','أخبار','النهاردة','النهارده','بكرة','امبارح','واحد','حاجة','كده','كدا','يعني','ياريت','لو','سمعت','قوليلي','قولى','قولي','عايز','عايزة','محتاج','محتاجة','بتحب','بحب']);
@@ -442,7 +447,7 @@ async function browseFor(message, env) {
   const personAsk = /(?:^|\s)(?:مين|مَن)(?:\s|$)|(?:من\s+هو|من\s+هي|اتولد|اتوفى|ميلاد|وفاة)/.test(text);
   const explicit = BROWSER_RE.test(text);
   // What is left once the verbs and the app words are gone is the thing to look up.
-  const rest = text.replace(BROWSER_RE, ' ').replace(UI_WORDS, ' ')
+  const rest = text.replace(BROWSER_RE, ' ').replace(VERB_WORDS, ' ').replace(UI_WORDS, ' ')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
   const words = rest.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
   // Nothing to look up: "افتحي الميل", "وريني التقارير", "شاشة الكمبيوتر" are app
