@@ -28,7 +28,7 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-18pair4';
+} from './api.js?v=2026-12-18chat3';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -926,6 +926,12 @@ async function send(text, alreadyLogged = false) {
       answer = await awaitReply(res.messageId);
       if (answer) store.addMessage(agentId, 'agent', answer);
     }
+    // The request timed out before the server's own wait window closed. The answer
+    // may still be on its way, keyed by the id we sent, so ask for it by that id.
+    if (!answer && res.error === 'timeout') {
+      answer = await awaitReply(res.clientId || clientId, { intervalMs: 2500, tries: 6 });
+      if (answer) store.addMessage(agentId, 'agent', answer);
+    }
     // Three different failures with three different fixes. Saying 'did not answer'
     // for all of them is what wasted an evening.
     if (!answer && res.error === 'unauthorized') {
@@ -944,7 +950,9 @@ async function send(text, alreadyLogged = false) {
       return;
     }
     if (!answer) {
-      showSubtitle('مش قادرة أوصل دلوقتي، جرب تاني.', 6000);
+      // Say which side is quiet: the server answered, the character did not. The
+      // message stays queued, so nothing has to be typed twice.
+      showSubtitle('الوكيل مش بيرد دلوقتي. الرسالة محفوظة عندي، وهحاول أوصلها لوحدي.', 7000);
       setStatus('مش ردّت', 'off');
       return;
     }

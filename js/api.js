@@ -194,7 +194,10 @@ export async function chatOnServer(payload) {
   const body = payload && payload.character
     ? { ...payload, character: bridgeSlug(payload.character) }
     : payload;
-  const r = await post('/chat', body, 30000);
+  // The server holds the request while Instinct writes the answer (CHAT_WAIT_MS),
+  // and a sleeping free service adds its cold start on top. Giving up at 30 s
+  // threw away the message id and turned 'still being written' into 'failed'.
+  const r = await post('/chat', body, 75000);
   if (r.ok && r.data && r.data.text) return { ok: true, text: r.data.text, engine: r.data.engine };
   // The character has the message and has not answered yet. That is a wait, not
   // a failure, and it is never a reason to answer in someone else's words.
@@ -204,6 +207,11 @@ export async function chatOnServer(payload) {
   // The server said no before it even read the message: the link token is missing
   // or stale. That is a setup problem, and the screen has to say so plainly.
   if (r.status === 401) return { ok: false, error: 'unauthorized', status: 401 };
+  // A timeout still has an id: the server used our clientId as the message id, so
+  // the answer can be collected later instead of the message being lost.
+  if (r.error === 'timeout' && payload && payload.clientId) {
+    return { ok: false, error: 'timeout', status: 0, clientId: payload.clientId };
+  }
   return { ok: false, error: r.error || 'empty', status: r.status };
 }
 
