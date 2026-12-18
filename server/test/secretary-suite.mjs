@@ -96,10 +96,11 @@ function classify(res) {
   const engine = String(res.engine || '');
   const hasScreen = !!(res.screen && res.screen.url);
   if (engine.includes('agents-status')) return 'status';
-  if (engine === 'server:app' || engine === 'app') return 'ui';
+  // A refusal reads as a refusal whatever engine produced it.
+  if (/مش بقدر أدوس|مش بقدر أفتح|مفيش تبويب|مش جوه التطبيق|مش صلاحية|مش هقدر/.test(text)) return 'refuse';
   if (text.includes('مش لاقية')) return 'notfound';
   if (hasScreen) return 'browse';
-  if (/مش بقدر|مقدرش|مش متاح|مش ممكن|مفيش تبويب|مش جوه التطبيق/.test(text)) return 'refuse';
+  if (engine === 'server:app' || engine === 'app') return 'ui';
   return 'talk';
 }
 

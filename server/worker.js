@@ -301,7 +301,7 @@ function agoText(iso) {
 function agentsStatusReply(text, status) {
   const t = String(text || '');
   const about = t.match(/(?:اخبار|أخبار|حالة|شغل)\s+(نور|سراج|راصد|حارس|حازم|أمين|امين)/);
-  const asks = /(?:ايه|إيه|ايه\?)\s*(?:اللي\s*)?واقف|الوكلاء\s*(?:بيعملوا|واقفين|شغالين)|مين\s*(?:شغال|واقف)|اخبار\s*(?:الشغل|الوكلاء)|ايه\s*اخبار/.test(t) || !!about;
+  const asks = /(?:ايه|إيه|ايه\?)\s*(?:اللي\s*)?واقف|الوكلاء\s*(?:بيعملوا|واقفين|شغالين)|مين\s*(?:اللي\s*)?(?:شغال|واقف)|اخبار\s*(?:الشغل|الوكلاء)|ايه\s*اخبار/.test(t) || !!about;
   if (!asks) return null;
   if (!status || !status.agents.some((a) => a.task || a.lastActive)) {
     return {
@@ -595,7 +595,7 @@ async function browseFor(message, env) {
   // Browsing is asked for, never guessed: a command verb and then a name. Everything
   // else is conversation, and a web search on a normal sentence is what produced
   // film trivia and 'مش لاقية' for 'باب الغرفة'.
-  const cmd = text.match(/^\s*(?:يا\s+\S+\s+)?(?:افتحي|افتح|دوري|دور|ابحثي|ابحث|هاتي|جيبلي|جيب|وريني|فتشي|فتش)\s+(.+)$/);
+  const cmd = text.match(/^\s*(?:يا\s+\S+\s+)?(?:(?:افتحي|افتح|دوري|دور|ابحثي|ابحث|هاتي|جيبلي|جيب|وريني|فتشي|فتش)|(?:open|search|look\s*up|show|find))\s+(.+)$/i);
   if (!cmd) {
     const ui = uiCommandReply(text);
     return ui ? { text: ui, engine: 'app', screen: null } : null;
@@ -633,7 +633,16 @@ async function browseFor(message, env) {
   const body = await pageText(page, env);
   // A placeholder render is a failure, not a page: example.com is what thum.io
   // shows when it could not reach the site.
-  const placeholder = !body || /example\s*domain/i.test(body) || /\bexample\.com\b/i.test(page);
+  if (!body) {
+    // The site opened; its text did not. That is not "no such page".
+    await pushScreen(env, { agent: 'nour', step: `موقع ${label} مش بيرجع محتوى`, shotUrl });
+    return {
+      text: `فتحت ${label} بس الموقع مش بيرجع محتوى دلوقتي. ممكن أجرب تاني أو أدور بطريقة تانية؟`,
+      engine: 'none',
+      screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `موقع ${label} مش بيرجع محتوى` }
+    };
+  }
+  const placeholder = /example\s*domain/i.test(body) || /\bexample\.com\b/i.test(page);
   // The match is checked on the title/domain and on the page text: an Arabic name
   // has a Latin spelling on the site, so the literal Arabic check alone never
   // passed for a real company.
