@@ -234,13 +234,27 @@ const BROWSER_RE = /(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فت�
 // Company names Ahmed actually says, to the site he means. Search engines answer
 // an Arabic company name with an article about it, not with the company's page.
 const SITE_ALIASES = [
-  [/شلمبرجير|شلمبرجر|schlumberger|slb/i, 'https://www.slb.com'],
-  [/جوجل|google/i, 'https://www.google.com'],
-  [/سيمنس|siemens/i, 'https://www.siemens.com'],
-  [/شنايدر|schneider/i, 'https://www.se.com'],
-  [/هاليبرتون|halliburton/i, 'https://www.halliburton.com'],
+  [/شلمبرجير|شلمبرجر|شلمبرجير|شلمبرقر|schlumberger|slb/i, 'https://www.slb.com'],
+  [/جوجل|جوجو|google/i, 'https://www.google.com'],
+  [/سيمنز|سيمنس|سيمنز|siemens/i, 'https://www.siemens.com'],
+  [/شنايدر|شنايدر اليكتريك|schneider/i, 'https://www.se.com'],
+  [/هاليبرتون|هالبيرتون|halliburton/i, 'https://www.halliburton.com'],
   [/بتروتريد|petrotrade/i, 'https://www.petrotrade.com.eg']
 ];
+
+/** Loose match: Arabic spelling wobbles (ا/أ, ة/ه, ى/ي) and Latin is case-blind. */
+function sameName(a, b) {
+  const norm = (v) => String(v || '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/[ىي]/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (y.includes(x) || x.includes(y)) return true;
+  // two out of three letters in common at the start is enough for a transliteration
+  let hits = 0;
+  for (let i = 0; i < Math.min(x.length, y.length, 4); i++) if (x[i] === y[i]) hits++;
+  return hits >= Math.min(2, x.length);
+}
 
 /** The site name inside a sentence, with the verbs and the trailing asks removed. */
 function siteFromMessage(text) {
@@ -270,8 +284,16 @@ async function resolveSite(query, env) {
     });
     const res = await handleScreen(req, new URL('https://screen.local/screen'), env);
     const data = await res.json();
-    const first = (data.results || [])[0];
-    if (first && /^https?:\/\//i.test(first.url || '')) return first.url;
+    // The first organic result only counts when it is about the name that was
+    // asked for. Opening news.google.com because the name was 'سيمنز' is worse
+    // than saying the site was not found.
+    for (const r of (data.results || []).slice(0, 4)) {
+      const url = String(r.url || '');
+      if (!/^https?:\/\//i.test(url)) continue;
+      const host = url.replace(/^https?:\/\//i, '').split('/')[0].replace(/^www\./, '');
+      if (sameName(query, host) || sameName(query, r.title || '')) return url;
+    }
+    return '';
   } catch (e) { /* no site found */ }
   return '';
 }

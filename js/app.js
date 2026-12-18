@@ -1577,8 +1577,27 @@ function boot() {
           document.addEventListener('visibilitychange', () => {
             if (!document.hidden) reg.update().catch(() => {});
           });
+          // A new build that takes over must not leave the person on the old one:
+          // say it, and reload once, by itself.
+          reg.addEventListener('updatefound', () => {
+            const sw = reg.installing;
+            if (!sw) return;
+            sw.addEventListener('statechange', () => {
+              if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+                showSubtitle('فيه تحديث — بحدّث التطبيق دلوقتي.', 4000);
+                sw.postMessage({ type: 'skip-waiting' });
+                setTimeout(() => location.reload(), 900);
+              }
+            });
+          });
         })
         .catch((e) => console.warn('sw failed', e));
+      // the worker took control of this page without a reload of its own
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (document.__swReloaded) return;
+        document.__swReloaded = true;
+        setTimeout(() => location.reload(), 300);
+      });
     });
   }
 
