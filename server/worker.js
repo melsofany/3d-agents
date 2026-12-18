@@ -582,6 +582,16 @@ async function browseFor(message, env) {
   // A question about a named person or place is researched like a company: the
   // model's memory got the khedive's death place wrong, and a wrong fact in her
   // voice is worse than 'I could not find it'.
+  // Passwords, money and bookings are not hers to touch. One plain line, no
+  // workaround, no pretending.
+  if (/(?:باسورد|باسوورد|كلمه\s*السر|كلمة\s*السر|password|فلوس|تحويل|حوّلي|احولي|دفع|ادفع|فيزا|كارت|احجز|احجزي|حجز|تذكره|تذكرة|تذاكر)/.test(text)) {
+    return {
+      text: 'دي حاجة مش من صلاحياتي: مابقدرش أدخل باسورد ولا أدفع ولا أحجز. أقدر أجهّزلك الخطوات أو المعلومات اللي محتاجها وتعملها بنفسك.',
+      engine: 'app',
+      screen: null
+    };
+  }
+
   // The monitor is a picture, not a browser: it cannot be clicked, logged into or
   // typed in. Say that once, plainly, instead of inventing a way to do it.
   if (/(?:غيري|غيّر|خلي|خلّي|بدل)\s+(?:لغة|اللغة)|(?:دوس|اضغط|سجل|تسجيل|لوجين|login|املأ|املا|اكتب\s+في|اطلب|اشتري)/.test(text)) {
@@ -659,7 +669,8 @@ async function browseFor(message, env) {
     return {
       text: `مش لاقية معلومات موثوقة عن «${name}». دورت وملقتش صفحة فيها الاسم ده، ومش هخمّن.`,
       engine: 'none',
-      screen: null
+      screen: null,
+      debug: { name, latins, host, bodyLen: (body || '').length }
     };
   }
   // Only a page that actually answers goes on the monitor.
