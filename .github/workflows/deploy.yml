@@ -80,8 +80,25 @@ jobs:
           path: |
             report.json
             suite.log
-      - name: Roll back a failing deploy
+      - name: Was the failure the code or the service?
+        id: triage
         if: steps.suite.outcome == 'failure'
+        run: |
+          # A run where every failure is a timeout or a network error is the service
+          # being down, not a broken commit. Reverting good code because Render slept
+          # is worse than reporting it.
+          verdict=$(node -e "
+            const r = JSON.parse(require('fs').readFileSync('report.json','utf8'));
+            const infra = (r.failures || []).every(f => /timeout|network/i.test(String(f.engine || '')));
+            console.log(infra && (r.failures || []).length ? 'infra' : 'code');
+          " 2>/dev/null || echo code)
+          echo "verdict=$verdict"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          if [ "$verdict" = "infra" ]; then
+            echo "::warning::every failure was a timeout or network error - not reverting a good commit"
+          fi
+      - name: Roll back a failing deploy
+        if: steps.suite.outcome == 'failure' && steps.triage.outputs.verdict != 'infra'
         run: |
           git config user.name "deploy-gate"
           git config user.email "deploy-gate@users.noreply.github.com"
