@@ -228,22 +228,40 @@ async function handleChat(body, env) {
 // picture comes from a screenshot service that renders the same URL. The app puts
 // the picture on the monitor while the answer is written, so the person sees the
 // site open first and the reply after, in that order.
-const BROWSER_RE = /(?:دوري|دور|ابحث|ابحثي|بحث|فتش|فتشي|افتح|افتحي|شغل|شغلي|وريني|هاتي|جيب)/;
+// longest form first: 'افتح' inside 'افتحي' used to leave a stray 'ي' behind
+const BROWSER_RE = /(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فتشي|فتش|افتحي|افتح|شغلي|شغل|وريني|هاتي|جيبلي|جيب)/;
 
-async function browseFor(message, env) {
-  const text = String(message || '').trim();
-  if (!text || !BROWSER_RE.test(text)) return null;
-  // what to look for: the words after the verb and its preposition
-  let query = text
-    .replace(/^\s*(?:يا\s+\S+\s+)?/, '')
-    .replace(BROWSER_RE, ' ')
-    .replace(/^\s*(?:لي|ليا|عن|على|علي|في|ف|موقع|الموقع|صفحة|سايت)\s+/g, '')
-    .replace(/\s+(?:على|علي|في|ف)?\s*(?:جوجل|قوقل|النت|الإنترنت|الانترنت|جوجل كروم)\s*$/g, '')
-    .replace(/[.؟!،,]+$/g, '')
-    .trim();
-  if (!query) query = text;
+// Company names Ahmed actually says, to the site he means. Search engines answer
+// an Arabic company name with an article about it, not with the company's page.
+const SITE_ALIASES = [
+  [/شلمبرجير|شلمبرجر|schlumberger|slb/i, 'https://www.slb.com'],
+  [/جوجل|google/i, 'https://www.google.com'],
+  [/سيمنس|siemens/i, 'https://www.siemens.com'],
+  [/شنايدر|schneider/i, 'https://www.se.com'],
+  [/هاليبرتون|halliburton/i, 'https://www.halliburton.com'],
+  [/بتروتريد|petrotrade/i, 'https://www.petrotrade.com.eg']
+];
 
-  let page = '';
+/** The site name inside a sentence, with the verbs and the trailing asks removed. */
+function siteFromMessage(text) {
+  let t = String(text || '').replace(/[.؟!،,]+/g, ' ').trim();
+  t = t.replace(new RegExp('^.*?' + BROWSER_RE.source + '\\s*'), '');
+  t = t.replace(/^(?:لي|ليا|عن|على|علي|في|ف)\s+/, '');
+  t = t.replace(/^(?:موقع|الموقع|صفحة|الصفحة|سايت|ويب\s*سايت)\s+/, '');
+  t = t.replace(/\s+(?:و?قوليلي|و?قوللي|و?قول|و?إيه|و?ايه|و?الشركة|و?بتعمل).*$/, '');
+  t = t.replace(/\s+(?:على|علي|في|ف)?\s*(?:جوجل|قوقل|النت|الإنترنت|الانترنت|جوجل\s*كروم)\s*$/, '');
+  // 'على الكمبيوتر' is where he wants it opened, not what to look for
+  t = t.replace(/\s+(?:على|علي|في)\s+(?:الكمبيوتر|اللابتوب|اللاب|الموبايل|التليفون|الشاشة)\s*$/, '');
+  t = t.replace(/\s+/g, ' ').trim();
+  return t;
+}
+
+/** A real, absolute URL for a site name. */
+async function resolveSite(query, env) {
+  if (!query) return '';
+  for (const [re, url] of SITE_ALIASES) if (re.test(query)) return url;
+  if (/^https?:\/\//i.test(query)) return query;
+  if (/^[\w-]+(\.[\w-]+)+$/.test(query)) return 'https://' + query;
   try {
     const req = new Request('https://screen.local/screen', {
       method: 'POST',
@@ -253,27 +271,95 @@ async function browseFor(message, env) {
     const res = await handleScreen(req, new URL('https://screen.local/screen'), env);
     const data = await res.json();
     const first = (data.results || [])[0];
-    if (first && first.url) page = first.url;
-  } catch (e) { /* no results: the answer says so */ }
+    if (first && /^https?:\/\//i.test(first.url || '')) return first.url;
+  } catch (e) { /* no site found */ }
+  return '';
+}
 
-  const shot = page
-    ? 'https://image.thum.io/get/width/900/crop/700/' + page
-    : '';
+/** The page as text. The reader needs the full URL, scheme included. */
+async function pageText(url, env) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const r = await fetch('https://r.jina.ai/' + url, { signal: ctrl.signal, headers: { Accept: 'text/plain' } });
+    if (!r.ok) return '';
+    const text = await r.text();
+    // Under a couple of hundred characters there is nothing to answer from.
+    return text && text.trim().length >= 200 ? text.slice(0, 4000) : '';
+  } catch (e) {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  // the page itself, as text, so the answer is about what is actually there
-  let pageText = '';
-  if (page) {
+/** Put the page on the agents dashboard, then read it back to be sure it landed. */
+async function pushScreen(env, { agent, step, shotUrl }) {
+  const token = env.SCREEN_TOKEN;
+  if (!token) return { ok: false, error: 'no_screen_token' };
+  let image = '';
+  if (shotUrl) {
     try {
-      const r = await fetch('https://r.jina.ai/' + page, { headers: { Accept: 'text/plain' } });
-      if (r.ok) pageText = (await r.text()).slice(0, 4000);
-    } catch (e) { /* keep the answer honest without it */ }
+      const r = await fetch(shotUrl);
+      if (r.ok) {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+        image = 'data:image/gif;base64,' + btoa(bin);
+      }
+    } catch (e) { /* the step alone is still worth pushing */ }
+  }
+  const auth = { Authorization: `Bearer ${token}`, 'x-instinct-token': token, 'Content-Type': 'application/json' };
+  const shapes = [
+    { agent, step, image },
+    { agent, step },
+    { slug: agent, step, image },
+    { name: agent, step }
+  ];
+  for (const body of shapes) {
+    try {
+      const res = await fetch(`${SCREEN_HOST}/api/instinct/screen`, { method: 'POST', headers: auth, body: JSON.stringify(body) });
+      if (!res.ok) continue;
+      const check = await fetch(`${SCREEN_HOST}/api/instinct/screen/${agent}.json`, { headers: auth, cache: 'no-store' });
+      if (!check.ok) continue;
+      const data = await check.json().catch(() => ({}));
+      if (String(data.step || '').includes(step) || (image && data.has)) return { ok: true, shape: Object.keys(body).join(',') };
+    } catch (e) { /* next shape */ }
+  }
+  return { ok: false, error: 'screen_push_failed' };
+}
+
+async function browseFor(message, env) {
+  const text = String(message || '').trim();
+  if (!text || !BROWSER_RE.test(text)) return null;
+  const query = siteFromMessage(text) || text;
+  const page = await resolveSite(query, env);
+  const label = page ? page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : query;
+
+  if (!page) {
+    return { text: `دورت على «${query}» وملقتش موقع واضح أفتحه. تحب أدور بطريقة تانية؟`, engine: 'none', screen: null };
+  }
+
+  const shotUrl = 'https://image.thum.io/get/width/900/crop/700/' + page;
+  // The step is what the person reads on the monitor, so it is a clean sentence.
+  await pushScreen(env, { agent: 'nour', step: `بتفتح موقع ${label}`, shotUrl });
+
+  const body = await pageText(page, env);
+  if (!body) {
+    await pushScreen(env, { agent: 'nour', step: `موقع ${label} مش بيرجع محتوى`, shotUrl });
+    return {
+      text: `فتحت ${label} بس الموقع مش بيرجع محتوى دلوقتي. ممكن أجرب تاني أو أدور بطريقة تانية؟`,
+      engine: 'none',
+      screen: { url: shotUrl, page, step: `موقع ${label} مش بيرجع محتوى` }
+    };
   }
 
   const system = [
     personaPrompt({ character: 'nour', agentName: 'نور', role: 'سكرتيرة', tone: 'ودودة', userName: 'أحمد' }),
-    page ? `الصفحة اللي فتحتها: ${page}` : 'مفيش صفحة اتفتحت.',
-    pageText ? 'نص الصفحة:\n' + pageText : 'الصفحة مالهاش نص مقروء.',
-    'اكتب ٣ أو ٤ جمل بالمصري: إيه اللي في الصفحة، وأهم حاجة فيها. لو الصفحة فاضية أو الموقع مردّش قول كده بصراحة.'
+    `الصفحة اللي فتحتها: ${page}`,
+    'نص الصفحة:',
+    body,
+    'اكتب ٣ أو ٤ جمل بالمصري: إيه اللي في الصفحة وأهم حاجة فيها. متخترعش حاجة مش في النص.'
   ].join('\n\n');
 
   let answer = '';
@@ -292,17 +378,10 @@ async function browseFor(message, env) {
     } catch (e) { /* fall through */ }
   }
   if (!answer) {
-    answer = page
-      ? `فتحت ${page} بس مش قادرة أقرا الصفحة دلوقتي. تحب أجرب تاني؟`
-      : `دورت على «${query}» وملقتش صفحة واضحة أفتحها.`;
+    answer = `فتحت ${label} وقريت الصفحة، بس مش قادرة أصيغ الرد دلوقتي. تحب أجرب تاني؟`;
     engine = 'none';
   }
-
-  return {
-    text: answer,
-    engine,
-    screen: page ? { url: shot, page, step: `فتحت ${page}` } : { step: `بدور على ${query}` }
-  };
+  return { text: answer, engine, screen: { url: shotUrl, page, step: `بتفتح موقع ${label}` } };
 }
 
 /* ---------------------------------------------------------------------- stt */
