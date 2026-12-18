@@ -1,0 +1,110 @@
+name: deploy
+
+# A push to main is not "deployed" until the desk answers its 44 cases. The order is:
+#   check  - every file parses, the rules are still in the code, no token in the repo
+#   deploy - call the Render hook and wait for the new process to answer
+#   verify - run the desk suite against the live service
+#   rollback - if the suite fails, revert the commit so Render redeploys what worked
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Files parse and the rules are still in place
+        run: node server/test/unit.mjs
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.wait.outputs.uptime }}
+    steps:
+      - name: Trigger the Render deploy
+        run: |
+          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}" -o /dev/null -w "render deploy hook: %{http_code}\n"
+      - name: Wait for the new process
+        id: wait
+        run: |
+          for i in $(seq 1 40); do
+            up=$(curl -fsS -m 20 https://agents-backend-pz1i.onrender.com/health | sed -n 's/.*"uptimeSec":\([0-9]*\).*/\1/p')
+            echo "uptimeSec=${up:-none}"
+            if [ -n "$up" ] && [ "$up" -lt 240 ]; then
+              echo "uptime=$up" >> "$GITHUB_OUTPUT"
+              echo "the new build is up"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "the new build never came up"
+          exit 1
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Desk suite
+        id: suite
+        continue-on-error: true
+        env:
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+          SUITE_CONCURRENCY: '3'
+        run: |
+          set -o pipefail
+          node server/test/secretary-suite.mjs --report-file report.json | tee suite.log
+      - name: Show the report
+        if: always()
+        run: cat report.json 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desk-suite-report
+          path: |
+            report.json
+            suite.log
+      - name: Was the failure the code or the service?
+        id: triage
+        if: steps.suite.outcome == 'failure'
+        run: |
+          # A run where every failure is a timeout or a network error is the service
+          # being down, not a broken commit. Reverting good code because Render slept
+          # is worse than reporting it.
+          verdict=$(node -e "
+            const r = JSON.parse(require('fs').readFileSync('report.json','utf8'));
+            const infra = (r.failures || []).every(f => /timeout|network/i.test(String(f.engine || '')));
+            console.log(infra && (r.failures || []).length ? 'infra' : 'code');
+          " 2>/dev/null || echo code)
+          echo "verdict=$verdict"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          if [ "$verdict" = "infra" ]; then
+            echo "::warning::every failure was a timeout or network error - not reverting a good commit"
+          fi
+      - name: Roll back a failing deploy
+        if: steps.suite.outcome == 'failure' && steps.triage.outputs.verdict != 'infra'
+        run: |
+          git config user.name "deploy-gate"
+          git config user.email "deploy-gate@users.noreply.github.com"
+          git revert --no-edit "${{ github.sha }}"
+          git push origin HEAD:main
+          echo "::error::the desk suite failed, so the commit was reverted and Render will redeploy the previous state"
+      - name: Fail the run
+        if: steps.suite.outcome == 'failure'
+        run: exit 1

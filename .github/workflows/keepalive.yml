@@ -1,0 +1,25 @@
+name: keep-alive
+
+# The backend runs on a free Render instance, which sleeps after fifteen minutes
+# with no traffic. Waking it takes about fifty seconds, and the first thing that
+# waits is the voice: the app opens, the line is on screen, and the sound comes
+# half a minute later. A ping every ten minutes keeps the instance warm, so the
+# first line after a quiet night costs a round trip and not a cold start.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake the backend
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 55 https://agents-backend-pz1i.onrender.com/health || true)
+            echo "attempt $i -> $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "backend did not answer"; exit 1

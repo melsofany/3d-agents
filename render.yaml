@@ -1,0 +1,28 @@
+# Render blueprint for the agents backend.
+# Secrets are set in the Render dashboard (sync: false), never in the repo.
+services:
+  - type: web
+    name: agents-backend
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGIN
+        value: https://melsofany.github.io
+      # The only voice is Instinct's own TTS: no provider to configure, and no
+      # fallback to configure. AUDIO_MODE=disabled is the only switch there is.
+      - key: AUDIO_MODE
+        value: instinct
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENHANDS_API_KEY
+        sync: false
+      - key: BRIDGE_TOKEN
+        sync: false
+      # The agents dashboard's screen token. The app never sees it: /frame on this
+      # service holds it and streams the frame.
+      - key: SCREEN_TOKEN
+        sync: false
