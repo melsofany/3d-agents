@@ -1521,6 +1521,23 @@ export class AvatarStage {
     }
   }
 
+  /** Push the camera back if it is closer to the head than a wide shot allows. */
+  #keepCameraOut() {
+    const cam = this.camera;
+    if (!cam || !this.avatar) return;
+    const head = this.regions && this.regions.get('Bip01_Head');
+    const target = new THREE.Vector3();
+    if (head) head.getWorldPosition(target); else this.avatar.getWorldPosition(target);
+    const min = (this.height || 1.72) * 1.75;
+    const dir = cam.position.clone().sub(target);
+    const d = dir.length();
+    if (d >= min) return;
+    if (d < 1e-4) dir.set(0, 0.15, 1);
+    dir.normalize().multiplyScalar(min);
+    cam.position.copy(target).add(dir);
+    cam.lookAt(target.x, target.y - (this.height || 1.72) * 0.18, target.z);
+  }
+
   stopShotLoop() {
     if (this.shotTimer) clearInterval(this.shotTimer);
     this.shotTimer = null;
@@ -2184,17 +2201,23 @@ export class AvatarStage {
 
     // Seated, the camera swings to a three-quarter view: from straight on, the desk
     // hides the chair and the pose cannot be read.
-    this.camSwing = damp(this.camSwing || 0, this.seated ? 1 : 0, 3, dt);
+    this.camSwing = damp(this.camSwing || 0, this.seated ? 1 : 0, 1.6, dt);
     if (this.camSwing > 0.01 && !this.walk && this.baseDist && !this.roomNav?.active) {
       const a = 0.52 * this.camSwing;
-      const d = this.baseDist;
       const h = this.height || 1.72;
+      // Never closer than the wide shot: the whole desk has to stay in frame, and a
+      // short baseDist used to put the camera inside her head.
+      const d = Math.max(this.baseDist, h * 2.1);
       this.camera.position.x = Math.sin(a) * d;
       this.camera.position.z = Math.cos(a) * d;
       this.camera.position.y = h * 0.44;
       const look = this.chairSpot || { x: 0, z: 0 };
       this.camera.lookAt(look.x * this.camSwing, h * 0.33, look.z * this.camSwing);
     }
+
+    // Last line of defence: whatever the room navigation, the seat swing or a saved
+    // camera did, the lens never ends up inside the figure.
+    this.#keepCameraOut();
 
     // speaking: loop the talk clip under the voice, with a short hold so the body
     // doesn't flicker between phrases; the idle returns once the voice stops
