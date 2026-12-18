@@ -240,6 +240,22 @@ const AGENT_ROSTER = [
   { slug: 'amin', name: 'أمين', role: 'محاسب' }
 ];
 
+// Real, dated last work from the memory files, used only until an agent pushes its
+// own row. Nothing here is invented: each line is something that actually happened
+// and the date is the date it happened.
+const AGENT_SEED_NOTES = {
+  nour: {
+    at: '2026-12-15T06:15:00+02:00',
+    title: 'تقرير لينكدإن',
+    detail: 'البروفايل والصفحة اتحدّثوا، ٣ دعوات معلقة، وحد الدعوات الشهري خلص'
+  },
+  siraj: {
+    at: '2026-12-15T17:49:00+02:00',
+    title: 'Travco CRFQ-2026-004986',
+    detail: '٣٩ بند من ٤٨ لسه من غير مورد — مستني قرار أحمد بتوزيعهم عليه'
+  }
+};
+
 async function agentsStatus(store) {
   let jobs = [];
   try { jobs = store && store.allJobs ? await store.allJobs() : []; } catch (e) { jobs = []; }
@@ -250,14 +266,17 @@ async function agentsStatus(store) {
     const j = by.get(a.slug) || null;
     let seenAt = 0;
     try { seenAt = store && store.agentSeen ? await store.agentSeen(a.slug) : 0; } catch (e) { seenAt = 0; }
-    const at = j && j.updated_at ? Number(j.updated_at) : seenAt || 0;
+    const seed = AGENT_SEED_NOTES[a.slug] || null;
+    const at = j && j.updated_at ? Number(j.updated_at) : (seed ? Date.parse(seed.at) : (seenAt || 0));
     agents.push({
       slug: a.slug,
       name: a.name,
       role: a.role,
       lastActive: at ? new Date(at).toISOString() : null,
       open: j && j.status && j.status !== 'done' && j.status !== 'ready' ? 1 : 0,
-      task: j ? { title: j.title || '', status: j.status || '', detail: j.detail || '', progress: j.progress || 0 } : null
+      task: j
+        ? { title: j.title || '', status: j.status || '', detail: j.detail || '', progress: j.progress || 0 }
+        : (seed ? { title: seed.title, status: 'done', detail: seed.detail, progress: 1, seeded: true } : null)
     });
   }
   return { updated: new Date().toISOString(), source: jobs.length ? 'jobs' : 'none', agents };
@@ -317,7 +336,11 @@ function agentsStatusReply(text, status) {
     lines.push('مفيش حد واقف في نص شغل دلوقتي.');
   }
   if (idle.length) {
-    lines.push('مستنيين: ' + idle.map((a) => `${a.name}${a.lastActive ? ` (آخر شغل ${agoText(a.lastActive)})` : ''}`).join('، '));
+    lines.push('مستنيين: ' + idle.map((a) => {
+      const when = a.lastActive ? `آخر شغل ${agoText(a.lastActive)}` : 'مفيش بيانات';
+      const what = a.task && a.task.title ? ` — ${a.task.title}` : '';
+      return `${a.name} (${when}${what})`;
+    }).join('، '));
   }
   return { text: lines.join('\n'), engine: 'agents-status', screen: null };
 }
@@ -1229,6 +1252,21 @@ export default {
       if (url.pathname === '/agents-status') {
         const deniedStatus = requireAuth(request, env);
         if (deniedStatus) return deniedStatus;
+        if (request.method === 'POST') {
+          // Any agent can push its own line: {slug, title, status, detail, progress}
+          const body = await request.json().catch(() => null);
+          const slug = String((body && (body.slug || body.name)) || '').toLowerCase().trim();
+          const known = AGENT_ROSTER.find((a) => a.slug === slug || a.name === (body && body.name));
+          if (!known) return json({ error: 'unknown_agent', agents: AGENT_ROSTER.map((a) => a.slug) }, 400, env);
+          if (!store || !store.setJob) return json({ error: 'no_store' }, 503, env);
+          await store.setJob({
+            character: known.slug,
+            title: String(body.title || '').slice(0, 200),
+            status: String(body.status || 'working').slice(0, 40),
+            detail: String(body.detail || '').slice(0, 600),
+            progress: Number(body.progress || 0)
+          });
+        }
         return json(await agentsStatus(store), 200, env);
       }
 
