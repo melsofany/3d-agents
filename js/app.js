@@ -671,7 +671,10 @@ function showBrowsedPage(screen) {
   // An http image on this https page is mixed content and the browser blocks it
   // outright, so upgrade before loading rather than trusting the server's scheme.
   if (location.protocol === 'https:' && full.startsWith('http://')) full = 'https://' + full.slice(7);
-  const url = full + (full.includes('?') ? '&' : '?') + 't=' + Date.now();
+  // No cache-buster on the page picture: the screenshot service renders the page on
+  // first request (10+ seconds) and serves it from its own cache after that, so a
+  // fresh URL every time meant every visit paid the full render.
+  const url = full;
 
   stage.stopFrameFeed();               // the page owns the monitor for a while
   stage.setScreenContent(null);        // drop the old picture first

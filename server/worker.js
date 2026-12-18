@@ -1378,6 +1378,9 @@ export default {
         const target = await siteTarget((body && body.message) || '', env);
         if (!target) return json({ ok: false, error: 'no_site' }, 200, env);
         const shot = 'https://image.thum.io/get/width/900/crop/700/' + target.page;
+        // Start the render now, without waiting for it: the app's own request for the
+        // picture then lands on a render already in progress instead of starting one.
+        if (typeof caches === 'undefined') fetch(shot).catch(() => {});
         return json({
           ok: true,
           url: '/screen-image?u=' + encodeURIComponent(shot),
