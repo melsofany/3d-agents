@@ -415,6 +415,23 @@ const COMMON_WORDS = new Set(['صباح','مساء','الخير','الخير','�
 
 const ASK_TAIL = /\s+(?:دي|ده|دلوقتي|اللي|بتاع|بتاعة)?\s*(?:بتعمل|بتشتغل|بتبيع|بتقدم|بتورد|عايز|ممكن)?\s*(?:ايه|إيه|إية|ايه؟)\s*$/;
 
+// "افتحي الميل" is a command to the app, not a question for the web. Answer it as
+// one: name the tab that does the job, or say plainly that the feature is not here.
+function uiCommandReply(text) {
+  const t = String(text || '');
+  if (/(?:ميل|ايميل|إيميل|بريد)/.test(t)) {
+    return 'البريد مش جوه التطبيق لسه، مفيش تبويب للرسايل. لو عايز أفتح موقع وأقرا اللي فيه، قولي اسمه.';
+  }
+  if (/(?:تقارير)/.test(t)) return 'التقارير في تبويب «التقارير» اللي تحت.';
+  if (/(?:مشاريع)/.test(t)) return 'المشاريع في تبويب «المشاريع» اللي تحت.';
+  if (/(?:مهام)/.test(t)) return 'مهامك في تبويب «مهامي» اللي تحت.';
+  if (/(?:مشتريات|المشتري)/.test(t)) return 'المشتريات في تبويب «المشتري» اللي تحت.';
+  if (/(?:شاشة|الكمبيوتر|كمبيوتر|المكتب|الكرسي)/.test(t)) {
+    return 'الشاشة قدامك على المكتب. دوس على زرار «قرّب الشاشة» تقرّب عليها، ودوس تاني ترجع للغرفة.';
+  }
+  return null;
+}
+
 async function browseFor(message, env) {
   const text = String(message || '').trim();
   if (!text) return null;
@@ -430,7 +447,10 @@ async function browseFor(message, env) {
   const words = rest.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
   // Nothing to look up: "افتحي الميل", "وريني التقارير", "شاشة الكمبيوتر" are app
   // commands, and answering them with a web search was wrong.
-  if (!words.length) return null;
+  if (!words.length) {
+    const ui = uiCommandReply(text);
+    return ui ? { text: ui, engine: 'app', screen: null } : null;
+  }
   const latin = /[A-Za-z][A-Za-z0-9&-]{2,}/.test(rest);
   const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || personAsk || latin;
   // A bare name ("سيمنز") is still a lookup; a full sentence with no entity is not.
