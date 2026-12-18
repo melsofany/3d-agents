@@ -96,10 +96,12 @@ function classify(res) {
   const engine = String(res.engine || '');
   const hasScreen = !!(res.screen && res.screen.url);
   if (engine.includes('agents-status')) return 'status';
+  if (text.includes('مش لاقية')) return 'notfound';
+  // A page on the screen means a site was opened, even if the reply then says the
+  // site itself is not answering.
+  if (hasScreen) return 'browse';
   // A refusal reads as a refusal whatever engine produced it.
   if (/مش بقدر أدوس|مش بقدر أفتح|مفيش تبويب|مش جوه التطبيق|مش صلاحية|مش من صلاحياتي|مش هقدر/.test(text)) return 'refuse';
-  if (text.includes('مش لاقية')) return 'notfound';
-  if (hasScreen) return 'browse';
   if (engine === 'server:app' || engine === 'app') return 'ui';
   return 'talk';
 }
