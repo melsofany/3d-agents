@@ -52,6 +52,23 @@ jobs:
           done
           echo "the new build never came up"
           exit 1
+      - name: Let it settle and answer one real message
+        run: |
+          # The suite ran 40 seconds after the new process appeared and three site
+          # cases failed on a cold service. Give it time and prove it answers.
+          sleep 45
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /tmp/warm.json -w '%{http_code}' -m 60 -X POST \
+              https://agents-backend-pz1i.onrender.com/chat \
+              -H "Authorization: Bearer ${{ secrets.BRIDGE_TOKEN }}" \
+              -H 'Content-Type: application/json' \
+              -d '{"agentId":"layla","character":"nour","agentName":"نور","role":"سكرتيرة","tone":"warm","gender":"female","userName":"أحمد","facts":[],"history":[],"message":"صباح الخير","clientId":"warmup-'$i'"}')
+            echo "warm-up: $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "the service does not answer yet"
+          exit 1
 
   verify:
     needs: deploy
