@@ -227,6 +227,101 @@ async function handleChat(body, env) {
   return { text: null, engine: 'none', error: 'no_model_available', detail: errors.slice(0, 4) };
 }
 
+/* ------------------------------------------------------------- agent status */
+
+// Who works for Ahmed, in his words. The state comes from the jobs table the
+// agents already write to, so this is their real last work and not a guess.
+const AGENT_ROSTER = [
+  { slug: 'nour', name: 'نور', role: 'سكرتيرة' },
+  { slug: 'siraj', name: 'سراج', role: 'توريد ومبيعات' },
+  { slug: 'rased', name: 'راصد', role: 'طلبات العملاء' },
+  { slug: 'haris', name: 'حارس', role: 'تقنية المعلومات' },
+  { slug: 'hazem', name: 'حازم', role: 'موارد بشرية' },
+  { slug: 'amin', name: 'أمين', role: 'محاسب' }
+];
+
+async function agentsStatus(store) {
+  let jobs = [];
+  try { jobs = store && store.allJobs ? await store.allJobs() : []; } catch (e) { jobs = []; }
+  const by = new Map();
+  for (const j of jobs) by.set(String(j.character || '').toLowerCase(), j);
+  const agents = [];
+  for (const a of AGENT_ROSTER) {
+    const j = by.get(a.slug) || null;
+    let seenAt = 0;
+    try { seenAt = store && store.agentSeen ? await store.agentSeen(a.slug) : 0; } catch (e) { seenAt = 0; }
+    const at = j && j.updated_at ? Number(j.updated_at) : seenAt || 0;
+    agents.push({
+      slug: a.slug,
+      name: a.name,
+      role: a.role,
+      lastActive: at ? new Date(at).toISOString() : null,
+      open: j && j.status && j.status !== 'done' && j.status !== 'ready' ? 1 : 0,
+      task: j ? { title: j.title || '', status: j.status || '', detail: j.detail || '', progress: j.progress || 0 } : null
+    });
+  }
+  return { updated: new Date().toISOString(), source: jobs.length ? 'jobs' : 'none', agents };
+}
+
+const STATUS_AR = { working: 'شغال', done: 'خلص', ready: 'جاهز', blocked: 'واقف', error: 'فيه مشكلة' };
+function statusText(v) { return STATUS_AR[String(v || '').toLowerCase()] || String(v || ''); }
+
+function agoText(iso) {
+  if (!iso) return null;
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return 'دلوقتي';
+  if (mins < 60) return `قبل ${mins} دقيقة`;
+  const h = Math.round(mins / 60);
+  if (h < 24) return `قبل ${h} ساعة`;
+  return `قبل ${Math.round(h / 24)} يوم`;
+}
+
+// "إيه اللي واقف؟" and "إيه أخبار سراج؟" are answered from that same data, or said
+// plainly to be unconnected. Numbers are never invented.
+function agentsStatusReply(text, status) {
+  const t = String(text || '');
+  const about = t.match(/(?:اخبار|أخبار|حالة|شغل)\s+(نور|سراج|راصد|حارس|حازم|أمين|امين)/);
+  const asks = /(?:ايه|إيه|ايه\?)\s*(?:اللي\s*)?واقف|الوكلاء\s*(?:بيعملوا|واقفين|شغالين)|مين\s*(?:شغال|واقف)|اخبار\s*(?:الشغل|الوكلاء)|ايه\s*اخبار/.test(t) || !!about;
+  if (!asks) return null;
+  if (!status || status.source === 'none' || !status.agents.some((a) => a.task || a.lastActive)) {
+    return {
+      text: 'مفيش بيانات من الوكلاء لسه. الراوت شغال، بس محدش رفع حالته، ومش هخترع أرقام ولا مهام.',
+      engine: 'agents-status',
+      screen: null
+    };
+  }
+  if (about) {
+    const name = about[1].replace('امين', 'أمين');
+    const a = status.agents.find((x) => x.name === name);
+    if (!a) return null;
+    if (!a.task && !a.lastActive) {
+      return { text: `مفيش أي شغل مسجل لـ${a.name} لسه.`, engine: 'agents-status', screen: null };
+    }
+    const lines = [`${a.name} (${a.role})`];
+    if (a.lastActive) lines.push(`آخر نشاط: ${agoText(a.lastActive)}`);
+    if (a.task) {
+      lines.push(`آخر مهمة: ${a.task.title || 'بدون عنوان'}${a.task.status ? ` — ${statusText(a.task.status)}` : ''}`);
+      if (a.task.detail) lines.push(`التفاصيل: ${a.task.detail}`);
+    }
+    return { text: lines.join('\n'), engine: 'agents-status', screen: null };
+  }
+  const working = status.agents.filter((a) => a.open);
+  const idle = status.agents.filter((a) => !a.open);
+  const lines = [`الحالة آخر تحديث ${agoText(status.updated)}:`];
+  if (working.length) {
+    lines.push('شغالين دلوقتي:');
+    for (const a of working) {
+      lines.push(`• ${a.name} (${a.role}): ${a.task.title || 'شغال'}${a.task.detail ? ` — ${a.task.detail}` : ''}`);
+    }
+  } else {
+    lines.push('مفيش حد واقف في نص شغل دلوقتي.');
+  }
+  if (idle.length) {
+    lines.push('مستنيين: ' + idle.map((a) => `${a.name}${a.lastActive ? ` (آخر شغل ${agoText(a.lastActive)})` : ''}`).join('، '));
+  }
+  return { text: lines.join('\n'), engine: 'agents-status', screen: null };
+}
+
 /* -------------------------------------------------------------- screen image */
 
 // The screenshot service does not always send CORS headers, and an image without
@@ -1131,6 +1226,11 @@ export default {
       // An <img> tag cannot carry the bridge token, so this one route is open - and
       // locked to the screenshot host above.
       if (url.pathname === '/screen-image') return await handleScreenImage(url, env);
+      if (url.pathname === '/agents-status') {
+        const deniedStatus = requireAuth(request, env);
+        if (deniedStatus) return deniedStatus;
+        return json(await agentsStatus(store), 200, env);
+      }
 
       const denied = requireAuth(request, env);
       if (denied) return denied;
@@ -1154,6 +1254,8 @@ export default {
           // No Instinct listener? The server answers itself rather than leaving the
           // person with silence. Instinct still wins when it answers in time.
           const res = await handleChatViaBridge(body, env, store, async () => {
+            const status = agentsStatusReply(body.message, await agentsStatus(store));
+            if (status) return status;
             const browsed = await browseFor(body.message, env);
             if (browsed) return browsed;
             return await handleChat(body, env);
