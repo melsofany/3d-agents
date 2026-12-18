@@ -353,6 +353,53 @@ function agentsStatusReply(text, status) {
 // serves the picture with CORS of our own, from one allowed host only.
 const IMAGE_HOSTS = new Set(['image.thum.io']);
 
+// The screenshot service renders a page on demand: ten to fifteen seconds for a
+// page it has not cached. Keeping the last picture here means every visit after the
+// first is instant, and a stale picture is served while a fresh one is fetched.
+// Render runs the bridge in one process with the in-memory store, so this lives
+// there too; a restart just means the first visit is slow again.
+const IMG_TTL_MS = 8 * 60 * 1000;
+const IMG_MAX_BYTES = 40 * 1024 * 1024;
+const IMG_CACHE = new Map();
+let IMG_BYTES = 0;
+
+function imageResponse(hit) {
+  return new Response(hit.bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': hit.type || 'image/png',
+      'Content-Length': String(hit.bytes.byteLength),
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Screen-Cache': hit.cached ? 'hit' : 'miss'
+    }
+  });
+}
+
+async function fetchShot(target) {
+  const res = await fetch(target.href, { headers: { Accept: 'image/*' } });
+  if (!res.ok) return null;
+  const bytes = await res.arrayBuffer();
+  if (!bytes || bytes.byteLength < 1000) return null;
+  return { bytes, type: res.headers.get('content-type') || 'image/png', at: Date.now() };
+}
+
+function rememberShot(key, shot) {
+  const prev = IMG_CACHE.get(key);
+  if (prev) IMG_BYTES -= prev.bytes.byteLength;
+  IMG_CACHE.delete(key);
+  IMG_CACHE.set(key, shot);
+  IMG_BYTES += shot.bytes.byteLength;
+  // oldest out first, so the cache never grows past its budget
+  while (IMG_BYTES > IMG_MAX_BYTES && IMG_CACHE.size > 1) {
+    const oldest = IMG_CACHE.keys().next().value;
+    const gone = IMG_CACHE.get(oldest);
+    IMG_CACHE.delete(oldest);
+    IMG_BYTES -= gone ? gone.bytes.byteLength : 0;
+  }
+}
+
 async function handleScreenImage(url, env) {
   const raw = url.searchParams.get('u') || '';
   let target;
@@ -360,20 +407,23 @@ async function handleScreenImage(url, env) {
   if (target.protocol !== 'https:' || !IMAGE_HOSTS.has(target.hostname)) {
     return json({ error: 'host_not_allowed' }, 400, env);
   }
+  const key = target.href;
+  const hit = IMG_CACHE.get(key);
+  if (hit) {
+    // stale-while-revalidate: hand back what we have, refresh behind the request
+    if (Date.now() - hit.at > IMG_TTL_MS) {
+      fetchShot(target).then((fresh) => { if (fresh) rememberShot(key, fresh); }).catch(() => {});
+    } else {
+      IMG_CACHE.delete(key);
+      IMG_CACHE.set(key, hit);
+    }
+    return imageResponse({ ...hit, cached: true });
+  }
   try {
-    const res = await fetch(target.href, { headers: { Accept: 'image/*' } });
-    if (!res.ok) return json({ error: 'image_' + res.status }, 502, env);
-    const body = await res.arrayBuffer();
-    return new Response(body, {
-      status: 200,
-      headers: {
-        'Content-Type': res.headers.get('content-type') || 'image/gif',
-        'Content-Length': String(body.byteLength),
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': '*',
-        'Cross-Origin-Resource-Policy': 'cross-origin'
-      }
-    });
+    const fresh = await fetchShot(target);
+    if (!fresh) return json({ error: 'image_unreachable' }, 502, env);
+    rememberShot(key, fresh);
+    return imageResponse({ ...fresh, cached: false });
   } catch (e) {
     return json({ error: 'image_unreachable' }, 502, env);
   }
