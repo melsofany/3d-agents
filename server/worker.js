@@ -279,7 +279,8 @@ async function agentsStatus(store) {
         : (seed ? { title: seed.title, status: 'done', detail: seed.detail, progress: 1, seeded: true } : null)
     });
   }
-  return { updated: new Date().toISOString(), source: jobs.length ? 'jobs' : 'none', agents };
+  const anySeed = agents.some((a) => a.task && a.task.seeded);
+  return { updated: new Date().toISOString(), source: jobs.length ? 'jobs' : (anySeed ? 'seed' : 'none'), agents };
 }
 
 const STATUS_AR = { working: 'شغال', done: 'خلص', ready: 'جاهز', blocked: 'واقف', error: 'فيه مشكلة' };
@@ -302,7 +303,7 @@ function agentsStatusReply(text, status) {
   const about = t.match(/(?:اخبار|أخبار|حالة|شغل)\s+(نور|سراج|راصد|حارس|حازم|أمين|امين)/);
   const asks = /(?:ايه|إيه|ايه\?)\s*(?:اللي\s*)?واقف|الوكلاء\s*(?:بيعملوا|واقفين|شغالين)|مين\s*(?:شغال|واقف)|اخبار\s*(?:الشغل|الوكلاء)|ايه\s*اخبار/.test(t) || !!about;
   if (!asks) return null;
-  if (!status || status.source === 'none' || !status.agents.some((a) => a.task || a.lastActive)) {
+  if (!status || !status.agents.some((a) => a.task || a.lastActive)) {
     return {
       text: 'مفيش بيانات من الوكلاء لسه. الراوت شغال، بس محدش رفع حالته، ومش هخترع أرقام ولا مهام.',
       engine: 'agents-status',
@@ -591,7 +592,11 @@ async function browseFor(message, env) {
   const GENERIC = new Set(['على', 'علي', 'عن', 'في', 'موقع', 'صفحة', 'سايت', 'شركة', 'مؤسسة', 'جهة', 'هيئة', 'مصنع', 'براند', 'ماركة', 'بنك', 'جامعة', 'مستشفى', 'وكالة']);
   const named = words.filter((w) => !GENERIC.has(w));
   const name = (named.length ? named : words).slice(-1)[0];
-  const query = cmd[1].replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
+  // "دوري على شركة وهمية" - the "على" belongs to the command, not to the name.
+  const query = rest
+    .replace(/^(?:على|علي|عن|في|لي|ل|ب)\s+/, '')
+    .replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '')
+    .trim() || name;
   const page = await resolveSite(query, env);
   const label = page ? page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : query;
 
