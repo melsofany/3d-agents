@@ -190,6 +190,24 @@ async function post(path, body, timeoutMs = 25000) {
   }
 }
 
+/** The page a browse command asks for, before the text is ready: the monitor can
+ *  show the site while she is still reading it. */
+export async function browseStartOnServer(message) {
+  const base = apiBase();
+  if (!base) return { ok: false, error: 'no-server' };
+  try {
+    const res = await fetch(base + '/browse-start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ message })
+    });
+    if (!res.ok) return { ok: false, error: 'http-' + res.status };
+    return { ok: true, data: await res.json() };
+  } catch (e) {
+    return { ok: false, error: 'network' };
+  }
+}
+
 /** The agents' real work state, for the tasks/reports panel and for her answers. */
 export async function agentsStatusOnServer() {
   const base = apiBase();

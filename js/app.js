@@ -28,8 +28,9 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode,
-  agentsStatusOnServer
-} from './api.js?v=2026-12-18tabs1';
+  agentsStatusOnServer,
+  browseStartOnServer
+} from './api.js?v=2026-12-18early1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -1011,6 +1012,13 @@ async function send(text, alreadyLogged = false) {
     if (stage && /(?:^|\s)(?:شاشة\s*الكمبيوتر|قرّب\s*الشاشة|قربي\s*الشاشة)(?:\s|$)/.test(clean) && !stage.screenFocus) {
       stage.focusScreen(true);
       loadHiResScreen();
+    }
+    // The picture of the page goes up while she is still reading it: the monitor
+    // opens the site first, the answer follows. A failure here changes nothing.
+    if (web && web.query && bridgeToken() && stage) {
+      browseStartOnServer(clean).then((r) => {
+        if (r.ok && r.data && r.data.url) showBrowsedPage(r.data);
+      }).catch(() => {});
     }
     const res = await chat.reply(clean, { clientId });
     // She opened a page: put it on the monitor before the answer is spoken, so the

@@ -620,6 +620,25 @@ function uiCommandReply(text) {
   return null;
 }
 
+/** The page a message asks for, without reading it: used by /browse-start so the
+ *  monitor can show the site before the text is ready. */
+async function siteTarget(message, env) {
+  const text = String(message || '').replace(/[\u064B-\u0652\u0670]/g, '').trim();
+  if (!text) return null;
+  const cmd = text.match(/^\s*(?:يا\s+\S+\s+)?(?:(?:افتحي|افتح|دوري|دور|ابحثي|ابحث|هاتي|جيبلي|جيب|وريني|فتشي|فتش)|(?:open|search|look\s*up|show|find))\s+(.+)$/i);
+  if (!cmd) return null;
+  const rest = cmd[1].replace(VERB_WORDS, ' ').replace(UI_WORDS, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+  const bare = rest.replace(/(?:بتعمل|بتشتغل|بتبيع|بتقدم|بتورد|بتوفر|قوليلي|تقولي|اعرف|ايه|إيه|إية|هي|هو)/g, ' ').trim();
+  const words = bare.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
+  if (!words.length) return null;
+  const query = bare.replace(/^(?:على|علي|عن|في|لي|ل|ب)\s+/, '').trim() || words.slice(-1)[0];
+  const page = await resolveSite(query, env);
+  if (!page) return null;
+  const label = page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+  return { page, label, query };
+}
+
 async function browseFor(message, env) {
   // Arabic diacritics: 'سجّل' does not contain 'سجل' as a string, and that alone
   // let a log-in request through as ordinary chat.
@@ -694,7 +713,7 @@ async function browseFor(message, env) {
     // The site opened; its text did not. That is not "no such page".
     await pushScreen(env, { agent: 'nour', step: `موقع ${label} مش بيرجع محتوى`, shotUrl });
     return {
-      text: `فتحت ${label} بس الموقع مش بيرجع محتوى دلوقتي. ممكن أجرب تاني أو أدور بطريقة تانية؟`,
+      text: `موقع ${label} نفسه مش رادّ دلوقتي، مش بيرجع أي محتوى. مش هقدر أقراه غير لما يرجع يشتغل.`,
       engine: 'none',
       screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `موقع ${label} مش بيرجع محتوى` }
     };
@@ -725,7 +744,7 @@ async function browseFor(message, env) {
   if (!body) {
     await pushScreen(env, { agent: 'nour', step: `موقع ${label} مش بيرجع محتوى`, shotUrl });
     return {
-      text: `فتحت ${label} بس الموقع مش بيرجع محتوى دلوقتي. ممكن أجرب تاني أو أدور بطريقة تانية؟`,
+      text: `موقع ${label} نفسه مش رادّ دلوقتي، مش بيرجع أي محتوى. مش هقدر أقراه غير لما يرجع يشتغل.`,
       engine: 'none',
       screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `موقع ${label} مش بيرجع محتوى` }
     };
@@ -1352,6 +1371,22 @@ export default {
       // An <img> tag cannot carry the bridge token, so this one route is open - and
       // locked to the screenshot host above.
       if (url.pathname === '/screen-image') return await handleScreenImage(url, env);
+      if (url.pathname === '/browse-start') {
+        const deniedBrowse = requireAuth(request, env);
+        if (deniedBrowse) return deniedBrowse;
+        const body = await request.json().catch(() => null);
+        const target = await siteTarget((body && body.message) || '', env);
+        if (!target) return json({ ok: false, error: 'no_site' }, 200, env);
+        const shot = 'https://image.thum.io/get/width/900/crop/700/' + target.page;
+        return json({
+          ok: true,
+          url: '/screen-image?u=' + encodeURIComponent(shot),
+          hi: '/screen-image?u=' + encodeURIComponent(shot.replace('/width/900/', '/width/1600/')),
+          page: target.page,
+          label: target.label,
+          step: `بتفتح موقع ${target.label}`
+        }, 200, env);
+      }
       if (url.pathname === '/agents-status') {
         const deniedStatus = requireAuth(request, env);
         if (deniedStatus) return deniedStatus;
