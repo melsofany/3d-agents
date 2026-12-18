@@ -1081,11 +1081,21 @@ export default {
         if ((env.CHAT_MODE || 'gemini') === 'bridge') {
           // No Instinct listener? The server answers itself rather than leaving the
           // person with silence. Instinct still wins when it answers in time.
-          return await handleChatViaBridge(body, env, store, async () => {
+          const res = await handleChatViaBridge(body, env, store, async () => {
             const browsed = await browseFor(body.message, env);
             if (browsed) return browsed;
             return await handleChat(body, env);
           });
+          // The app is served from another origin, so a relative screen path would
+          // be requested from the static host and 404. Hand back an absolute URL.
+          try {
+            const data = await res.clone().json();
+            if (data && data.screen && typeof data.screen.url === 'string' && data.screen.url.startsWith('/')) {
+              data.screen.url = new URL(request.url).origin + data.screen.url;
+              return json(data, res.status, env);
+            }
+          } catch (e) { /* not JSON: return it untouched */ }
+          return res;
         }
         return json(await handleChat(body, env), 200, env);
       }
