@@ -406,6 +406,13 @@ async function pushScreen(env, { agent, step, shotUrl }) {
 // model that describes a company from memory is worse than one that says it could
 // not find it: one is a guess dressed as a fact.
 const ENTITY_RE = /(?:شركة|شركات|مؤسسة|مؤسسه|جهة|جهه|منظمة|هيئة|هيئه|مصنع|مصانع|براند|ماركة|علامة تجارية|بنك|جامعة|مستشفى|موقع)/;
+// Words about the app and the desk are not entities. "شاشة الكمبيوتر و افتحي الميل"
+// used to be researched as a company and came back "مش لاقية" - a browse that
+// never should have started.
+const UI_WORDS = /(?:شاشة|الشاشة|شاشه|الشاشه|الكمبيوتر|كمبيوتر|الكمبيوتر|لابتوب|اللاب|المكتب|مكتب|الكرسي|كرسي|الميل|الايميل|الإيميل|ايميل|إيميل|الايميلات|الرسايل|رسايل|رسائل|التطبيق|تطبيق|الموبايل|موبايل|الموبايل|الشات|شات|التقارير|تقارير|المشاريع|مشاريع|مهامي|مهام|المشتريات|مشتريات|مساعد|الصوت|صوت|الاعدادات|الإعدادات|اعدادات|إعدادات|الملفات|ملفات|الواجهة|واجهة|البرنامج|برنامج)/g;
+// Everyday words that are never a name to look up on their own.
+const COMMON_WORDS = new Set(['صباح','مساء','الخير','الخير','ازيك','إزيك','ازيكم','شكرا','شكراً','تمام','ماشي','اهلا','أهلا','سلام','عامل','عاملة','ايه','إيه','اخبار','أخبار','النهاردة','النهارده','بكرة','امبارح','واحد','حاجة','كده','كدا','يعني','ياريت','لو','سمعت','قوليلي','قولى','قولي','عايز','عايزة','محتاج','محتاجة','بتحب','بحب']);
+
 const ASK_TAIL = /\s+(?:دي|ده|دلوقتي|اللي|بتاع|بتاعة)?\s*(?:بتعمل|بتشتغل|بتبيع|بتقدم|بتورد|عايز|ممكن)?\s*(?:ايه|إيه|إية|ايه؟)\s*$/;
 
 async function browseFor(message, env) {
@@ -417,8 +424,18 @@ async function browseFor(message, env) {
   // voice is worse than 'I could not find it'.
   const personAsk = /(?:^|\s)(?:مين|مَن)(?:\s|$)|(?:من\s+هو|من\s+هي|اتولد|اتوفى|ميلاد|وفاة)/.test(text);
   const explicit = BROWSER_RE.test(text);
-  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || personAsk || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
-  if (!explicit && !entity) return null;
+  // What is left once the verbs and the app words are gone is the thing to look up.
+  const rest = text.replace(BROWSER_RE, ' ').replace(UI_WORDS, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+  const words = rest.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
+  // Nothing to look up: "افتحي الميل", "وريني التقارير", "شاشة الكمبيوتر" are app
+  // commands, and answering them with a web search was wrong.
+  if (!words.length) return null;
+  const latin = /[A-Za-z][A-Za-z0-9&-]{2,}/.test(rest);
+  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || personAsk || latin;
+  // A bare name ("سيمنز") is still a lookup; a full sentence with no entity is not.
+  const bareName = words.length <= 2 && !explicit;
+  if (!explicit && !entity && !bareName) return null;
   const query = siteFromMessage(text).replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
   const page = await resolveSite(query, env);
   const label = page ? page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : query;
