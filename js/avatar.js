@@ -2085,7 +2085,10 @@ export class AvatarStage {
       const k = Math.max(1, this.screenZoomK || 1);
       // 1.06 leaves a hair of margin at k=1, so the whole page is in shot
       const dist = Math.max((w * 1.06) / (2 * Math.tan(hFov / 2)), (hh * 1.06) / (2 * Math.tan(vFov / 2))) / k;
-      _v.copy(pos).addScaledVector(normal, dist);
+      // Lift the camera a little above her head so she does not sit in front of the
+      // panel: the screen is the subject of this shot, not her hair.
+      const up = new THREE.Vector3(0, 1, 0);
+      _v.copy(pos).addScaledVector(normal, dist).addScaledVector(up, hh * 0.62);
       this.camera.position.lerp(_v, this.focusAmount);
       _look.set(0, this.height * 0.47, 0).lerp(pos, this.focusAmount);
       this.camera.lookAt(_look);
