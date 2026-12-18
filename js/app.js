@@ -28,7 +28,7 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-18browse1';
+} from './api.js?v=2026-12-18tts1';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 

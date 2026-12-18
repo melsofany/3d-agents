@@ -329,7 +329,10 @@ export async function ttsStreamOnServer({ text, voice, style, gender, characterI
   // says the voice is not coming instead of waiting forever. The timer stops as
   // soon as the headers arrive: the stream itself is not on a clock.
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  // Piper renders the whole line before it streams: a measured short sentence took
+  // 19.3 s on the free instance, so the old 20 s ceiling cut it off and the app said
+  // the voice was not coming.
+  const timer = setTimeout(() => ctrl.abort(), 45000);
   try {
     const res = await fetch(base + '/tts', {
       method: 'POST',
