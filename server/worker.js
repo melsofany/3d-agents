@@ -227,6 +227,39 @@ async function handleChat(body, env) {
   return { text: null, engine: 'none', error: 'no_model_available', detail: errors.slice(0, 4) };
 }
 
+/* -------------------------------------------------------------- screen image */
+
+// The screenshot service does not always send CORS headers, and an image without
+// them never reaches a WebGL texture: the monitor went blank white. This proxy
+// serves the picture with CORS of our own, from one allowed host only.
+const IMAGE_HOSTS = new Set(['image.thum.io']);
+
+async function handleScreenImage(url, env) {
+  const raw = url.searchParams.get('u') || '';
+  let target;
+  try { target = new URL(raw); } catch (e) { return json({ error: 'bad_url' }, 400, env); }
+  if (target.protocol !== 'https:' || !IMAGE_HOSTS.has(target.hostname)) {
+    return json({ error: 'host_not_allowed' }, 400, env);
+  }
+  try {
+    const res = await fetch(target.href, { headers: { Accept: 'image/*' } });
+    if (!res.ok) return json({ error: 'image_' + res.status }, 502, env);
+    const body = await res.arrayBuffer();
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': res.headers.get('content-type') || 'image/gif',
+        'Content-Length': String(body.byteLength),
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+        'Cross-Origin-Resource-Policy': 'cross-origin'
+      }
+    });
+  } catch (e) {
+    return json({ error: 'image_unreachable' }, 502, env);
+  }
+}
+
 /* ------------------------------------------------------------------ browsing */
 
 // There is no browser on this service: Playwright's Chromium does not fit a free
@@ -408,7 +441,7 @@ async function browseFor(message, env) {
     return {
       text: `فتحت ${label} بس الموقع مش بيرجع محتوى دلوقتي. ممكن أجرب تاني أو أدور بطريقة تانية؟`,
       engine: 'none',
-      screen: { url: shotUrl, page, step: `موقع ${label} مش بيرجع محتوى` }
+      screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `موقع ${label} مش بيرجع محتوى` }
     };
   }
 
@@ -439,7 +472,12 @@ async function browseFor(message, env) {
     answer = `فتحت ${label} وقريت الصفحة، بس مش قادرة أصيغ الرد دلوقتي. تحب أجرب تاني؟`;
     engine = 'none';
   }
-  return { text: answer, engine, screen: { url: shotUrl, page, step: `بتفتح موقع ${label}` } };
+  return {
+    text: answer,
+    engine,
+    // through our own proxy: the app needs CORS to put it on a texture
+    screen: { url: '/screen-image?u=' + encodeURIComponent(shotUrl), page, step: `بتفتح موقع ${label}` }
+  };
 }
 
 /* ---------------------------------------------------------------------- stt */
@@ -1017,6 +1055,10 @@ export default {
       // Health stays open so a monitor can see the service is up. Everything
       // that carries data, spends quota or moves audio sits behind the token.
       if (url.pathname === '/health') return json(healthBody(env, store), 200, env);
+
+      // An <img> tag cannot carry the bridge token, so this one route is open - and
+      // locked to the screenshot host above.
+      if (url.pathname === '/screen-image') return await handleScreenImage(url, env);
 
       const denied = requireAuth(request, env);
       if (denied) return denied;

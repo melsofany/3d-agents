@@ -646,17 +646,17 @@ async function runSit(seated) {
 /** Put a page she just opened on the monitor, then hand it back to the feed. */
 function showBrowsedPage(screen) {
   if (!stage || !screen) return;
-  // The step is part of the answer: it goes in the log, not only on the screen.
   if (screen.step) addToLog('agent', screen.step);
   if (!screen.url) return;
 
-  // Every page gets its own URL: the screenshot service answers the same address
-  // with the same cached picture, so without this the monitor kept showing the
-  // page before it.
-  const url = screen.url + (screen.url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+  // The server hands back a path through its own CORS proxy; a bare path resolves
+  // against the API base. Every page gets its own URL so nothing is served cached.
+  const full = /^https?:/i.test(screen.url) ? screen.url : apiBase() + screen.url;
+  const url = full + (full.includes('?') ? '&' : '?') + 't=' + Date.now();
 
   stage.stopFrameFeed();               // the page owns the monitor for a while
   stage.setScreenContent(null);        // drop the old picture first
+  // Never a blank white rectangle: say what is happening until the picture is here.
   if (stage.setScreen) {
     stage.setScreen({ status: 'working', web: { state: 'loading', query: '', line: 'بتحمّل الصفحة…', results: [] } });
   }
@@ -672,16 +672,23 @@ function showBrowsedPage(screen) {
     }, 90000);
   };
 
-  const first = new Image();
-  first.crossOrigin = 'anonymous';     // a texture without CORS never reaches WebGL
-  first.onload = () => show(first);
-  first.onerror = () => {
-    // the service does not always send CORS headers: take the pixels anyway
-    const second = new Image();
-    second.onload = () => show(second);
-    second.src = url;
+  const fail = () => {
+    if (!stage) return;
+    if (stage.setScreen) {
+      stage.setScreen({ status: 'blocked', web: { state: 'error', query: '', line: 'تعذر تحميل الصفحة', results: [] } });
+    }
+    state.pageTimer = setTimeout(() => {
+      if (!stage) return;
+      stage.setScreenContent(null);
+      startScreenFeed();
+    }, 20000);
   };
-  first.src = url;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';       // our proxy sends CORS, so this now works
+  img.onload = () => show(img);
+  img.onerror = fail;
+  img.src = url;
 }
 
 /* ------------------------------------------------------------- live browser */
