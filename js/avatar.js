@@ -2069,7 +2069,9 @@ export class AvatarStage {
     // readable on a phone. The old version added a fixed 1.25 m on the world +Z
     // axis, so on a rotated desk it looked at the screen from the side and stayed
     // far away; this one works off the panel's own normal and fills the frame.
-    this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 3.4, dt);
+    // 3.4 was slow enough that on a low-frame-rate phone the shot was still half
+    // way between the room and the screen seconds after the tap.
+    this.focusAmount = damp(this.focusAmount || 0, this.screenFocus ? 1 : 0, 9, dt);
     if (this.focusAmount > 0.002 && this.screenMesh) {
       const mesh = this.screenMesh;
       mesh.updateWorldMatrix(true, false);
