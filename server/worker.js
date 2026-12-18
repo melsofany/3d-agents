@@ -508,7 +508,7 @@ async function pageText(url, env) {
   };
   const viaHtml = async () => {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
+    const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
       const res = await fetch(url, {
         signal: ctrl.signal,
@@ -533,8 +533,20 @@ async function pageText(url, env) {
       clearTimeout(timer);
     }
   };
-  const [jina, html] = await Promise.all([viaJina(), viaHtml()]);
-  return jina || html;
+  // Take whichever reader answers first: a site that is down should not make the
+  // person wait for the slowest of the two.
+  return await new Promise((resolve) => {
+    let pending = 2;
+    let done = false;
+    const settle = (v) => {
+      pending--;
+      if (done) return;
+      if (v) { done = true; resolve(v); return; }
+      if (pending === 0) { done = true; resolve(''); }
+    };
+    viaJina().then(settle, () => settle(''));
+    viaHtml().then(settle, () => settle(''));
+  });
 }
 
 /** Put the page on the agents dashboard, then read it back to be sure it landed. */
