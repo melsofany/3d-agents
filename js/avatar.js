@@ -2084,7 +2084,7 @@ export class AvatarStage {
       const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
       const k = Math.max(1, this.screenZoomK || 1);
       // 1.06 leaves a hair of margin at k=1, so the whole page is in shot
-      const dist = Math.max((w * 1.06) / (2 * Math.tan(hFov / 2)), (hh * 1.06) / (2 * Math.tan(vFov / 2))) / k;
+      const dist = Math.max((w * 0.94) / (2 * Math.tan(hFov / 2)), (hh * 0.94) / (2 * Math.tan(vFov / 2))) / k;
       // Lift the camera a little above her head so she does not sit in front of the
       // panel: the screen is the subject of this shot, not her hair.
       const up = new THREE.Vector3(0, 1, 0);
@@ -2093,6 +2093,10 @@ export class AvatarStage {
       _look.set(0, this.height * 0.47, 0).lerp(pos, this.focusAmount);
       this.camera.lookAt(_look);
     }
+
+    // In the close-up the screen is the whole subject: she steps out of the shot
+    // rather than putting her hair in front of the page.
+    if (this.avatar) this.avatar.visible = this.focusAmount < 0.55;
 
     // idle life
     if (this.mixer) this.mixer.update(dt);
