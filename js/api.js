@@ -110,13 +110,18 @@ export async function fetchAgentScreen(slug) {
  * One authenticated request, to answer 'is this device paired?'.
  * /health is open, so it says nothing about the token; /frame needs it.
  */
-export async function checkPairing(slug = 'main') {
+export async function checkPairing(slug = 'main', timeoutMs = 60000) {
   const base = apiBase();
   if (!base) return { ok: false, error: 'no-server' };
+  // The free service sleeps, and its first request after a sleep can take 50 s.
+  // A short timeout here would report a healthy server as unreachable.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(base + '/frame?slug=' + encodeURIComponent(slug) + '&meta=1', {
       cache: 'no-store',
-      headers: authHeaders()
+      headers: authHeaders(),
+      signal: controller.signal
     });
     if (res.status === 401) { screenAuth = 'unpaired'; return { ok: false, status: 401, error: 'unauthorized' }; }
     if (!res.ok) return { ok: false, status: res.status, error: 'http-' + res.status };
@@ -124,7 +129,9 @@ export async function checkPairing(slug = 'main') {
     const meta = await res.json().catch(() => ({}));
     return { ok: true, status: res.status, meta };
   } catch (e) {
-    return { ok: false, error: 'network' };
+    return { ok: false, error: e && e.name === 'AbortError' ? 'timeout' : 'network' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

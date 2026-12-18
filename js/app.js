@@ -28,7 +28,7 @@ import {
   bridgeStatus,
   ttsStreamOnServer,
   serverAudioMode
-} from './api.js?v=2026-12-18pair1';
+} from './api.js?v=2026-12-18pair4';
 import { Player } from './audio.js';
 import { loadPhrases, phraseUrl, phraseText } from './phrases.js';
 
@@ -1240,6 +1240,11 @@ function syncGlobalSettings() {
   $('#setUserName').value = store.userName;
   $('#setVoice').checked = !!store.settings.voice;
 
+  // The server address is shown as a real value, not a placeholder: an empty box
+  // read as 'not configured' and left the pairing button looking dead.
+  const baseField = $('#setApiBase');
+  if (baseField) baseField.value = apiBase();
+
   // The token field and its hint have to show what is actually stored, or the
   // settings look empty and the saved token reads as lost.
   const token = bridgeToken();
@@ -1364,27 +1369,41 @@ function wireSettings() {
         if (field) field.focus();
         return;
       }
+      // Nothing here may be silent: the button answers before the network does.
+      const started = Date.now();
+      const say = (text) => { if (pair) pair.textContent = text; };
+      saveToken.textContent = 'بيحاول…';
+      saveToken.disabled = true;
+      say('بيحاول… السيرفر المجاني بينام، فأول طلب ممكن ياخد لحد دقيقة.');
       setBridgeToken(token);
       if (field) field.value = token;
       if (hint) hint.textContent = 'الرمز محفوظ على الجهاز، وهو اللي بيفتح الاتصال بـInstinct.';
-      if (pair) pair.textContent = 'بختبر الرمز…';
-      saveToken.disabled = true;
+      const base = apiBase();
+      if (!base) {
+        saveToken.textContent = 'احفظ واختبر';
+        saveToken.disabled = false;
+        say('عنوان الخادم مطلوب. اكتبه في الخانة اللي فوق الأول.');
+        return;
+      }
       const agent = store.getAgent(currentAgentId) || {};
       const slug = SCREEN_SLUG[agent.character] || 'main';
-      const r = await checkPairing(slug);
+      const r = await checkPairing(slug, 60000);
+      saveToken.textContent = 'احفظ واختبر';
       saveToken.disabled = false;
-      if (!pair) return;
+      const secs = Math.round((Date.now() - started) / 1000);
       if (r.ok) {
-        pair.textContent = 'تم. الجهاز متزاوج ✓ — الشاشة هتشتغل أول ما الوكيل يرفع فريم.';
+        say(`تم. الجهاز متزاوج ✓ (${secs} ثانية) — الشاشة هتشتغل أول ما الوكيل يرفع فريم.`);
         // the feed was showing 'not paired': ask it again now, no reload needed
         startScreenFeed();
         showSubtitle('الجهاز اتزاوج.', 3000);
       } else if (r.status === 401) {
-        pair.textContent = 'الرمز غلط (401). راجع الرمز وجرب تاني.';
+        say(`الرمز غلط (401). راجع الرمز وجرب تاني. — ${base}`);
       } else if (r.error === 'no-server') {
-        pair.textContent = 'مفيش عنوان سيرفر متظبط.';
+        say('عنوان الخادم مطلوب. اكتبه في الخانة اللي فوق الأول.');
+      } else if (r.error === 'timeout') {
+        say('السيرفر مردش في ٦٠ ثانية. جرّب تاني بعد شوية — الخدمة المجانية بتنام.');
       } else {
-        pair.textContent = `مش قادر أتصل بالسيرفر (${r.error}).`;
+        say(`مش قادر أتصل بالسيرفر (${r.error}). — ${base}`);
       }
     });
   }

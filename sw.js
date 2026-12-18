@@ -1,7 +1,7 @@
 // Offline shell for the PWA.
 // Bump VERSION whenever the app files change so phones pick up the new build.
 
-const VERSION = 'layla-v82-pairing';
+const VERSION = 'layla-v83-pairing';
 const SHELL = [
   './',
   'index.html',
