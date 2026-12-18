@@ -71,6 +71,10 @@ function personaPrompt(body) {
     'ممنوع أي محتوى جنسي أو مخل. لو الطلب كده ارفض بلطف وارجع للمفيد.',
     'لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع.',
     'ممنوع تقول إنك بصيت في تقويم أحمد أو إيميله أو ملفاته — إنت مش متوصل بيهم. لو محتاج معلومة، اسأله عنها.',
+    // 'الخديوي' on its own is HIS company, never the historical khedive. Said here,
+    // once, so no search result and no model memory can overwrite it.
+    '«الخديوي» أو «شركتنا» أو «شركتي» = شركة الخديوي للمقاولات والتوريدات العمومية (Al Khedive for General Contracting & Supplies)، شركة مقاولات وتوريدات في مرسى مطروح، صاحبها أحمد يوسف، موقعها alkhedivi.com. ممنوع تفهمها كالخديوي إسماعيل أو أي لقب تاريخي.',
+    'بيانات ثابتة عن الشركة (استخدمها من غير بحث): السجل التجاري 23719، البطاقة الضريبية 774-415-916، البريد info@alkhedivi.com، العنوان مرسى مطروح.',
     // The company context the person actually works in. Without it the character
     // invents a generic assistant and can describe the company as a broker.
     ...(body.character === 'nour' || /سكرتير/.test(String(body.role || ''))
@@ -233,6 +237,10 @@ const BROWSER_RE = /(?:دوري|دور|ابحثي|ابحث|بحثي|بحث|فت�
 
 // Company names Ahmed actually says, to the site he means. Search engines answer
 // an Arabic company name with an article about it, not with the company's page.
+const COMPANY_SITE = 'https://alkhedivi.com';
+const COMPANY_RE = /(?:الخديوي|خديوي|khedive|alkhedivi|شركتنا|شركتي)/i;
+const HISTORICAL_RE = /(?:إسماعيل|اسماعيل|الخديوي\s*إسماعيل|khedive\s*ismail|حاكم\s*مصر|محمد\s*علي)/i;
+
 const SITE_ALIASES = [
   [/شلمبرجير|شلمبرجر|شلمبرجير|شلمبرقر|schlumberger|slb/i, 'https://www.slb.com'],
   [/جوجل|جوجو|google/i, 'https://www.google.com'],
@@ -273,6 +281,9 @@ function siteFromMessage(text) {
 /** A real, absolute URL for a site name. */
 async function resolveSite(query, env) {
   if (!query) return '';
+  // His company answers from its own site, before any search can hand back a
+  // wikipedia article about a 19th-century ruler with the same name.
+  if (COMPANY_RE.test(query) && !HISTORICAL_RE.test(query)) return COMPANY_SITE;
   for (const [re, url] of SITE_ALIASES) if (re.test(query)) return url;
   if (/^https?:\/\//i.test(query)) return query;
   if (/^[\w-]+(\.[\w-]+)+$/.test(query)) return 'https://' + query;
@@ -360,8 +371,10 @@ const ASK_TAIL = /\s+(?:دي|ده|دلوقتي|اللي|بتاع|بتاعة)?\s*
 async function browseFor(message, env) {
   const text = String(message || '').trim();
   if (!text) return null;
+  // A historical question about the khedive is a normal question, not a company one.
+  if (HISTORICAL_RE.test(text)) return null;
   const explicit = BROWSER_RE.test(text);
-  const entity = ENTITY_RE.test(text) || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
+  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || /\b[A-Za-z][A-Za-z0-9&-]{2,}\b/.test(text);
   if (!explicit && !entity) return null;
   const query = siteFromMessage(text).replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
   const page = await resolveSite(query, env);

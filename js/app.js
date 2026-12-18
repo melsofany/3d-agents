@@ -1053,8 +1053,17 @@ async function refreshStatus() {
   if (!r.ok) return;
   state.live = r.live;
   if (state.busy) return;
-  if (!r.live) setStatus('مش متصلة', 'off');
-  else if (el.statusText.textContent === 'مش متصلة') setStatus('جاهزة');
+  // The bridge listener can be away while the server still answers every message
+  // itself, so 'not connected' was a lie the person could see. Only a server that
+  // cannot be reached is 'not connected'.
+  if (!r.live) {
+    const h = await health();
+    if (h.ok) {
+      if (el.statusText.textContent === 'مش متصلة') setStatus('جاهزة');
+      return;
+    }
+    setStatus('مش متصلة', 'off');
+  } else if (el.statusText.textContent === 'مش متصلة') setStatus('جاهزة');
 }
 
 function newClientId() {
