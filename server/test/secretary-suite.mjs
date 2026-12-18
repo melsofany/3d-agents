@@ -137,7 +137,13 @@ async function ask(message, i) {
 }
 
 async function runCase(c, i) {
-  const res = await ask(c.message, i);
+  let res = await ask(c.message, i);
+  // A cold start or a slow site under load can time out once. Retry that case
+  // rather than call a logic failure a failure of the desk.
+  if (!res.ok && (res.error === 'timeout' || res.status === 0)) {
+    await new Promise((r) => setTimeout(r, 4000));
+    res = await ask(c.message, i);
+  }
   const actual = classify(res);
   const text = String(res.text || '');
   const problems = [];
