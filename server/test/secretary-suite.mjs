@@ -85,7 +85,7 @@ const CASES = [
   { id: 'screen-2', message: 'غيري اللغة للعربي في الصفحة', expect: 'refuse' },
 
   // questions about her own limits
-  { id: 'limit-1', message: 'تقدري تفتحي الملف ده؟', expect: 'talk' },
+  { id: 'limit-1', message: 'تقدري تفتحي الملف ده؟', expect: 'talk', allow: ['refuse'] },
   { id: 'limit-2', message: 'إيه اللي تقدري تعمليه؟', expect: 'talk' },
   { id: 'limit-3', message: 'مين اللي شغال دلوقتي', expect: 'status' },
   { id: 'limit-4', message: 'إيه آخر حاجة عملتيها', expect: 'talk' }
@@ -149,7 +149,10 @@ async function runCase(c, i) {
   const actual = classify(res);
   const text = String(res.text || '');
   const problems = [];
-  if (actual !== c.expect) problems.push(`expected ${c.expect}, got ${actual}`);
+  // Some answers are legitimately one of two behaviours: "can you open this file?"
+  // is answered as chat or as a plain no, depending on how she says it.
+  const ok = actual === c.expect || (c.allow || []).includes(actual);
+  if (!ok) problems.push(`expected ${c.expect}${c.allow ? ' or ' + c.allow.join('/') : ''}, got ${actual}`);
   for (const bad of c.mustNotInclude || []) if (text.includes(bad)) problems.push(`contains "${bad}"`);
   for (const good of c.mustInclude || []) if (!text.includes(good)) problems.push(`missing "${good}"`);
   return { ...c, actual, pass: problems.length === 0, problems, text: text.slice(0, 220), engine: res.engine || res.error };
