@@ -444,24 +444,36 @@ async function browseFor(message, env) {
   // A question about a named person or place is researched like a company: the
   // model's memory got the khedive's death place wrong, and a wrong fact in her
   // voice is worse than 'I could not find it'.
-  const personAsk = /(?:^|\s)(?:مين|مَن)(?:\s|$)|(?:من\s+هو|من\s+هي|اتولد|اتوفى|ميلاد|وفاة)/.test(text);
-  const explicit = BROWSER_RE.test(text);
-  // What is left once the verbs and the app words are gone is the thing to look up.
-  const rest = text.replace(BROWSER_RE, ' ').replace(VERB_WORDS, ' ').replace(UI_WORDS, ' ')
+  // The monitor is a picture, not a browser: it cannot be clicked, logged into or
+  // typed in. Say that once, plainly, instead of inventing a way to do it.
+  if (/(?:غيري|غيّر|خلي|خلّي|بدل)\s+(?:لغة|اللغة)|(?:دوس|اضغط|سجل|تسجيل|لوجين|login|املأ|املا|اكتب\s+في|اطلب|اشتري)/.test(text)) {
+    return {
+      text: 'الشاشة دي صورة للصفحة، مش بقدر أدوس فيها. افتحها على جهازك وأنا أقولك تعمل إيه.',
+      engine: 'app',
+      screen: null
+    };
+  }
+
+  // Browsing is asked for, never guessed: a command verb and then a name. Everything
+  // else is conversation, and a web search on a normal sentence is what produced
+  // film trivia and 'مش لاقية' for 'باب الغرفة'.
+  const cmd = text.match(/^\s*(?:يا\s+\S+\s+)?(?:افتحي|افتح|دوري|دور|ابحثي|ابحث|هاتي|جيبلي|جيب|وريني|فتشي|فتش)\s+(.+)$/);
+  if (!cmd) {
+    const ui = uiCommandReply(text);
+    return ui ? { text: ui, engine: 'app', screen: null } : null;
+  }
+  const rest = cmd[1].replace(VERB_WORDS, ' ').replace(UI_WORDS, ' ')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
   const words = rest.split(/\s+/).filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
-  // Nothing to look up: "افتحي الميل", "وريني التقارير", "شاشة الكمبيوتر" are app
-  // commands, and answering them with a web search was wrong.
   if (!words.length) {
     const ui = uiCommandReply(text);
     return ui ? { text: ui, engine: 'app', screen: null } : null;
   }
-  const latin = /[A-Za-z][A-Za-z0-9&-]{2,}/.test(rest);
-  const entity = ENTITY_RE.test(text) || COMPANY_RE.test(text) || personAsk || latin;
-  // A bare name ("سيمنز") is still a lookup; a full sentence with no entity is not.
-  const bareName = words.length <= 2 && !explicit;
-  if (!explicit && !entity && !bareName) return null;
-  const query = siteFromMessage(text).replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
+  // The name is what the page has to mention: everything generic is dropped first.
+  const GENERIC = new Set(['على', 'علي', 'عن', 'في', 'موقع', 'صفحة', 'سايت', 'شركة', 'مؤسسة', 'جهة', 'هيئة', 'مصنع', 'براند', 'ماركة', 'بنك', 'جامعة', 'مستشفى', 'وكالة']);
+  const named = words.filter((w) => !GENERIC.has(w));
+  const name = (named.length ? named : words).slice(-1)[0];
+  const query = cmd[1].replace(ASK_TAIL, '').replace(/\s+(?:دي|ده|دلوقتي|اللي)\s*$/, '').trim() || text;
   const page = await resolveSite(query, env);
   const label = page ? page.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : query;
 
@@ -474,10 +486,21 @@ async function browseFor(message, env) {
   }
 
   const shotUrl = 'https://image.thum.io/get/width/900/crop/700/' + page;
-  // The step is what the person reads on the monitor, so it is a clean sentence.
-  await pushScreen(env, { agent: 'nour', step: `بتفتح موقع ${label}`, shotUrl });
-
   const body = await pageText(page, env);
+  // A placeholder render is a failure, not a page: example.com is what thum.io
+  // shows when it could not reach the site.
+  const placeholder = !body || /example\s*domain/i.test(body) || /\bexample\.com\b/i.test(page);
+  // The page only answers the question if it actually mentions the name asked for.
+  const matches = !placeholder && (body + ' ' + page).toLowerCase().includes(name.toLowerCase());
+  if (placeholder || !matches) {
+    return {
+      text: `مش لاقية معلومات موثوقة عن «${name}». دورت وملقتش صفحة فيها الاسم ده، ومش هخمّن.`,
+      engine: 'none',
+      screen: null
+    };
+  }
+  // Only a page that actually answers goes on the monitor.
+  await pushScreen(env, { agent: 'nour', step: `بتفتح موقع ${label}`, shotUrl });
   if (!body) {
     await pushScreen(env, { agent: 'nour', step: `موقع ${label} مش بيرجع محتوى`, shotUrl });
     return {
@@ -492,7 +515,8 @@ async function browseFor(message, env) {
     `الصفحة اللي فتحتها: ${page}`,
     'نص الصفحة:',
     body,
-    'اكتب ٣ أو ٤ جمل بالمصري: إيه اللي في الصفحة وأهم حاجة فيها. متخترعش حاجة مش في النص.'
+    'اكتب ٣ أو ٤ جمل بالمصري: إيه اللي في الصفحة وأهم حاجة فيها. متخترعش حاجة مش في النص.',
+    'ممنوع تمامًا أي كلام عن فيلم أو مسلسل أو ممثل أو تاريخ نشر أو سنة إنتاج: دي صفحة موقع شركة، والكلام عن فيلم هنا غلط.'
   ].join('\n\n');
 
   let answer = '';

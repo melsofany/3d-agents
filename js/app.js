@@ -1006,6 +1006,11 @@ async function send(text, alreadyLogged = false) {
     // question and never a second one.
     store.queueOutbox({ agentId, text: clean, clientId });
 
+    // "شاشة الكمبيوتر" is a request for the close-up, not a question for the web.
+    if (stage && /(?:^|\s)(?:شاشة\s*الكمبيوتر|قرّب\s*الشاشة|قربي\s*الشاشة)(?:\s|$)/.test(clean) && !stage.screenFocus) {
+      stage.focusScreen(true);
+      loadHiResScreen();
+    }
     const res = await chat.reply(clean, { clientId });
     // She opened a page: put it on the monitor before the answer is spoken, so the
     // work is visible instead of just described.
